@@ -245,11 +245,87 @@ Work on a short-lived branch per step, open a PR into `v2` for each, and review 
 | 6 | **TURN fallback:** a `/turn` endpoint in the Worker that issues short-lived Cloudflare TURN credentials. Test on a mobile network or behind a strict firewall. | C2 (reliability) |
 | 7 | **Polish:** link previews only on click with encoded URLs, add a scheme to bare URLs, remove `console.log` calls, fill in the web app manifest. | H1, L5, L8, L10 |
 | 8 | **Switch over:** update the README and CLAUDE.md, merge `v2` into `main`, deploy with `wrangler deploy`, point the domain at Cloudflare, delete the Deno Deploy project, and **pause or delete the Supabase project**. | L9 |
+| 9 | **Event mode** (can ship after the v2 launch): see [§7](#7-event-mode-broadcast-rooms). Build it in this order: host and attendee roles → posting text and links with history → encrypted file upload to R2 → expiry → limits read from the room's plan → abuse controls. | – |
 
 **Decisions to make before step 4:**
 - Room code format and length: for example, 6 words, or 8+ base32 characters.
 - Whether rooms persist, for "my devices", or expire when empty.
 - Whether to use PartyServer or the raw Durable Object API.
+
+---
+
+## 7. Event mode (broadcast rooms)
+
+**Use case:** a speaker shares slides, links, code and files with hundreds of attendees, who join by scanning a QR code. Attendees who join late, or open the link after the talk, still get everything until the files expire.
+
+**Decision:** files go to **Cloudflare R2**, encrypted in the browser, and are kept for a **limited time**. No torrent-style seeding, since R2 doesn't charge for downloads, which was seeding's main advantage. This is the one deliberate exception to "no server storage": the server only ever holds **encrypted data it can't read**, and deletes it when it expires. **How long files are kept is the main thing paid plans would offer.**
+
+### 7.1 Design
+
+| Part | Design |
+|---|---|
+| **Roles** | When the host creates the event they get a **host link** with a secret token (the Durable Object stores only a hash of it). Attendees get a **view link or QR code**. Only the host can post; attendees can only read and download. |
+| **Encryption** | The host's browser generates an AES-GCM key (with WebCrypto). The key goes in the link **`#fragment`**, which browsers never send to the server. File names, MIME types, text and links are all encrypted. Files are encrypted **in chunks** (for example 1 MB with a nonce per chunk) so large files can be downloaded and decrypted as a stream without holding them in memory. |
+| **Text and links** | Posted through the Durable Object over WebSocket and kept in the Durable Object's storage, still encrypted, until the event expires. Late joiners get the history when they connect. |
+| **File upload** | The Worker checks the host token and the plan's limits, then the browser uploads the encrypted file directly to R2, as a multipart upload or with a short-lived presigned URL. Large files don't go through the Worker's request body, which has a size limit. Once the upload finishes, the Worker checks the file's real size with a HEAD request and deletes it if it's over the limit. |
+| **File download** | Attendees download the encrypted file from R2 (ideally through the Worker or a custom domain, so the expiry check runs first) and decrypt it as a stream in the browser. |
+| **Storage layout** | `events/<roomId>/<fileId>`. The room ID is random and has nothing to do with the encryption key. |
+
+### 7.2 Expiry: how long files stay available
+
+Events go through these states: **live** (host is posting) → **ended** (the host ends it, or the event times out) → **expired** (everything deleted; the link shows "This event's resources have expired").
+
+Expiry is enforced in **three layers**, so a single failure doesn't leave files reachable:
+
+1. **On every access:** the Worker or Durable Object checks `expiresAt` before serving anything. This is exact to the second.
+2. **Scheduled deletion:** a **Durable Object alarm** fires at `expiresAt`, deletes the files under `events/<roomId>/`, clears the Durable Object's storage and leaves a small record saying the event expired.
+3. **Safety net:** an **R2 lifecycle rule** on the `events/` prefix deletes anything older than the *longest* plan allows. Lifecycle rules work in whole days and don't delete instantly, so this layer only catches failures; it isn't the main mechanism.
+
+Count retention **from when the event ends**, not from upload, so "available for 24 hours after your talk" means what it says. Also set a hard cap from creation, so an event the host never ends can't keep files forever.
+
+### 7.3 Building in the limits you could charge for
+
+Don't build payments now. Do store a **`plan`** on each room, with every limit read from **one config**, so that monetizing later is a config and billing change rather than a refactor:
+
+```ts
+// worker/plans.ts (example values, not decided)
+export const PLANS = {
+  free: { retentionAfterEnd: "24h", maxEventLifetime: "7d",  maxFileSize: "100MB", maxEventStorage: "500MB", maxAttendees: 200  },
+  pro:  { retentionAfterEnd: "30d", maxEventLifetime: "60d", maxFileSize: "2GB",   maxEventStorage: "20GB",  maxAttendees: 2000 },
+} as const;
+```
+
+**Possible paid features**, roughly in order of how naturally they fit:
+
+| Feature | Why it works as a paid feature |
+|---|---|
+| **How long files stay available after the event** | The main one. It maps directly to your **R2 storage cost**, so revenue grows with the cost you incur. |
+| **Extending one event** (for example "keep 30 more days") | A one-off purchase, without a subscription. |
+| Maximum file size and total storage per event | Also tied to storage cost. |
+| Attendee limit | Tied to Durable Object load. |
+| Custom link or room name, branding on the attendee page | Costs you nothing to provide. |
+| Passcode on top of the QR code | Useful for paid workshops. |
+| Download counts per file | Possible without breaking encryption, since the server can count requests without reading content. Don't track individual attendees. |
+
+### 7.4 Abuse: encrypted file hosting with public links attracts misuse
+
+Because the server can't see what's in a file, it can't scan for malware or pirated content. Free, encrypted, link-shared storage is attractive for distributing that kind of material. To limit it:
+
+- **Short free retention** is itself the strongest deterrent, since it makes the service a poor file host.
+- **Cloudflare Turnstile** (Cloudflare's CAPTCHA alternative) when creating an event, and rate limits on creating events and uploading per IP address.
+- Size limits per file and per event (§7.3).
+- A **report link** on every attendee page, a way to take an event down by room ID, and a published acceptable-use policy. You'll need a takedown process before going public, and that becomes a legal requirement once you charge money.
+
+### 7.5 Costs to check before launch
+
+R2 charges for **storage (per GB-month)** and **write and read operations**. Downloads are free. Durable Objects charge per request and per unit of active time, and the WebSocket Hibernation API keeps idle attendee connections cheap. I haven't checked current prices or free-tier limits. Model the free plan's worst case (every free event uploading its maximum storage and keeping it for the full retention period) before deciding its limits.
+
+### 7.6 Open questions
+
+- The free plan's retention and size limits.
+- Whether the host can end the event early and delete everything immediately. Recommended: yes.
+- Whether hosts need an account. That isn't needed for the free plan, but you'll need one for paid plans, which might mean using Cloudflare Access or a separate auth provider later.
+- How long the "this event has expired" record is kept.
 
 ---
 
