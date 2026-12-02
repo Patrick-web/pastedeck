@@ -23,7 +23,7 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
 1. **Every paste goes to every visitor** (C1). There are no rooms and no pairing. On a public site, anything you emit is delivered to strangers.
 2. **The paste isn't actually sent peer to peer** (C2). All content passes through the relay server and is written to its logs. 100 MB messages multiplied by every client is a denial-of-service and cost risk.
 3. **Remote content is trusted and auto-fetched** (H1, H2). A remote peer controls the URLs your browser fetches, and visitor IDs are sent to third parties.
-4. **The relay's state breaks with more than one process** (H3). The client list is kept in memory, which doesn't hold up on Deno Deploy.
+4. **The relay's state breaks with more than one process** (H3). The client list is kept in memory, which doesn't hold up on Deno Deploy. Fixed by design with a Durable Object per room on Cloudflare.
 5. **File handling bugs** (M1–M4): files you removed still get sent, images can be sent past the size limit, blob URLs are never freed, and live pastes have no unique IDs.
 
 ---
@@ -107,7 +107,7 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
 #### M5: Emitting gives no feedback and doesn't check for empty content
 - **Where:** all `emit*` methods; `UploadContainer.vue` `emit()`
 - **What's wrong:** an empty paste is emitted without complaint. `uploading` is switched on and off in the same tick, so it never shows. When the socket is disconnected, socket.io holds the message in a buffer without telling the user. Nothing confirms delivery.
-- **Fix:** don't allow empty pastes, and use socket.io acknowledgements, or WebRTC channel state in v2, to show "sent", "failed" and progress.
+- **Fix for v2:** don't allow empty pastes. Show "sent", "failed" and progress using the data channel's `readyState` and `bufferedAmount`, plus an `ack` message from the receiver once a file is fully reassembled. Disable sending while no peer is connected.
 
 #### M6: The socket.io client is loaded from a CDN at runtime and its version may not match the server
 - **Where:** `src/App.vue` (`import { io } from "https://cdn.socket.io/4.4.1/socket.io.esm.min.js"`); `server/server.ts` (`deno.land/x/socket_io@0.2.0`, `std@0.150.0`)
