@@ -203,7 +203,7 @@ DO → client:  { type: "signal", from, data }          // forwarded only if `to
 { id, type: "file-end" }
 ```
 
-**Pricing:** I haven't checked Cloudflare's current free-tier limits for Workers, Durable Objects and TURN. Look them up before launch.
+**Pricing:** checked in December 2026. See [§7.5](#75-costs-checked-against-cloudflares-docs-december-2026) for figures. In short: R2 downloads are free, outgoing Durable Object WebSocket messages are free, hibernating rooms aren't billed for active time, and TURN costs $0.05/GB.
 
 ---
 
@@ -267,7 +267,7 @@ Work on a short-lived branch per step, open a PR into `v2` for each, and review 
 | **Roles** | When the host creates the event they get a **host link** with a secret token (the Durable Object stores only a hash of it). Attendees get a **view link or QR code**. Only the host can post; attendees can only read and download. |
 | **Encryption** | The host's browser generates an AES-GCM key (with WebCrypto). The key goes in the link **`#fragment`**, which browsers never send to the server. File names, MIME types, text and links are all encrypted. Files are encrypted **in chunks** (for example 1 MB with a nonce per chunk) so large files can be downloaded and decrypted as a stream without holding them in memory. |
 | **Text and links** | Posted through the Durable Object over WebSocket and kept in the Durable Object's storage, still encrypted, until the event expires. Late joiners get the history when they connect. |
-| **File upload** | The Worker checks the host token and the plan's limits, then the browser uploads the encrypted file directly to R2, as a multipart upload or with a short-lived presigned URL. Large files don't go through the Worker's request body, which has a size limit. Once the upload finishes, the Worker checks the file's real size with a HEAD request and deletes it if it's over the limit. |
+| **File upload** | The Worker checks the host token and the plan's limits, then the browser uploads the encrypted file directly to R2, as a multipart upload or with a short-lived presigned URL. Large files don't go through the Worker, whose request body limit is 100 MB on the Free and Pro plans. Once the upload finishes, the Worker checks the file's real size with a HEAD request and deletes it if it's over the limit. |
 | **File download** | Attendees download the encrypted file from R2 (ideally through the Worker or a custom domain, so the expiry check runs first) and decrypt it as a stream in the browser. |
 | **Storage layout** | `events/<roomId>/<fileId>`. The room ID is random and has nothing to do with the encryption key. |
 
@@ -299,7 +299,7 @@ export const PLANS = {
 
 | Feature | Why it works as a paid feature |
 |---|---|
-| **How long files stay available after the event** | The main one. It maps directly to your **R2 storage cost**, so revenue grows with the cost you incur. |
+| **How long files stay available after the event** | The main one. It is valuable to speakers and organizers, while the **R2 storage** behind it costs very little (§7.5), so almost all of the price is margin. |
 | **Extending one event** (for example "keep 30 more days") | A one-off purchase, without a subscription. |
 | Maximum file size and total storage per event | Also tied to storage cost. |
 | Attendee limit | Tied to Durable Object load. |
@@ -316,9 +316,45 @@ Because the server can't see what's in a file, it can't scan for malware or pira
 - Size limits per file and per event (§7.3).
 - A **report link** on every attendee page, a way to take an event down by room ID, and a published acceptable-use policy. You'll need a takedown process before going public, and that becomes a legal requirement once you charge money.
 
-### 7.5 Costs to check before launch
+### 7.5 Costs (checked against Cloudflare's docs, December 2026)
 
-R2 charges for **storage (per GB-month)** and **write and read operations**. Downloads are free. Durable Objects charge per request and per unit of active time, and the WebSocket Hibernation API keeps idle attendee connections cheap. I haven't checked current prices or free-tier limits. Model the free plan's worst case (every free event uploading its maximum storage and keeping it for the full retention period) before deciding its limits.
+**Prices used:**
+
+| Service | Price | Free allowance |
+|---|---|---|
+| R2 Standard storage | $0.015 / GB-month | 10 GB-month / month |
+| R2 writes (Class A: put, multipart) | $4.50 / million | 1 M / month |
+| R2 reads (Class B: get, head) | $0.36 / million | 10 M / month |
+| R2 downloads (egress) | **Free** for all storage classes | – |
+| Durable Object requests | $0.15 / million on the Paid plan | Free plan: 100 k / day; Paid: 1 M / month |
+| Durable Object active time | $12.50 / million GB-s | Free plan: 13 k GB-s / day; Paid: 400 k GB-s / month |
+| Cloudflare TURN | $0.05 / GB (outgoing traffic only) | 1,000 GB / month (see note) |
+| STUN (`stun.cloudflare.com`) | Free | Unlimited |
+
+Notes on what matters for this design:
+- **Durable Objects work on the Workers Free plan**, but only the SQLite-backed kind, which this design uses anyway. The Paid plan has a $5/month minimum.
+- **Each WebSocket connection counts as one request.** Incoming messages are billed at 20:1, so 100 messages cost 5 requests. **Outgoing messages are free**, so broadcasting to attendees costs almost nothing.
+- **Hibernation:** a hibernating Durable Object isn't billed for active time. Using `accept()` without the Hibernation API bills for the entire time each connection is open, so the Hibernation API is required.
+- **Upload size:** the Worker's request body limit is **100 MB** on the Free and Pro plans. That confirms large files must upload **directly to R2** (multipart or presigned URL), as §7.1 says.
+- **The Workers Free plan allows only 10 ms of CPU time per request.** That's enough here, because encryption happens in the browser.
+- **Durable Object limits:** each Durable Object has a soft limit of 1,000 requests per second, which is plenty for one event room. Cloudflare's limits page gives no cap on WebSocket connections per object, so load-test a room with your largest expected audience.
+- **R2 lifecycle rules** work in whole days, and expired objects are "typically removed within 24 hours". That confirms the lifecycle rule should only be the backstop (§7.2).
+- **TURN credentials** expire after at most 48 hours, so the Worker must issue fresh ones per session. Cloudflare's docs disagree on whether the 1,000 GB free allowance applies when TURN is used without Cloudflare's SFU (the media server it's sold with). Assume $0.05/GB from the first GB until you confirm.
+
+**Worst case for one event, using the example plans from §7.3:**
+
+| | Free (500 MB, kept up to 8 days) | Pro (20 GB, kept up to about 37 days) |
+|---|---|---|
+| Storage | 0.5 GB × 8/30 months ≈ 0.13 GB-month ≈ **$0.002** | 20 GB × 37/30 months ≈ 24.7 GB-month ≈ **$0.37** |
+| Uploads (Class A) | about 60 operations ≈ $0.0003 | about 2,000 operations ≈ $0.009 |
+| Downloads by 200 attendees (Class B) | about 2,000 operations ≈ $0.0007 | about 20,000 operations ≈ $0.007 |
+| Data downloaded | $0 | $0 |
+| **Total** | **≈ $0.003** | **≈ $0.39** |
+
+**What this means:**
+- **Free events cost almost nothing.** 1,000 worst-case free events a month comes to about $3, and the R2 free allowance alone covers about 75 of them. Legitimate free use isn't the cost risk; **abuse is** (§7.4): automated event creation filling storage up to the limits.
+- **Charging for retention works because it's valuable to users, not because storage is expensive.** Storage costs pennies, so price paid plans on what they're worth to speakers and organizers (files staying available after the event, larger files, branding). Almost all of the price is margin.
+- Even a busy Durable Object room costs almost nothing with hibernation, since broadcasts are free outgoing messages and attendee joins are one request each.
 
 ### 7.6 Open questions
 
