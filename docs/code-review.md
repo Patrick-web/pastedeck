@@ -5,6 +5,10 @@
 **Context for v2:**
 - The app will be **public**.
 - The **upload feature and Supabase storage are being dropped**. v2 will only send pastes peer to peer, with no data stored on a server.
+- Hosting is **moving from Deno Deploy to Cloudflare**.
+- **Socket.IO is being replaced** by plain WebSockets, which are used only to connect peers. The paste content travels over WebRTC.
+
+The fixes suggested in §2 describe the v2 design (Cloudflare and WebRTC). [§4](#4-v2-architecture-cloudflare) shows the target design, and [§6](#6-v2-roadmap) gives the order to build it in.
 
 Because Supabase is going away, its bugs (the password gate, the `nerror` error bug, hardcoded storage URLs, pagination) are **not** reviewed in detail. They are listed in [§5 Removal list](#5-removal-list).
 
@@ -32,7 +36,7 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
 - **Where:** `server/server.ts:23-26` (`io.emit('new-paste', data)`); emit calls in `src/components/uploaders/*.vue`
 - **What's wrong:** there are no rooms, sessions or pairing. Any paste emitted by any client is delivered to **every** socket connected to `wss://pastedeck.deno.dev`.
 - **Failure scenario:** a public user emits a password, a private photo or a document to their own laptop, and every other visitor on the site receives it in their paste grid and can download it. The reverse also works: anyone can push content (spam, abuse, a malware file named `invoice.pdf`) into every visitor's screen. A script needs only a few lines to connect and broadcast.
-- **Fix for v2:** make pairing the core of the design. Use a short room code or a QR code. Peers join a room and messages go only to that room. Rooms should be private and short-lived, and joining should need the code, which should be long enough to resist guessing.
+- **Fix for v2:** make pairing the core of the design. Use a short room code or a QR code. Each room is a **Cloudflare Durable Object** (one instance per room). The signaling server forwards connection messages only within the room, and paste content goes directly between the room's peers over WebRTC. Rooms should be private and short-lived, and joining should need the code, which should be long enough to resist guessing.
 
 #### C2: The "peer-to-peer" path goes through the server, which logs content and amplifies large messages
 - **Where:** `server/server.ts:9` (`maxHttpBufferSize: 1e8`), `server/server.ts:24` (`console.log(data)`), and the file and image emit code (`FileUploader.vue` `emitFiles`, `ImageUploader.vue` `emitImages`), which send the whole `ArrayBuffer` in one message
@@ -41,7 +45,10 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
   - One client can send a 100 MB message, and the server re-sends it to N clients. That is N × 100 MB of outgoing traffic per message.
   - The file is sent as a single message, so there is no progress bar, no flow control and no resuming.
 - **Failure scenario:** a malicious client sends 100 MB messages in a loop. Bandwidth and memory blow up on the relay and on every connected browser, because each copy is held in memory as a blob. Separately, any user's private paste is written in plaintext to the Deno Deploy logs.
-- **Fix for v2:** use **WebRTC data channels** (for example PeerJS or simple-peer), and keep the server **only for connection setup**: it lets peers find each other and exchange connection details. Content then goes directly between browsers and is encrypted by WebRTC. Send files in chunks of about 64 KB and watch the channel's `bufferedAmount` so you don't send faster than the connection can take. Remove content logging. If you keep a relay as a fallback, limit message size and rate per connection. You will also need a TURN server for peers that can't connect directly.
+- **Fix for v2:** use **WebRTC data channels**. Content then goes directly between browsers and is encrypted by WebRTC. The Cloudflare Worker and Durable Object only handle **signaling**: they pass along the few small messages two browsers need to find each other and connect. That traffic is a few KB of connection details per pairing and never includes paste content, so cap signaling messages at about 16 KB.
+  - Send files in chunks of about 64 KB and watch the channel's `bufferedAmount` so you don't send faster than the connection can take.
+  - Peers that can't connect directly fall back to **Cloudflare's TURN relay**, which forwards the traffic still encrypted end to end. The Worker issues short-lived TURN credentials for each session.
+  - Log no content anywhere.
 
 ### High
 
@@ -60,13 +67,17 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
 - **Where:** `server/server.ts:12` (`let clients = []`)
 - **What's wrong:** the peer list is a variable inside a single process. Deno Deploy runs many isolates (separate copies of the server) across regions.
 - **Failure scenario (assumes multiple isolates):** two devices connect to different isolates. Each sees a different peer list and broadcasts don't reach the other device, so "send to my laptop" fails from time to time with no error.
-- **Fix:** for v2 this mostly goes away with WebRTC, because the server only needs to forward connection-setup messages within a room. If any server state remains, put it on a single always-on host, or use a shared channel such as Deno KV or `BroadcastChannel` to share it between isolates.
+- **Fix for v2:** the Cloudflare design removes this problem. Every connection for a room code goes to the **same Durable Object**, wherever the device is, so the room's peer list and WebSocket connections live in one place. Use the WebSocket Hibernation API so idle rooms cost almost nothing.
 
 #### H4: The relay doesn't check origins, authenticate clients or validate messages
 - **Where:** `server/server.ts:5-8` (`cors: { origin: false }`), `server/server.ts:23` (the `new-paste` handler)
 - **What's wrong:** WebSocket connections aren't covered by browser CORS rules, so any site or script can connect. The server re-broadcasts whatever `data` it receives without checking its shape.
 - **Failure scenario:** a crafted message such as `{ paste_type: "code", text_content: <10 MB string> }`, or one missing fields, makes `PasteCard` throw. For example, `paste.file_name.includes` crashes when `file_name` is undefined, which breaks the receiver's paste grid.
-- **Fix:** check the `Origin` header during the handshake, validate the message structure (types, lengths, allowed `paste_type` values) and limit how often each connection can send. Do the same validation in the client before rendering.
+- **Fix for v2:**
+  - In the Worker's WebSocket upgrade handler, check the `Origin` header against your domain.
+  - In the Durable Object, validate each signaling message: only known message types, a size cap, and the target peer must be in the same room.
+  - Limit how often each connection can send. Cloudflare's rate-limiting rules can also protect the upgrade endpoint.
+  - In the client, validate every message that arrives over the data channel before rendering it.
 
 ### Medium
 
@@ -104,7 +115,7 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
   - The client code comes from a third-party CDN with no integrity check, and an ESM import can't use one.
   - The npm `socket.io` dependency in `package.json` is the *server* package and isn't used.
   - The Deno server's versions are old and pinned to deprecated `deno.land/x` URLs.
-- **Fix:** install `socket.io-client` (or the WebRTC library) from npm and bundle it. Move the server to current `jsr:` packages.
+- **Fix for v2:** remove Socket.IO entirely, on both the client (the CDN import) and the server (the Deno module and the npm `socket.io` package). The client uses the browser's built-in `WebSocket` for signaling and `RTCPeerConnection` for data, so there's no third-party transport code to load. The Deno server is replaced by the Cloudflare Worker.
 
 ### Low
 
@@ -127,9 +138,10 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
 
 | Area | Verdict | Notes |
 |---|---|---|
-| **Transport** (Socket.IO broadcast relay) | **Redesign** | Use WebRTC data channels for content, plus a small server for connection setup and rooms only (C1, C2, H3, H4). Libraries: PeerJS (simplest, and offers a hosted server for connection setup), simple-peer, or Trystero (connection setup without your own server). |
-| **Pairing / sessions** | **New** | Room code, QR code or shareable link. Consider remembering trusted devices on each device in `localStorage` so that "send to my laptop" works without pairing every time. |
-| **Relay server** (`server/server.ts`) | **Rewrite** | About 50 lines. A room-based server for connection setup: validate messages, check the origin, limit sending rate, log no content. |
+| **Transport** (Socket.IO broadcast relay) | **Replace** | Paste content goes over WebRTC data channels. Signaling uses plain WebSockets to a Cloudflare Durable Object. Use the browser's built-in `RTCPeerConnection` directly, or a thin wrapper such as simple-peer. PeerJS and Trystero would bring their own signaling, which you don't need with your own Durable Object. (C1, C2, H3, H4, M6) |
+| **Pairing / sessions** | **New** | Room code, QR code or shareable link, with one Durable Object per room. Consider remembering trusted devices on each device in `localStorage` so that "send to my laptop" works without pairing every time. |
+| **Relay server** (`server/server.ts`, Deno + Socket.IO) | **Replace** | A Cloudflare Worker and a `Room` Durable Object, roughly 100–150 lines. It checks the origin, validates and size-caps signaling messages, limits sending rate, logs no content and issues TURN credentials. Optionally use PartyServer to reduce boilerplate. |
+| **Hosting** | **Move to Cloudflare** | Serve the Vite build as static assets from the same Worker, so there's one deploy and one domain and the WebSocket comes from the same origin. Configure it all in `wrangler.toml` (or `wrangler.jsonc`). |
 | **Uploaders** (text, code, image, file) | **Keep the UI, rewrite the logic** | Drop the `upload*` methods. Use one selection model (M1, M2), one size limit, chunked sending with progress, and real IDs (M4). |
 | **PasteCard / PasteViewer** | **Keep** | Remove edit and delete, or make them local only. Share the `fileicon` logic (L3). Make link previews opt-in or remove them (H1). Handle missing fields safely (H4). |
 | **App.vue state** | **Redesign lightly** | It currently holds pagination, Supabase realtime, socket setup and UI state all together. In v2, move the connection logic into a single composable or module (for example `usePeerSession()`), not `window.socket`. Plain Vue `reactive` is enough; there's no need for Pinia. |
@@ -137,23 +149,61 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
 | **LiveIndicator** | **Keep the concept** | Show only peers in the room, and generate avatars locally (H2). |
 | **Settings** | **Keep** | Remove "Logout". Possibly add device name and room controls. |
 | **Supabase layer, AuthManager, SearchBox, Updater, Deleter, pagination** | **Delete** | See §5. |
-| **Tooling** | **Upgrade** | Vite 2 → current Vite, `@vitejs/plugin-vue` to match, current Vue 3. Remove unused dependencies (L7) and keep only the pnpm lockfile. Add ESLint and at least one test for the transfer and chunking logic, which is the most fragile part of v2. |
+| **Tooling** | **Upgrade** | Vite 2 → current Vite, `@vitejs/plugin-vue` to match, current Vue 3. Remove unused dependencies (L7) and keep only the pnpm lockfile. Add `wrangler` for local development and deployment of the Worker. Consider `@cloudflare/vite-plugin` so `pnpm dev` runs the frontend and Worker together. Add ESLint and Vitest, with tests for the chunking and reassembly logic, which is the most fragile part of v2. Test the Durable Object with `@cloudflare/vitest-pool-workers`. |
 | **Code style** | **Optional** | Moving to `<script setup>` / the Composition API makes extracting the connection logic easier. Since most files are being rewritten anyway, now is a cheap time to switch. |
 
 ---
 
-## 4. Suggested v2 architecture
+## 4. v2 architecture (Cloudflare)
 
 ```
-┌──────────┐   connection setup only (room join, connection info)   ┌──────────┐
-│ Device A │ ◄──────────── small WS server for setup ─────────────► │ Device B │
-│ (browser)│                                                         │ (browser)│
-│          │ ◄════ WebRTC DataChannel (encrypted, direct) ═════════► │          │
-└──────────┘        text / code / chunked files & images            └──────────┘
-                    (TURN relay only when a direct path fails)
+                    ┌──────────────── Cloudflare ────────────────┐
+                    │  Worker                                     │
+                    │   ├─ static assets (Vite build)             │
+                    │   ├─ GET /ws/:room  → origin check → DO     │
+                    │   └─ GET /turn      → short-lived TURN creds│
+                    │  Durable Object "Room" (one per room code)  │
+                    │   └─ WebSocket hub: join/leave, peer list,  │
+                    │      forwards connection details (no content)│
+                    └───────▲─────────────────────────▲──────────┘
+             plain WebSocket│ (signaling only)        │plain WebSocket
+                    ┌───────┴──┐                 ┌────┴─────┐
+                    │ Device A │◄═══ WebRTC ════►│ Device B │
+                    │ (browser)│  DataChannel    │ (browser)│
+                    └──────────┘  encrypted,     └──────────┘
+                                  direct; falls back to
+                                  Cloudflare TURN (still encrypted)
 ```
 
-Message format over the data channel: `{ id, type: "text"|"code"|"file-meta"|"file-chunk"|"file-end", ... }`. Validate every incoming message before rendering it.
+**What runs where**
+
+| Piece | Runs on | Sees paste content? |
+|---|---|---|
+| Frontend (Vue + Vite) | Worker static assets | Only in the users' browsers |
+| Signaling | Worker + `Room` Durable Object over plain WebSocket | **No** |
+| STUN | `stun.cloudflare.com` (free) | No |
+| TURN fallback | Cloudflare Realtime TURN | Relays **encrypted** traffic only; can't read it |
+
+**Signaling messages** (WebSocket, JSON, at most about 16 KB each), validated by the Durable Object:
+
+```
+client → DO:  { type: "join", name }                  // device name for display
+DO → client:  { type: "peers", peers: [{ id, name }] }
+DO → client:  { type: "peer-joined" | "peer-left", id, name? }
+client → DO:  { type: "signal", to, data }            // data = offer / answer / ICE candidate
+DO → client:  { type: "signal", from, data }          // forwarded only if `to` is in the same room
+```
+
+**Data channel messages** (peer to peer), validated by the receiver before rendering:
+
+```
+{ id, type: "text" | "code", content }
+{ id, type: "file-meta", name, mime, size, chunks }
+{ id, type: "file-chunk", seq, data }     // ArrayBuffer, about 64 KB
+{ id, type: "file-end" }
+```
+
+**Pricing:** I haven't checked Cloudflare's current free-tier limits for Workers, Durable Objects and TURN. Look them up before launch.
 
 ---
 
@@ -169,7 +219,37 @@ These go away with the move to peer-to-peer only, so their bugs are not reviewed
 - `src/realtime/index.js` (an unused stub), `src/components/LivePastes.vue` (unused)
 - The `@supabase/supabase-js` dependency, `VITE_SUPABASE_*` environment variables and `.stackblitzrc`
 - The **Upload** button in `UploadContainer.vue`
-- Then update `README.md` and `CLAUDE.md` to describe the P2P architecture.
+- **Socket.IO and Deno:**
+  - `server/server.ts` (replaced by the Cloudflare Worker and Durable Object)
+  - The socket.io CDN import and the `window.socket` setup in `App.vue`
+  - The `socket.io` npm dependency
+  - The Deno Deploy project at `pastedeck.deno.dev`
+- Then update `README.md` and `CLAUDE.md` to describe the P2P and Cloudflare architecture.
+
+---
+
+## 6. v2 roadmap
+
+Work on a short-lived branch per step, open a PR into `v2` for each, and review each one. `main` stays the live v1 until step 8.
+
+> **Production is exposed now.** Until step 4 ships, every emitted paste on the live site goes to every visitor (C1). Consider a quick fix on `main` that hides **Emit** or shows a warning.
+
+| # | Step | Findings fixed |
+|---|---|---|
+| 0 | **Update CLAUDE.md** with the v2 target: P2P only, no server storage, Cloudflare, plain WebSockets, validate every incoming message. Then every later session works toward v2. | – |
+| 1 | **Remove Supabase and the Upload feature** (everything in §5 except the Socket.IO and Deno items). The app still works through Emit, on the old relay. | Removal list, L6, L9 |
+| 2 | **Upgrade the tooling:** current Vite and Vue, remove unused dependencies, keep one lockfile, add ESLint, Vitest and `wrangler`. Set up a Worker that serves the frontend's static assets. | L7 |
+| 3 | **Fix the uploaders:** one selection model, one size limit, `crypto.randomUUID()` IDs, `revokeObjectURL`, feedback when sending, safe rendering of incoming pastes. | M1–M5, L3, L4 |
+| 4 | **Signaling on Cloudflare:** a `Room` Durable Object with plain WebSockets, the hibernation API, an origin check, message validation, rate limits, local avatars and room-code pairing in the UI. *Optional shortcut:* while WebRTC isn't ready, the Durable Object can temporarily forward small text pastes **within a room only**. Ship that to production to close C1, then remove the forwarding in step 5. | C1, H2, H3, H4 |
+| 5 | **WebRTC transport:** `usePeerSession()` using `RTCPeerConnection`, the message format from §4, 64 KB chunks with `bufferedAmount` flow control, and progress display. Remove Socket.IO and `window.socket`. Write the chunking tests first. | C2, M6 |
+| 6 | **TURN fallback:** a `/turn` endpoint in the Worker that issues short-lived Cloudflare TURN credentials. Test on a mobile network or behind a strict firewall. | C2 (reliability) |
+| 7 | **Polish:** link previews only on click with encoded URLs, add a scheme to bare URLs, remove `console.log` calls, fill in the web app manifest. | H1, L5, L8, L10 |
+| 8 | **Switch over:** update the README and CLAUDE.md, merge `v2` into `main`, deploy with `wrangler deploy`, point the domain at Cloudflare, delete the Deno Deploy project, and **pause or delete the Supabase project**. | L9 |
+
+**Decisions to make before step 4:**
+- Room code format and length: for example, 6 words, or 8+ base32 characters.
+- Whether rooms persist, for "my devices", or expire when empty.
+- Whether to use PartyServer or the raw Durable Object API.
 
 ---
 
