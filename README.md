@@ -28,14 +28,14 @@ Paste Deck is a small web app for storing and sharing text, code, images and fil
 
 ### Requirements
 
-- Node.js and **pnpm**. This repo has a `pnpm-lock.yaml` and an older `yarn.lock`.
+- **Bun** (the lockfile is `bun.lock`).
 - A Supabase project. See the [Supabase setup](#supabase-setup) section below.
 - Deno, but only if you want to run the relay server yourself.
 
 ### Install and run
 
 ```bash
-pnpm install
+bun install
 ```
 
 Create a `.env.local` file in the project root:
@@ -48,9 +48,9 @@ VITE_SUPABASE_KEY=<your-anon-key>
 Then:
 
 ```bash
-pnpm dev       # start the Vite dev server (listens on every network interface)
-pnpm build     # build for production into dist/
-pnpm preview   # serve the production build
+bun run dev   # start the Vite dev server (listens on every network interface)
+bun run build # build for production into dist/
+bun run preview # serve the production build
 ```
 
 ### Running the relay server locally

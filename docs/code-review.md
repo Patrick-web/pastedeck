@@ -149,7 +149,7 @@ Severity levels: **Critical** = must be fixed before a public launch · **High**
 | **LiveIndicator** | **Keep the concept** | Show only peers in the room, and generate avatars locally (H2). |
 | **Settings** | **Keep** | Remove "Logout". Possibly add device name and room controls. |
 | **Supabase layer, AuthManager, SearchBox, Updater, Deleter, pagination** | **Delete** | See §5. |
-| **Tooling** | **Upgrade** | Vite 2 → current Vite, `@vitejs/plugin-vue` to match, current Vue 3. Remove unused dependencies (L7) and keep only the pnpm lockfile. Add `wrangler` for local development and deployment of the Worker. Consider `@cloudflare/vite-plugin` so `pnpm dev` runs the frontend and Worker together. Add ESLint and Vitest, with tests for the chunking and reassembly logic, which is the most fragile part of v2. Test the Durable Object with `@cloudflare/vitest-pool-workers`. |
+| **Tooling** | **Upgrade** | Vite 2 → current Vite, `@vitejs/plugin-vue` to match, current Vue 3. Remove unused dependencies (L7) and keep only the Bun lockfile (`bun.lock`). Add `wrangler` for local development and deployment of the Worker. Consider `@cloudflare/vite-plugin` so `bun run dev` runs the frontend and Worker together. Add ESLint and Vitest, with tests for the chunking and reassembly logic, which is the most fragile part of v2. Test the Durable Object with `@cloudflare/vitest-pool-workers`. |
 | **Code style** | **Optional** | Moving to `<script setup>` / the Composition API makes extracting the connection logic easier. Since most files are being rewritten anyway, now is a cheap time to switch. |
 
 ---

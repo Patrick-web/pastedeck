@@ -12,14 +12,14 @@ Paste Deck is a Vue 3 + Vite single-page app for sharing text, code, images and 
 ## Commands
 
 ```bash
-pnpm install
-pnpm dev        # Vite dev server (host: true)
-pnpm build
-pnpm preview
+bun install
+bun run dev     # Vite dev server (host: true)
+bun run build
+bun run preview
 deno run --allow-net server/server.ts   # local relay server
 ```
 
-There are no tests, no linter and no formatter config. To check a change, run `pnpm build` and test it by hand in `pnpm dev`.
+There are no tests, no linter and no formatter config. To check a change, run `bun run build` and test it by hand in `bun run dev`.
 
 ## Environment
 
