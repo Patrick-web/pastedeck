@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ServerMessage } from "../shared/signaling";
 import {
+	acceptsJoin,
 	type Connection,
 	MAX_PEERS,
 	newConnectionState,
@@ -136,6 +137,45 @@ describe("ICE servers", () => {
 		onMessage(a, JSON.stringify({ type: "join", name: "a" }), room, 0, null);
 
 		expect(a.inbox).toEqual([{ type: "welcome", id: "a", peers: [] }]);
+	});
+});
+
+describe("acceptsJoin (whether to fetch TURN credentials)", () => {
+	const join = JSON.stringify({ type: "join", name: "x" });
+
+	it("is true only for a join the room will accept", () => {
+		const room = roomWith("a");
+		const newcomer = connection("new");
+		room.push(newcomer);
+
+		expect(acceptsJoin(newcomer, join, room, 0)).toBe(true);
+		expect(acceptsJoin(peer(room, "a"), join, room, 0)).toBe(false);
+		expect(acceptsJoin(newcomer, JSON.stringify({ type: "signal", to: "a", data: {} }), room, 0)).toBe(false);
+		expect(acceptsJoin(newcomer, "{bad", room, 0)).toBe(false);
+	});
+
+	it("is false when the room is full or the device is over its rate limit", () => {
+		const full = roomWith(...Array.from({ length: MAX_PEERS }, (_, i) => `p${i}`));
+		const extra = connection("extra");
+		full.push(extra);
+		expect(acceptsJoin(extra, join, full, 0)).toBe(false);
+
+		const room = roomWith("a");
+		const flooder = connection("flooder");
+		room.push(flooder);
+		for (let i = 0; i < RATE_LIMIT_BURST; i++) onMessage(flooder, "{bad", room, 0);
+		expect(acceptsJoin(flooder, join, room, 0)).toBe(false);
+	});
+
+	it("doesn't spend from the rate limit itself", () => {
+		const room: TestConnection[] = [];
+		const a = connection("a");
+		room.push(a);
+		const before = a.state.tokens;
+
+		acceptsJoin(a, join, room, 0);
+
+		expect(a.state.tokens).toBe(before);
 	});
 });
 

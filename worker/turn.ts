@@ -4,14 +4,17 @@ import { type IceServer, readIceServers } from "../shared/signaling";
 export const TURN_TTL_SECONDS = 24 * 3600;
 /** Fetch new credentials once fewer than this many ms are left, so every device gets at least 12 hours. */
 const REFRESH_WHEN_LEFT_MS = 12 * 3600_000;
+/** After Cloudflare fails, wait this long before asking again. */
+const RETRY_AFTER_FAILURE_MS = 60_000;
 
 export interface TurnKey {
 	TURN_KEY_ID?: string;
 	TURN_KEY_API_TOKEN?: string;
 }
 
+/** Cached servers, or a recent failure (iceServers null) so a broken API isn't called on every join. */
 export interface IceCache {
-	iceServers: IceServer[];
+	iceServers: IceServer[] | null;
 	expiresAt: number;
 }
 
@@ -34,7 +37,12 @@ export async function getIceServers(
 ): Promise<IceServer[] | null> {
 	if (!key.TURN_KEY_ID || !key.TURN_KEY_API_TOKEN) return null;
 	const cached = cache.get();
-	if (cached && cached.expiresAt - now > REFRESH_WHEN_LEFT_MS) return cached.iceServers;
+	if (cached?.iceServers && cached.expiresAt - now > REFRESH_WHEN_LEFT_MS) return cached.iceServers;
+	if (cached && !cached.iceServers && now < cached.expiresAt) return null;
+	const failed = () => {
+		cache.put({ iceServers: null, expiresAt: now + RETRY_AFTER_FAILURE_MS });
+		return null;
+	};
 
 	try {
 		const response = await fetcher(
@@ -45,13 +53,13 @@ export async function getIceServers(
 				body: JSON.stringify({ ttl: TURN_TTL_SECONDS }),
 			},
 		);
-		if (!response.ok) return null;
+		if (!response.ok) return failed();
 		const body: unknown = await response.json();
 		const iceServers = readIceServers(typeof body === "object" && body !== null && "iceServers" in body ? body.iceServers : null);
-		if (!iceServers) return null;
+		if (!iceServers) return failed();
 		cache.put({ iceServers, expiresAt: now + TURN_TTL_SECONDS * 1000 });
 		return iceServers;
 	} catch {
-		return null;
+		return failed();
 	}
 }

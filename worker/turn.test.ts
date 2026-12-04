@@ -80,4 +80,15 @@ describe("getIceServers", () => {
 		const throwing = { ...setup(), fetcher: async () => Promise.reject(new Error("offline")) };
 		expect(await getIceServers(KEY, { ...throwing, now: 0 })).toBeNull();
 	});
+
+	it("doesn't ask again for a minute after Cloudflare failed", async () => {
+		const failing = setup({ status: 500 });
+
+		await getIceServers(KEY, { ...failing, now: 0 });
+		await getIceServers(KEY, { ...failing, now: 30_000 });
+		expect(failing.calls).toHaveLength(1);
+
+		await getIceServers(KEY, { ...failing, now: 61_000 });
+		expect(failing.calls).toHaveLength(2);
+	});
 });
