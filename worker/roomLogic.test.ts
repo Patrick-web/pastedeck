@@ -116,6 +116,29 @@ describe("joining", () => {
 	});
 });
 
+describe("ICE servers", () => {
+	it("gives a joining device the room's STUN and TURN servers", () => {
+		const room: TestConnection[] = [];
+		const a = connection("a");
+		room.push(a);
+		const iceServers = [{ urls: ["turn:turn.cloudflare.com:3478"], username: "u", credential: "p" }];
+
+		onMessage(a, JSON.stringify({ type: "join", name: "a" }), room, 0, iceServers);
+
+		expect(a.inbox).toEqual([{ type: "welcome", id: "a", peers: [], iceServers }]);
+	});
+
+	it("leaves them out when the room has none", () => {
+		const room: TestConnection[] = [];
+		const a = connection("a");
+		room.push(a);
+
+		onMessage(a, JSON.stringify({ type: "join", name: "a" }), room, 0, null);
+
+		expect(a.inbox).toEqual([{ type: "welcome", id: "a", peers: [] }]);
+	});
+});
+
 describe("leaving", () => {
 	it("tells the others when a joined peer leaves", () => {
 		const room = roomWith("a", "b", "c");

@@ -51,13 +51,16 @@ export interface PeerMeshOptions {
 	sendSignal: (to: string, data: Signal) => void;
 	onPaste: (paste: Paste) => void;
 	onProgress?: (progress: Progress) => void;
-	createConnection?: () => PeerConnectionLike;
+	/** The STUN/TURN servers to use for each new connection; null for Cloudflare's public STUN only. */
+	iceServers?: () => RTCIceServer[] | null;
+	createConnection?: (iceServers: RTCIceServer[]) => PeerConnectionLike;
 }
 
 /** Wait before offering again after a connection fails, in ms. */
 const RETRY_MS = 2000;
 
-const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.cloudflare.com:3478" }];
+/** Used when the room hands out no servers: a free public STUN server, no TURN. */
+const PUBLIC_STUN: RTCIceServer[] = [{ urls: ["stun:stun.cloudflare.com:3478"] }];
 
 interface Peer {
 	pc: PeerConnectionLike;
@@ -81,7 +84,8 @@ export function createPeerMesh({
 	sendSignal,
 	onPaste,
 	onProgress,
-	createConnection = () => new RTCPeerConnection({ iceServers: ICE_SERVERS }),
+	iceServers = () => null,
+	createConnection = (servers) => new RTCPeerConnection({ iceServers: servers }),
 }: PeerMeshOptions): PeerMesh {
 	const state = reactive({ connected: [] as string[] });
 	const peers = new Map<string, Peer>();
@@ -96,7 +100,7 @@ export function createPeerMesh({
 	}
 
 	function open(peerId: string) {
-		const pc = createConnection();
+		const pc = createConnection(iceServers() ?? PUBLIC_STUN);
 		const peer: Peer = {
 			pc,
 			channel: null,

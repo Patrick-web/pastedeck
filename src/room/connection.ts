@@ -1,5 +1,5 @@
 import { reactive } from "vue";
-import { parseServerMessage, type PeerInfo } from "../../shared/signaling";
+import { type IceServer, parseServerMessage, type PeerInfo } from "../../shared/signaling";
 
 /** The part of the browser's WebSocket that the room connection uses. */
 export interface RoomSocket {
@@ -16,6 +16,8 @@ export interface RoomState {
 	selfId: string | null;
 	/** The other devices in the room. */
 	peers: PeerInfo[];
+	/** STUN/TURN servers the room handed out when this device joined, if any. */
+	iceServers: IceServer[] | null;
 }
 
 export interface RoomConnection {
@@ -52,7 +54,7 @@ export function createRoomConnection({
 	onPeers = () => {},
 	openSocket = (u) => new WebSocket(u),
 }: RoomConnectionOptions): RoomConnection {
-	const state = reactive<RoomState>({ status: "connecting", selfId: null, peers: [] });
+	const state = reactive<RoomState>({ status: "connecting", selfId: null, peers: [], iceServers: null });
 	let socket: RoomSocket;
 	let attempt = 0;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -88,6 +90,7 @@ export function createRoomConnection({
 				state.status = "connected";
 				state.selfId = message.id;
 				state.peers = message.peers;
+				state.iceServers = message.iceServers ?? null;
 				break;
 			case "peer-joined":
 				state.peers = [...state.peers.filter((peer) => peer.id !== message.peer.id), message.peer];

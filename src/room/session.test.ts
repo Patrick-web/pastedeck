@@ -6,6 +6,7 @@ import { createRoomSession } from "./session";
 
 function setup() {
 	const sockets: FakeSocket[] = [];
+	const configs: RTCIceServer[][] = [];
 	const session = createRoomSession({
 		url: "ws://localhost/ws/maple-river-tiger-cloud",
 		name: "Laptop",
@@ -16,14 +17,17 @@ function setup() {
 			sockets.push(socket);
 			return socket;
 		},
-		createConnection: () => new FakePeerConnection(),
+		createConnection: (iceServers) => {
+			configs.push(iceServers);
+			return new FakePeerConnection();
+		},
 	});
 	const socket = () => {
 		const s = sockets.at(-1);
 		if (!s) throw new Error("no socket");
 		return s;
 	};
-	return { session, socket };
+	return { session, socket, configs };
 }
 
 const signalsSent = (socket: FakeSocket) =>
@@ -57,6 +61,25 @@ describe("createRoomSession", () => {
 		await vi.runAllTimersAsync();
 
 		expect(signalsSent(socket())).toContainEqual({ type: "signal", to: "aa", data: { description: { type: "answer", sdp: expect.any(String) } } });
+	});
+
+	it("connects with the STUN and TURN servers the room handed out", async () => {
+		const { socket, configs } = setup();
+		const iceServers = [{ urls: ["turn:turn.cloudflare.com:3478?transport=udp"], username: "u", credential: "p" }];
+		socket().open();
+		socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }], iceServers });
+		await vi.runAllTimersAsync();
+
+		expect(configs).toEqual([iceServers]);
+	});
+
+	it("uses Cloudflare's public STUN server when the room has none", async () => {
+		const { socket, configs } = setup();
+		socket().open();
+		socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }] });
+		await vi.runAllTimersAsync();
+
+		expect(configs).toEqual([[{ urls: ["stun:stun.cloudflare.com:3478"] }]]);
 	});
 
 	it("says not-connected before it has joined, and no-peers when alone", async () => {

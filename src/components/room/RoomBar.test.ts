@@ -6,7 +6,7 @@ import type { RoomState } from "../../room/connection";
 const CODE = "maple-river-tiger-cloud";
 
 function mountBar(state: Partial<RoomState> = {}, connected?: string[]) {
-	const room: RoomState = { status: "connected", selfId: "me", peers: [], ...state };
+	const room: RoomState = { status: "connected", selfId: "me", peers: [], iceServers: null, ...state };
 	return mount(RoomBar, { props: { code: CODE, room, name: "Mac", connected: connected ?? room.peers.map((p) => p.id) } });
 }
 

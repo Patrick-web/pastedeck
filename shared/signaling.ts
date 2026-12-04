@@ -17,6 +17,35 @@ export type ClientMessage =
 	| { type: "join"; name: string }
 	| { type: "signal"; to: string; data: Record<string, unknown> };
 
+/** A STUN or TURN server for WebRTC, as RTCPeerConnection takes it. */
+export interface IceServer {
+	urls: string[];
+	username?: string;
+	credential?: string;
+}
+
+/** Only these kinds of address may be used as ICE servers. */
+export const ICE_URL = /^(stun|turns?):[^\s]{1,200}$/;
+
+/**
+ * Check a list of ICE servers: at most 4 servers of 8 addresses each, only
+ * stun:/turn:/turns: addresses. Copies only known fields. Null if none are left.
+ */
+export function readIceServers(value: unknown): IceServer[] | null {
+	if (!Array.isArray(value)) return null;
+	const servers: IceServer[] = [];
+	for (const entry of value.slice(0, 4)) {
+		if (!isObject(entry) || !Array.isArray(entry.urls)) return null;
+		const urls = entry.urls.filter((url): url is string => typeof url === "string" && ICE_URL.test(url)).slice(0, 8);
+		if (urls.length === 0) continue;
+		const server: IceServer = { urls };
+		if (typeof entry.username === "string" && entry.username.length <= 512) server.username = entry.username;
+		if (typeof entry.credential === "string" && entry.credential.length <= 512) server.credential = entry.credential;
+		servers.push(server);
+	}
+	return servers.length ? servers : null;
+}
+
 export interface PeerInfo {
 	id: string;
 	name: string;
@@ -24,7 +53,7 @@ export interface PeerInfo {
 
 /** Room → browser. */
 export type ServerMessage =
-	| { type: "welcome"; id: string; peers: PeerInfo[] }
+	| { type: "welcome"; id: string; peers: PeerInfo[]; iceServers?: IceServer[] }
 	| { type: "peer-joined"; peer: PeerInfo }
 	| { type: "peer-left"; id: string }
 	| { type: "signal"; from: string; data: Record<string, unknown> }
@@ -99,7 +128,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 			if (!isPeerId(value.id) || !Array.isArray(value.peers)) return null;
 			const peers = value.peers.map(readPeer);
 			if (peers.some((peer) => peer === null)) return null;
-			return { type: "welcome", id: value.id, peers: peers as PeerInfo[] };
+			const iceServers = readIceServers(value.iceServers);
+			return { type: "welcome", id: value.id, peers: peers as PeerInfo[], ...(iceServers ? { iceServers } : {}) };
 		}
 		case "peer-joined": {
 			const peer = readPeer(value.peer);

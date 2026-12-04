@@ -24,7 +24,7 @@ export interface RoomSessionOptions {
 	onPaste: (paste: Paste) => void;
 	onProgress?: (progress: Progress) => void;
 	openSocket?: (url: string) => RoomSocket;
-	createConnection?: () => PeerConnectionLike;
+	createConnection?: (iceServers: RTCIceServer[]) => PeerConnectionLike;
 }
 
 /**
@@ -37,6 +37,7 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		sendSignal: (to, data) => room.sendSignal(to, data),
 		onPaste: options.onPaste,
 		onProgress: options.onProgress,
+		iceServers: () => room.state.iceServers,
 		createConnection: options.createConnection,
 	});
 	const room = createRoomConnection({

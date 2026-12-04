@@ -1,4 +1,4 @@
-import { type ClientMessage, parseClientMessage, type PeerInfo, type ServerMessage } from "../shared/signaling";
+import { type ClientMessage, type IceServer, parseClientMessage, type PeerInfo, type ServerMessage } from "../shared/signaling";
 
 /** The most devices that can be in one room. */
 export const MAX_PEERS = 8;
@@ -40,9 +40,16 @@ export function newConnectionState(now: number): ConnectionState {
 
 /**
  * Handle a raw message from `sender`. `room` is every connection in the room,
- * including the sender.
+ * including the sender. `iceServers` (STUN/TURN, with short-lived TURN
+ * credentials) go to devices as they join.
  */
-export function onMessage(sender: Connection, raw: string, room: Connection[], now: number): void {
+export function onMessage(
+	sender: Connection,
+	raw: string,
+	room: Connection[],
+	now: number,
+	iceServers: IceServer[] | null = null,
+): void {
 	if (!takeToken(sender, now)) {
 		sender.send({ type: "error", error: "rate-limited" });
 		if (sender.state.strikes > MAX_STRIKES) sender.close(1008, "too many messages");
@@ -58,7 +65,7 @@ export function onMessage(sender: Connection, raw: string, room: Connection[], n
 	const message: ClientMessage = parsed.message;
 
 	if (message.type === "join") {
-		join(sender, message.name, room);
+		join(sender, message.name, room, iceServers);
 		return;
 	}
 	if (!sender.state.joined) {
@@ -99,7 +106,7 @@ function takeToken(sender: Connection, now: number): boolean {
 	return allowed;
 }
 
-function join(sender: Connection, name: string, room: Connection[]) {
+function join(sender: Connection, name: string, room: Connection[], iceServers: IceServer[] | null) {
 	if (sender.state.joined) {
 		sender.send({ type: "error", error: "already-joined" });
 		return;
@@ -112,7 +119,7 @@ function join(sender: Connection, name: string, room: Connection[]) {
 	}
 
 	sender.state = { ...sender.state, joined: true, name };
-	sender.send({ type: "welcome", id: sender.peerId, peers: peers.map(info) });
+	sender.send({ type: "welcome", id: sender.peerId, peers: peers.map(info), ...(iceServers ? { iceServers } : {}) });
 	broadcast(room, sender, { type: "peer-joined", peer: info(sender) });
 }
 
