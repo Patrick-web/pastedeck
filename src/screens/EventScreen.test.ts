@@ -393,7 +393,9 @@ describe("EventScreen host", () => {
 
 	it("posts from the composer as your own entry, newest first", async () => {
 		const { screen, session } = await ready();
-		expect(screen.find("[data-test=empty]").text()).toMatch(/no posts yet/i);
+		const empty = screen.find("[data-test=empty]");
+		expect(empty.element.tagName).toBe("P");
+		expect(empty.text()).toBe("Post below. Everyone who joins sees it.");
 		await screen.find("[data-test=composer-text]").setValue("Slides are up");
 		await screen.find("[data-test=composer]").trigger("submit");
 		await flushPromises();
@@ -476,6 +478,17 @@ describe("EventScreen attendee", () => {
 		expect(host.find("[data-test=end-reason]").text()).toMatch(/time is up/i);
 	});
 
+	it("tells the host in words when nobody has joined yet, rather than a 000 count", async () => {
+		expect(status((await ready({ attendees: 0 })).screen)).toBe("Live No one has joined yet");
+	});
+
+	it("labels the host's Event button in sentence case, like Add device in a room", async () => {
+		stubResize(400, 800);
+		const { screen } = await ready();
+		await flushPromises();
+		expect(screen.find("[data-test=open-panel]").classes()).not.toContain("pd-caps");
+	});
+
 	it("says Live without a count when nobody else is connected", async () => {
 		expect(status((await ready({ attendees: 0 }, { host: false })).screen)).toBe("Live");
 	});
@@ -498,6 +511,29 @@ describe("EventScreen attendee", () => {
 		expect(screen.html()).not.toMatch(/report this event/i);
 	});
 
+	it("shows the attendee's status in the strip along the bottom, like the room and the host", async () => {
+		const { screen } = await ready({ status: "reconnecting" }, { host: false });
+		expect(screen.find("[data-test=status-strip] [data-test=event-status]").text()).toMatch(/reconnecting/i);
+		expect(screen.find("[data-test=status-strip] [data-test=retry-now]").exists()).toBe(true);
+		expect(screen.find(".top [data-test=event-status]").exists()).toBe(false);
+	});
+
+	it("opens settings from the attendee's menu, not a separate header button", async () => {
+		const { screen } = await ready({}, { host: false });
+		expect(screen.find("[data-test=settings]").exists()).toBe(false);
+		await screen.find("[data-test=event-menu]").trigger("click");
+		const item = screen.find("[data-test=settings]");
+		expect(item.text()).toBe("Settings");
+		await item.trigger("click");
+		expect(screen.emitted("settings")).toHaveLength(1);
+		expect(screen.find("[role=menu]").exists()).toBe(false);
+	});
+
+	it.each([true, false])("writes the event's name as typed, not in capitals (host: %s)", async (host) => {
+		const { screen } = await ready({}, { host });
+		expect(screen.find("[data-test=event-title]").classes()).not.toContain("pd-caps");
+	});
+
 	it("leaves from the menu", async () => {
 		const { screen } = await ready({}, { host: false });
 		await screen.find("[data-test=event-menu]").trigger("click");
@@ -507,7 +543,8 @@ describe("EventScreen attendee", () => {
 
 	it("lists the host's posts newest first", async () => {
 		const { screen } = await ready({}, { host: false });
-		expect(screen.find("[data-test=empty]").exists()).toBe(true);
+		expect(screen.find("[data-test=empty]").element.tagName).toBe("P");
+		expect(screen.find("[data-test=empty]").text()).toBe("Nothing posted yet. New posts show up here.");
 		timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "first" }, "host", "Host");
 		timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "second" }, "host", "Host");
 		await flushPromises();

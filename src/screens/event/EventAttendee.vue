@@ -12,16 +12,17 @@
     </section>
 
     <template v-else>
+      <div class="main">
       <component :is="expanded ? 'aside' : 'header'" class="top" :aria-label="expanded ? 'Event' : undefined">
         <div class="title-row">
-          <h1 class="pd-caps" data-test="event-title">{{ title }}</h1>
+          <h1 data-test="event-title">{{ title }}</h1>
           <div class="actions">
-            <button type="button" class="icon-btn" aria-label="Settings" data-test="settings" @click="$emit('settings')"><PIcon name="settings" :size="20" /></button>
             <div class="menu-wrap">
               <button type="button" class="icon-btn" aria-label="More" aria-haspopup="menu" :aria-expanded="menu" data-test="event-menu" @click.stop="menu = !menu">
                 <PIcon name="more" :size="22" />
               </button>
               <div v-if="menu" class="menu" role="menu" @keydown.esc="menu = false" @click.stop>
+                <button type="button" role="menuitem" data-test="settings" @click="menuSettings">Settings</button>
                 <a v-if="report" role="menuitem" :href="report" data-test="report-event" @click="menu = false">Report this event</a>
                 <a role="menuitem" href="/acceptable-use.html" target="_blank" rel="noopener" data-test="acceptable-use" @click="menu = false">Acceptable use</a>
                 <button type="button" role="menuitem" data-test="leave-event" @click="$emit('leave')">Leave</button>
@@ -29,13 +30,6 @@
             </div>
           </div>
         </div>
-        <p class="status pd-caps" role="status" data-test="event-status">
-          <Led :state="led" data-test="event-led" />
-          <template v-if="state.status === 'connected' && phase === 'live' && state.attendees > 0"><CountFade :value="state.attendees" :width="3" /> connected</template>
-          <template v-else>{{ statusRest }}</template>
-          <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="link-btn" data-test="retry-now"
-            @click="session.retryNow()">Try now</button>
-        </p>
 
         <!-- Feed first: one thin row (host, locker, who's connected) -->
         <div class="strip pd-grid">
@@ -47,7 +41,7 @@
           {{ session.unreadable }} {{ session.unreadable === 1 ? "post" : "posts" }} couldn't be opened. Check that you opened the full link you were given.
         </p>
 
-        <p v-if="expiry" class="expiry" :class="{ urgent: expiry.urgent, 'pd-via-end': !expanded }" data-test="expires">
+        <p v-if="expiry" class="expiry" :class="{ urgent: expiry.urgent }" data-test="expires">
           <PIcon :name="expiry.urgent ? 'alert' : 'lock'" :size="15" /><span>{{ expiry.text }}</span>
         </p>
 
@@ -57,12 +51,12 @@
         </p>
       </component>
 
-      <section class="feed-col" aria-label="Posts">
+      <section class="feed-col pd-circuit" aria-label="Posts">
         <button v-if="unseen > 0" type="button" class="new-pill pd-caps" data-test="new-posts" @click="toTop">↑ {{ unseen }} new {{ unseen === 1 ? "post" : "posts" }}</button>
         <div ref="feed" class="feed" @scroll="onScroll">
           <div class="feed-inner">
             <EventFileList :files="session.files" @download="download" />
-            <EmptyBoard v-if="!timeline.items.length && !session.files.length" label="No posts yet" data-test="empty" />
+            <p v-if="!timeline.items.length && !session.files.length" class="empty" data-test="empty">Nothing posted yet. New posts show up here.</p>
             <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" hide-sender data-test="post" @open="viewing = $event" />
             <footer class="foot">
               <template v-if="report"><a :href="report">Report this event</a> · </template>
@@ -71,6 +65,16 @@
           </div>
         </div>
       </section>
+      </div>
+
+      <!-- Status strip, as in the room and for the host: the event's state on the left, Try now when it's down -->
+      <StatusStrip status-test="event-status" :wide="expanded" data-test="status-strip">
+        <Led :state="led" data-test="event-led" />
+        <template v-if="state.status === 'connected' && phase === 'live' && state.attendees > 0"><CountFade :value="state.attendees" :width="3" /> connected</template>
+        <template v-else>{{ statusRest }}</template>
+        <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="st-action" data-test="retry-now"
+          @click="session.retryNow()">Try now</button>
+      </StatusStrip>
     </template>
 
     <p class="sr-only" aria-live="polite">{{ announce }}</p>
@@ -91,7 +95,7 @@ import type { EventSession } from "../../events/session";
 import { planLimits, type PlanLimits } from "../../../shared/plans";
 import type { Timeline } from "../../timeline/timeline";
 import type { TimelineEntry } from "../../timeline/types";
-import EmptyBoard from "../../ui/board/EmptyBoard.vue";
+import StatusStrip from "../../ui/StatusStrip.vue";
 import Led, { type LedState } from "../../ui/board/Led.vue";
 import CountFade from "./CountFade.vue";
 import { eventLed, ledRest } from "./eventLed";
@@ -104,7 +108,7 @@ import { eventRoute, type EventLink } from "../../events/links";
 const HISTORY_QUIET_MS = 1500;
 
 export default defineComponent({
-  components: { CountFade, EmptyBoard, EventFileList, EventStage, Led, PasteCard, PIcon },
+  components: { CountFade, EventFileList, EventStage, Led, PasteCard, PIcon, StatusStrip },
   props: {
     link: { type: Object as PropType<EventLink>, required: true },
     session: { type: Object as PropType<EventSession>, required: true },
@@ -207,13 +211,18 @@ export default defineComponent({
     document.removeEventListener("click", this.closeMenu);
   },
   methods: {
+    /** The menu's Settings: close the menu, then open settings. */
+    menuSettings() {
+      this.menu = false;
+      this.$emit("settings");
+    },
     /** History has finished once nothing new arrived for a moment; say how many posts there are, once. */
     quietHistory() {
       if (this.timers.history) clearTimeout(this.timers.history);
       this.timers.history = setTimeout(() => {
         this.timers.history = 0;
         this.history = false;
-        if (this.timeline.items.length) this.say(`${this.timeline.items.length} posts`);
+        if (this.timeline.items.length) this.say(this.timeline.items.length === 1 ? "1 post" : `${this.timeline.items.length} posts`);
       }, HISTORY_QUIET_MS);
     },
     closeMenu() {
@@ -264,14 +273,27 @@ export default defineComponent({
   color: var(--pd-color-text);
   font-family: var(--pd-font-ui);
 }
-.ev-att.expanded {
+/* The event above, the status strip along the bottom */
+.main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.expanded .main {
   flex-direction: row;
+}
+.empty {
+  margin: 24px 0 0;
+  text-align: center;
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-footnote-size, 13px);
+  color: var(--pd-color-text-secondary);
 }
 a {
   color: inherit;
 }
 h1 {
-  letter-spacing: 0.12em;
   margin: 0;
   font-family: var(--pd-font-display);
   font-size: var(--pd-type-title-size, 28px);
@@ -303,22 +325,6 @@ h1 {
 }
 .actions {
   display: flex;
-}
-.status {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 700;
-}
-.link-btn {
-  border: 0;
-  background: none;
-  padding: 0 0 0 4px;
-  text-decoration: underline;
-  cursor: pointer;
 }
 .strip {
   height: 44px;
@@ -354,30 +360,7 @@ h1 {
   flex: none;
   margin-top: 2px;
 }
-/* (13) Compact: the rule under the expiry is a trace: it turns 45° up at its left end and ends in a via on the right. */
-.compact .expiry {
-  position: relative;
-  border-bottom: 0;
-  background-image: linear-gradient(var(--pd-color-border-strong), var(--pd-color-border-strong));
-  background-repeat: no-repeat;
-  background-position: 14px 100%;
-  background-size: calc(100% - 21px) 1px;
-}
-.compact .expiry.pd-via-end::after {
-  top: auto;
-  bottom: -3px;
-}
-.compact .expiry::before {
-  content: "";
-  position: absolute;
-  left: 14px;
-  bottom: 0;
-  width: 20px;
-  height: 1px;
-  background: var(--pd-color-border-strong);
-  transform-origin: 0 50%;
-  rotate: -135deg;
-}
+
 .expanded .expiry {
   margin: 8px 0 0;
   padding: 10px 12px;

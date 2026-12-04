@@ -46,9 +46,9 @@
       <section class="sky-col" aria-label="Your event" data-test="posts-col">
         <header class="bar">
           <div class="title">
-            <h1 class="pd-caps" data-test="event-title">{{ title }}</h1>
+            <h1 data-test="event-title">{{ title }}</h1>
           </div>
-          <button v-if="!expanded && state.host" ref="panelBtn" type="button" class="event-btn pd-caps" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
+          <button v-if="!expanded && state.host" ref="panelBtn" type="button" class="event-btn" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
             <PIcon name="qr" :size="18" /> Event
           </button>
           <!-- Settings live in the panel; without host rights there is no panel, so they stay here -->
@@ -63,7 +63,7 @@
 
         <div class="feed pd-circuit">
         <div class="list" data-test="posts">
-          <EmptyBoard v-if="!timeline.items.length" label="No posts yet" data-test="empty" />
+          <p v-if="!timeline.items.length" class="empty" data-test="empty">Post below. Everyone who joins sees it.</p>
           <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :names="NAMES" hide-sender quiet-sent data-test="post" @open="viewing = $event" @retry="retry" />
         </div>
         </div>
@@ -85,7 +85,8 @@
       <!-- Status strip: one line along the bottom. Left: the event's state. Right: only what needs attention now. -->
       <StatusStrip status-test="event-status" :wide="expanded" data-test="status-strip">
         <Led :state="led" data-test="event-led" />
-        <template v-if="state.status === 'connected' && (phase === 'live' || phase === 'ended')"><CountFade :value="state.attendees" :width="3" /> connected</template>
+        <template v-if="state.status === 'connected' && phase === 'live' && !state.attendees">{{ " " }}No one has joined yet</template>
+        <template v-else-if="state.status === 'connected' && (phase === 'live' || phase === 'ended')"><CountFade :value="state.attendees" :width="3" /> connected</template>
         <template v-else>{{ statusRest }}</template>
         <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="st-action" data-test="retry-now"
           @click="session.retryNow()">Try now</button>
@@ -196,7 +197,6 @@ import type { Timeline } from "../../timeline/timeline";
 import type { TimelineEntry } from "../../timeline/types";
 import { formatBytes } from "../../utils/index";
 import BoardMeter from "../../ui/board/BoardMeter.vue";
-import EmptyBoard from "../../ui/board/EmptyBoard.vue";
 import Led, { type LedState } from "../../ui/board/Led.vue";
 import StatusStrip from "../../ui/StatusStrip.vue";
 import MountHoles from "../../ui/board/MountHoles.vue";
@@ -239,7 +239,7 @@ function toPaste(entry: TimelineEntry): Paste {
 
 export default defineComponent({
   directives: { trapFocus },
-  components: { BoardMeter, Composer, CountFade, EmptyBoard, EventManage, EventPanel, EventPresenter, EventStage, Led, MountHoles, PasteCard, PIcon, PQr, StatusStrip, StatusToast },
+  components: { BoardMeter, Composer, CountFade, EventManage, EventPanel, EventPresenter, EventStage, Led, MountHoles, PasteCard, PIcon, PQr, StatusStrip, StatusToast },
   props: {
     link: { type: Object as PropType<EventLink>, required: true },
     session: { type: Object as PropType<EventSession>, required: true },
@@ -646,8 +646,13 @@ h1 {
   display: flex;
   flex-direction: column;
 }
-.bar h1 {
-  letter-spacing: 0.12em;
+/* Nothing posted yet: one quiet line where the posts will be */
+.empty {
+  margin: 8px 0 0;
+  text-align: center;
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-footnote-size, 13px);
+  color: var(--pd-color-text-secondary);
 }
 .event-btn {
   display: inline-flex;
@@ -655,9 +660,11 @@ h1 {
   gap: 6px;
   min-height: var(--pd-size-target, 44px);
   padding: 0 14px;
-  border: 1px solid var(--pd-color-border);
+  border: 1px solid var(--pd-color-border-strong);
   background: transparent;
-  font-weight: 650;
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-display);
+  font-weight: 600;
   cursor: pointer;
   flex: none;
 }
