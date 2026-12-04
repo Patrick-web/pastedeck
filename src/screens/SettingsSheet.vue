@@ -20,7 +20,7 @@
             <PListItem mode="inline" title="Light / dark">
               <template #leading><PIcon name="desktop" :size="18" /></template>
               <template #trailing>
-                <span v-if="fixedScheme" class="fixed" data-test="scheme-fixed">{{ fixedScheme === "dark" ? "Dark" : "Light" }}</span>
+                <span v-if="fixedScheme" class="state-word" data-test="scheme-fixed">{{ fixedScheme === "dark" ? "Dark" : "Light" }}</span>
                 <Jumpers v-else layout="row" label="Light / dark" :options="schemeOptions" :model-value="settings.scheme"
                   @update:model-value="setScheme" />
               </template>
@@ -58,7 +58,7 @@
               <template #leading><PIcon name="users" :size="18" /></template>
               <template #trailing>
                 <button v-if="lastRoom" type="button" class="btn small" data-test="forget-last-room" @click="forgetRoom">Forget</button>
-                <span v-else class="fixed">None</span>
+                <span v-else class="state-word">None</span>
               </template>
             </PListItem>
           </PList>
@@ -396,7 +396,7 @@ h2 {
   height: 16px;
   border: 1px solid var(--pd-color-border-strong);
 }
-.fixed {
+.state-word {
   font-family: var(--pd-font-display);
   color: var(--pd-color-text-secondary);
 }
