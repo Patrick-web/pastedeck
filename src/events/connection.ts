@@ -1,5 +1,5 @@
 import { reactive } from "vue";
-import { type EventItem, type EventState, parseEventServerMessage } from "../../shared/eventMessages";
+import { type EventFiles, type EventItem, type EventState, parseEventServerMessage } from "../../shared/eventMessages";
 import type { RoomSocket } from "../room/connection";
 
 export type EventStatus =
@@ -25,6 +25,8 @@ export interface EventConnectionState {
 	plan: string;
 	/** Why the event last refused something this device sent; empty when all is well. */
 	notice: string;
+	/** "stored": files are uploaded and kept; "live": files only reach who is connected. */
+	files: EventFiles;
 }
 
 export interface EventConnection {
@@ -35,6 +37,10 @@ export interface EventConnection {
 	end(): boolean;
 	/** Host: delete everything now. */
 	deleteEvent(): boolean;
+	/** Host, live files: send a binary frame (shared/liveFrames.ts). Returns whether it was sent. */
+	sendFrame(frame: Uint8Array<ArrayBuffer>): boolean;
+	/** Bytes waiting to go out, for pacing live files. */
+	buffered(): number;
 	close(): void;
 }
 
@@ -43,8 +49,10 @@ export interface EventConnectionOptions {
 	url: string;
 	/** Only on the host's devices. */
 	hostToken?: string;
-	/** Posts from the event: the history after joining, then each new one. Still encrypted. */
-	onItems?: (items: EventItem[]) => void;
+	/** Posts from the event: the history after joining (live = false), then each new one (live = true). Still encrypted. */
+	onItems?: (items: EventItem[], live: boolean) => void;
+	/** Binary frames: pieces of live files. */
+	onFrame?: (frame: ArrayBuffer) => void;
 	openSocket?: (url: string) => RoomSocket;
 }
 
@@ -72,6 +80,7 @@ export function createEventConnection({
 	url,
 	hostToken,
 	onItems = () => {},
+	onFrame = () => {},
 	openSocket = (u) => new WebSocket(u),
 }: EventConnectionOptions): EventConnection {
 	const state = reactive<EventConnectionState>({
@@ -82,6 +91,7 @@ export function createEventConnection({
 		attendees: 0,
 		plan: "free",
 		notice: "",
+		files: "stored",
 	});
 	let socket: RoomSocket;
 	let attempt = 0;
@@ -91,11 +101,13 @@ export function createEventConnection({
 	function connect() {
 		const current = openSocket(url);
 		socket = current;
+		current.binaryType = "arraybuffer";
 		current.addEventListener("open", () => {
 			current.send(JSON.stringify({ type: "join", ...(hostToken ? { hostToken } : {}) }));
 		});
 		current.addEventListener("message", (event) => {
 			if (typeof event.data === "string") handle(event.data);
+			else if (event.data instanceof ArrayBuffer) onFrame(event.data);
 		});
 		current.addEventListener("close", () => {
 			if (current !== socket || stopped()) return;
@@ -119,6 +131,7 @@ export function createEventConnection({
 					expiresAt: message.expiresAt,
 					attendees: message.attendees,
 					plan: message.plan ?? "free",
+					files: message.files ?? "stored",
 				});
 				break;
 			case "state":
@@ -130,10 +143,10 @@ export function createEventConnection({
 				state.attendees = message.attendees;
 				break;
 			case "items":
-				onItems(message.items);
+				onItems(message.items, false);
 				break;
 			case "item":
-				onItems([message.item]);
+				onItems([message.item], true);
 				break;
 			case "error": {
 				const final = FINAL[message.error];
@@ -162,6 +175,12 @@ export function createEventConnection({
 		},
 		end: () => hostSend({ type: "end" }),
 		deleteEvent: () => hostSend({ type: "delete" }),
+		sendFrame(frame) {
+			if (state.status !== "connected" || !state.host) return false;
+			socket.send(frame);
+			return true;
+		},
+		buffered: () => socket.bufferedAmount ?? 0,
 		close() {
 			state.status = "closed";
 			clearTimeout(retryTimer);

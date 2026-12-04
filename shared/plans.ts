@@ -12,6 +12,8 @@ export interface PlanLimits {
 	/** The longest an event can exist, from creation, even if never ended. */
 	maxEventLifetime: number;
 	maxFileSize: number;
+	/** Files shared live only (the event has no file storage): everyone downloads at the same moment, so keep them smaller. */
+	maxLiveFileSize: number;
 	maxEventStorage: number;
 	/** Live attendee connections at once. Hosts don't count. */
 	maxAttendees: number;
@@ -24,6 +26,7 @@ export const PLANS = {
 		retentionAfterEnd: 24 * HOUR,
 		maxEventLifetime: 7 * 24 * HOUR,
 		maxFileSize: 100 * MB,
+		maxLiveFileSize: 25 * MB,
 		maxEventStorage: 500 * MB,
 		maxAttendees: 200,
 		maxPosts: 500,

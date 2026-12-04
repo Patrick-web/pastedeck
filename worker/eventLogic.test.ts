@@ -11,8 +11,10 @@ import {
 	newEvent,
 	newEventConnectionState,
 	onEventClose,
+	onEventFrame,
 	onEventMessage,
 } from "./eventLogic";
+import { liveFrame, MAX_LIVE_FRAME } from "../shared/liveFrames";
 import { planLimits } from "../shared/plans";
 
 const HOST_TOKEN = newSecret();
@@ -21,6 +23,10 @@ function connection() {
 	const conn = {
 		state: newEventConnectionState(0),
 		inbox: [] as EventServerMessage[],
+		frames: [] as Uint8Array[],
+		sendBinary(frame: Uint8Array) {
+			conn.frames.push(frame);
+		},
 		closed: null as null | { code: number; reason: string },
 		send(message: EventServerMessage) {
 			conn.inbox.push(message);
@@ -48,6 +54,7 @@ async function setup() {
 			cleared++;
 			items.length = 0;
 		},
+		files: "stored" as "stored" | "live",
 	};
 	const everyone: TestConnection[] = [];
 	const join = async (hostToken?: string) => {
@@ -85,7 +92,7 @@ describe("joining an event", () => {
 		const attendee = await join();
 
 		expect(attendee.inbox).toEqual([
-			{ type: "welcome", host: false, state: "live", expiresAt: planLimits("free").maxEventLifetime, attendees: 1, plan: "free" },
+			{ type: "welcome", host: false, state: "live", expiresAt: planLimits("free").maxEventLifetime, attendees: 1, plan: "free", files: "stored" },
 		]);
 	});
 
@@ -321,7 +328,7 @@ describe("ending and expiry", () => {
 		everyone.push(late);
 		await onEventMessage(late, JSON.stringify({ type: "join" }), everyone, store, meta().expiresAt);
 
-		expect(late.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: meta().expiresAt, attendees: 0, plan: "free" }]);
+		expect(late.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: meta().expiresAt, attendees: 0, plan: "free", files: "stored" }]);
 		expect(late.closed?.code).toBe(4410);
 	});
 
@@ -365,7 +372,7 @@ describe("limits at their exact boundaries", () => {
 		const tooLate = connection();
 		everyone.push(tooLate);
 		await onEventMessage(tooLate, JSON.stringify({ type: "join" }), everyone, store, 1000 + retentionAfterEnd);
-		expect(tooLate.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: 1000 + retentionAfterEnd, attendees: 0, plan: "free" }]);
+		expect(tooLate.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: 1000 + retentionAfterEnd, attendees: 0, plan: "free", files: "stored" }]);
 	});
 
 	it("can't push expiry past the lifetime by ending late", async () => {
@@ -382,5 +389,84 @@ describe("limits at their exact boundaries", () => {
 		for (let i = 1; i < maxAttendees; i++) await join();
 		expect((await join()).inbox[0]).toMatchObject({ type: "welcome" });
 		expect((await join()).inbox).toEqual([{ type: "error", error: "event-full" }]);
+	});
+});
+
+describe("live files (no file storage)", () => {
+	const frame = (index = 0, last = true, size = 100) => liveFrame(crypto.randomUUID(), index, last, new Uint8Array(size + 16));
+
+	async function liveSetup() {
+		const s = await setup();
+		s.store.files = "live";
+		const host = await s.join(HOST_TOKEN);
+		const a = await s.join();
+		const b = await s.join();
+		const relay = (conn: TestConnection, data: Uint8Array, now = 0) =>
+			onEventFrame(conn, data.slice().buffer, s.everyone, s.store, now);
+		return { ...s, host, a, b, relay };
+	}
+
+	it("tells everyone joining that files are shared live only", async () => {
+		const { a } = await liveSetup();
+		expect(a.inbox[0]).toMatchObject({ type: "welcome", files: "live" });
+	});
+
+	it("passes the host's frames to everyone else connected, unchanged", async () => {
+		const { host, a, b, relay, everyone } = await liveSetup();
+		const notJoined = connection();
+		everyone.push(notJoined);
+		const data = frame();
+
+		relay(host, data);
+
+		expect(a.frames).toEqual([data]);
+		expect(b.frames).toEqual([data]);
+		expect(host.frames).toEqual([]);
+		expect(notJoined.frames).toEqual([]);
+	});
+
+	it("takes frames only from the host, only while live, only well formed", async () => {
+		const { host, a, b, relay, send } = await liveSetup();
+
+		relay(a, frame());
+		expect(a.inbox.at(-1)).toEqual({ type: "error", error: "not-host" });
+		relay(host, new Uint8Array(MAX_LIVE_FRAME + 1));
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "bad-message" });
+		await send(host, { type: "end" }, 10);
+		relay(host, frame(), 20);
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "event-ended" });
+		expect(b.frames).toEqual([]);
+	});
+
+	it("refuses frames when the event stores files instead", async () => {
+		const { host, a, relay, store } = await liveSetup();
+		store.files = "stored";
+
+		relay(host, frame());
+
+		expect(a.frames).toEqual([]);
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "bad-message" });
+	});
+
+	it("limits how fast the host can send", async () => {
+		const { host, a, relay } = await liveSetup();
+		for (let i = 0; i < 1000; i++) relay(host, frame(i, false), 0);
+
+		expect(a.frames.length).toBeGreaterThan(10);
+		expect(a.frames.length).toBeLessThan(1000);
+		expect(host.inbox.some((m) => m.type === "error" && m.error === "rate-limited")).toBe(true);
+	});
+
+	it("limits how much one connection can send in all, by the plan's event storage", async () => {
+		const { host, a, relay } = await liveSetup();
+		const big = frame(0, false, 64 * 1024);
+		const fit = Math.floor(planLimits("free").maxEventStorage / big.length);
+		for (let i = 0; i < fit; i++) relay(host, big, i * 1000);
+		expect(a.frames).toHaveLength(fit);
+
+		relay(host, big, fit * 1000);
+
+		expect(a.frames).toHaveLength(fit);
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "too-big" });
 	});
 });

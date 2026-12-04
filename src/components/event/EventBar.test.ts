@@ -16,6 +16,7 @@ function mountBar(state: Partial<EventConnectionState> = {}, host = true) {
 		attendees: 3,
 		plan: "free",
 		notice: "",
+		files: "stored",
 		...state,
 	};
 	return mount(EventBar, { props: { link: host ? link : { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: full } });
@@ -79,7 +80,7 @@ describe("EventBar", () => {
 
 	it("offers attendees a report link with only the event id, never the key", () => {
 		const bar = mount(EventBar, {
-			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "" }, reportEmail: "reports@pastedeck.example" },
+			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "", files: "stored" }, reportEmail: "reports@pastedeck.example" },
 		});
 		const href = bar.find("[data-test=report-event]").attributes("href") ?? "";
 
@@ -91,6 +92,12 @@ describe("EventBar", () => {
 
 	it("has no report link when no address is set up", () => {
 		expect(mountBar({}, false).find("[data-test=report-event]").exists()).toBe(false);
+	});
+
+	it("tells the host when files only reach people connected right now", () => {
+		expect(mountBar({ files: "live" }).find("[data-test=live-files]").text()).toMatch(/only.*connected/i);
+		expect(mountBar({ files: "stored" }).find("[data-test=live-files]").exists()).toBe(false);
+		expect(mountBar({ files: "live" }, false).find("[data-test=live-files]").exists()).toBe(false);
 	});
 
 	it("shows when everything will be deleted", () => {
@@ -113,7 +120,7 @@ describe("EventBar", () => {
 		await flushPromises();
 		expect(bar.find("[data-test=qr]").exists()).toBe(false);
 
-		await bar.setProps({ state: { status: "connected", host: true, event: "live", expiresAt: 1, attendees: 0, plan: "free", notice: "" } });
+		await bar.setProps({ state: { status: "connected", host: true, event: "live", expiresAt: 1, attendees: 0, plan: "free", notice: "", files: "stored" } });
 		await flushPromises();
 
 		expect(bar.find("[data-test=qr] svg").exists()).toBe(true);

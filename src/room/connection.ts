@@ -3,7 +3,11 @@ import { type IceServer, parseServerMessage, type PeerInfo } from "../../shared/
 
 /** The part of the browser's WebSocket that the room connection uses. */
 export interface RoomSocket {
-	send(data: string): void;
+	send(data: string | Uint8Array<ArrayBuffer>): void;
+	/** Set to "arraybuffer" by event connections, which receive binary frames. */
+	binaryType?: string;
+	/** Bytes queued to send (browser WebSockets have it). */
+	bufferedAmount?: number;
 	close(code?: number, reason?: string): void;
 	addEventListener(type: "open" | "message" | "close", listener: (event: { data?: unknown }) => void): void;
 }

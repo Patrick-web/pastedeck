@@ -1,5 +1,6 @@
 import { hashToken } from "../shared/eventIds";
-import { type EventItem, type EventServerMessage, type EventState, parseEventClientMessage } from "../shared/eventMessages";
+import { type EventFiles, type EventItem, type EventServerMessage, type EventState, parseEventClientMessage } from "../shared/eventMessages";
+import { parseLiveFrame } from "../shared/liveFrames";
 
 export type { EventItem };
 
@@ -9,7 +10,10 @@ export const EXPIRED_RECORD_MS = 30 * 24 * 3600_000;
 /** Most post data per history message, in characters, so a late joiner gets it in pieces. */
 export const MAX_HISTORY_CHUNK = 256 * 1024;
 import { planLimits, type PlanName } from "../shared/plans";
-import { MAX_STRIKES, newRateState, type RateState, spend } from "./rateLimit";
+import { MAX_STRIKES, newRateState, type RateLimits, type RateState, spend } from "./rateLimit";
+
+/** Live file frames per connection: up to 64 at once, then 64 a second (about 4 MB/s). */
+export const LIVE_RATE: RateLimits = { burst: 64, perSecond: 64 };
 
 /**
  * The rules of an event room (event mode, docs/code-review.md §7), kept free
@@ -38,6 +42,8 @@ export interface EventStore {
 	setAlarm(at: number): void;
 	/** Delete every post and file, here and in R2. Keeps the meta. */
 	clearContent(): Promise<void>;
+	/** "stored" when the event has R2 for files; "live" when files only go to who is connected. */
+	files: EventFiles;
 }
 
 /** What the event remembers about one connection (stored on the WebSocket). */
@@ -45,11 +51,16 @@ export interface EventConnectionState {
 	joined: boolean;
 	host: boolean;
 	rate: RateState;
+	/** Budget for live file frames, kept apart from messages. */
+	liveRate: RateState;
+	/** Live file bytes this connection has sent. */
+	liveBytes: number;
 }
 
 export interface EventConnection {
 	state: EventConnectionState;
 	send(message: EventServerMessage): void;
+	sendBinary(frame: Uint8Array): void;
 	close(code: number, reason: string): void;
 }
 
@@ -65,7 +76,7 @@ export function newEvent(hostHash: string, now: number, plan: PlanName = "free")
 }
 
 export function newEventConnectionState(now: number): EventConnectionState {
-	return { joined: false, host: false, rate: newRateState(now) };
+	return { joined: false, host: false, rate: newRateState(now), liveRate: newRateState(now, LIVE_RATE), liveBytes: 0 };
 }
 
 /** Handle a raw message from `sender`. `everyone` includes the sender. */
@@ -106,7 +117,7 @@ export async function onEventMessage(
 			return;
 		}
 		if (expired) {
-			sender.send({ type: "welcome", host: false, state: "expired", expiresAt: meta.expiresAt, attendees: 0, plan: meta.plan });
+			sender.send({ type: "welcome", host: false, state: "expired", expiresAt: meta.expiresAt, attendees: 0, plan: meta.plan, files: store.files });
 			sender.close(4410, "event expired");
 			return;
 		}
@@ -123,7 +134,7 @@ export async function onEventMessage(
 		}
 		sender.state = { ...sender.state, joined: true, host };
 		const attendees = attendeeCount(everyone);
-		sender.send({ type: "welcome", host, state: meta.state, expiresAt: meta.expiresAt, attendees, plan: meta.plan });
+		sender.send({ type: "welcome", host, state: meta.state, expiresAt: meta.expiresAt, attendees, plan: meta.plan, files: store.files });
 		for (const items of historyChunks(store.getItems())) sender.send({ type: "items", items });
 		if (!host) broadcast(everyone, sender, { type: "count", attendees });
 		return;
@@ -209,6 +220,31 @@ export async function expireEvent(everyone: EventConnection[], store: EventStore
 		if (conn.state.joined) conn.send({ type: "state", state: "expired", expiresAt: expired.expiresAt });
 		conn.close(4410, "event expired");
 	}
+}
+
+/**
+ * A binary frame from `sender`: a piece of a live file (shared/liveFrames.ts).
+ * Only the host may send them, only while the event is live and has no file
+ * storage. The event passes each frame on to everyone connected and keeps nothing.
+ */
+export function onEventFrame(sender: EventConnection, data: ArrayBuffer, everyone: EventConnection[], store: EventStore, now: number): void {
+	const { allowed, state: liveRate } = spend(sender.state.liveRate, now, LIVE_RATE);
+	sender.state = { ...sender.state, liveRate };
+	if (!allowed) {
+		sender.send({ type: "error", error: "rate-limited" });
+		if (liveRate.strikes > MAX_STRIKES) sender.close(1008, "too many frames");
+		return;
+	}
+	if (!sender.state.joined) return sender.send({ type: "error", error: "not-joined" });
+	if (!sender.state.host) return sender.send({ type: "error", error: "not-host" });
+	if (store.files !== "live" || !parseLiveFrame(data)) return sender.send({ type: "error", error: "bad-message" });
+	const meta = store.getMeta();
+	if (!meta || meta.state !== "live" || now >= meta.expiresAt) return sender.send({ type: "error", error: "event-ended" });
+	const liveBytes = sender.state.liveBytes + data.byteLength;
+	if (liveBytes > planLimits(meta.plan).maxEventStorage) return sender.send({ type: "error", error: "too-big" });
+	sender.state = { ...sender.state, liveBytes };
+	const frame = new Uint8Array(data);
+	for (const conn of everyone) if (conn !== sender && conn.state.joined) conn.sendBinary(frame);
 }
 
 /** A connection closed. `others` excludes it. */

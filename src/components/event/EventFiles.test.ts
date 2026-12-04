@@ -3,7 +3,7 @@ import { mount } from "@vue/test-utils";
 import type { RemoteFile } from "../../events/session";
 import EventFiles from "./EventFiles.vue";
 
-const file = (status: RemoteFile["status"], received = 0): RemoteFile => ({
+const file = (status: RemoteFile["status"], received = 0, live = false): RemoteFile => ({
 	id: crypto.randomUUID(),
 	kind: "file",
 	name: "talk.pdf",
@@ -12,6 +12,7 @@ const file = (status: RemoteFile["status"], received = 0): RemoteFile => ({
 	status,
 	received,
 	file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 4 * 1024 * 1024 },
+	live,
 });
 
 describe("EventFiles", () => {
@@ -32,6 +33,20 @@ describe("EventFiles", () => {
 		expect(downloading?.find("[data-test=download-file]").exists()).toBe(false);
 		expect(downloading?.text()).toMatch(/25%/);
 		expect(failed?.find("[data-test=download-file]").text()).toMatch(/try again/i);
+	});
+
+	it("says when a live file was shared before you joined, with nothing to download", () => {
+		const wrapper = mount(EventFiles, { props: { files: [file("missed", 0, true)] } });
+
+		expect(wrapper.find("[data-test=event-file]").text()).toMatch(/shared live.*not kept/i);
+		expect(wrapper.find("[data-test=download-file]").exists()).toBe(false);
+	});
+
+	it("can't retry a live file that didn't arrive", () => {
+		const wrapper = mount(EventFiles, { props: { files: [file("failed", 0, true)] } });
+
+		expect(wrapper.find("[data-test=event-file]").text()).toMatch(/didn't arrive/i);
+		expect(wrapper.find("[data-test=download-file]").exists()).toBe(false);
 	});
 
 	it("shows nothing when there are no files", () => {

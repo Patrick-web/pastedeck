@@ -12,6 +12,8 @@ export const MAX_EVENT_MESSAGE_BYTES = 128 * 1024;
 /** Largest encrypted post, in base64url characters. */
 export const MAX_ITEM_DATA = 64 * 1024;
 
+export type EventFiles = "stored" | "live";
+
 export type EventState = "live" | "ended" | "expired";
 
 /** A post as the event stores it: encrypted in the host's browser, so the server can't read `data`. */
@@ -47,7 +49,7 @@ export type EventError =
 
 /** Event → browser. */
 export type EventServerMessage =
-	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number; /** The event's plan (shared/plans.ts); limits come from it. */ plan?: string }
+	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number; /** The event's plan (shared/plans.ts); limits come from it. */ plan?: string; /** "live": no file storage, files go only to who is connected (shared/liveFrames.ts). */ files?: EventFiles }
 	| { type: "count"; attendees: number }
 	/** The event ended or expired. */
 	| { type: "state"; state: EventState; expiresAt: number }
@@ -98,11 +100,20 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 	if (!value) return null;
 	switch (value.type) {
 		case "welcome": {
-			const { host, state, expiresAt, attendees, plan } = value;
+			const { host, state, expiresAt, attendees, plan, files } = value;
+			if (files !== undefined && files !== "stored" && files !== "live") return null;
 			if (typeof host !== "boolean" || !STATES.includes(state as EventState)) return null;
 			if (!isCount(expiresAt) || !isCount(attendees)) return null;
 			if (plan !== undefined && (typeof plan !== "string" || plan.length > 32)) return null;
-			return { type: "welcome", host, state: state as EventState, expiresAt, attendees, ...(plan !== undefined ? { plan } : {}) };
+			return {
+				type: "welcome",
+				host,
+				state: state as EventState,
+				expiresAt,
+				attendees,
+				...(plan !== undefined ? { plan } : {}),
+				...(files !== undefined ? { files } : {}),
+			};
 		}
 		case "item": {
 			const item = readItem(value.item);

@@ -7,6 +7,7 @@ import { CHUNK_BYTES } from "../shared/eventFiles";
 import { importEventKey } from "../src/events/crypto";
 import { downloadEventFile } from "../src/events/download";
 import { uploadEventFile } from "../src/events/upload";
+import { liveFrame } from "../shared/liveFrames";
 
 // Runs the real Worker and EventRoom Durable Object in workerd and talks to
 // it over HTTP and real WebSockets.
@@ -27,6 +28,8 @@ beforeAll(async () => {
 			ADMIN_TOKEN: { type: "plain_text", value: ADMIN_TOKEN },
 			// These tests create many events from one address; the limit itself is tested in http.test.ts.
 			EVENT_LIMITER: { type: "ratelimit", namespace_id: "1002", simple: { limit: 1000, period: 60 } },
+			// File storage is optional (wrangler.jsonc leaves it out until R2 is enabled); these tests use local R2.
+			EVENT_FILES: { type: "r2_bucket", bucket_name: "pastedeck-events" },
 		},
 	});
 	base = await worker.url;
@@ -223,5 +226,67 @@ describe("event files (real Worker, local R2)", () => {
 			headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
 		});
 		expect(response.status).toBe(404);
+	});
+});
+
+describe("live files (real Worker without R2)", () => {
+	let live: Awaited<ReturnType<typeof unstable_startWorker>>;
+	let liveBase: URL;
+
+	beforeAll(async () => {
+		live = await unstable_startWorker({
+			config: "wrangler.jsonc",
+			dev: { server: { port: 0 }, inspector: false, watch: false, persist: false },
+		});
+		liveBase = await live.url;
+	}, 60_000);
+	afterAll(async () => {
+		await live?.dispose();
+	});
+
+	function open(eventId: string, hostToken?: string) {
+		const url = new URL(`/ws/event/${eventId}`, liveBase);
+		url.protocol = "ws:";
+		const ws = new WebSocket(url.href, { headers: { Origin: ORIGIN } } as unknown as string[]);
+		ws.binaryType = "arraybuffer";
+		const texts: EventServerMessage[] = [];
+		const frames: Uint8Array[] = [];
+		ws.addEventListener("message", (event) => {
+			if (typeof event.data === "string") texts.push(JSON.parse(event.data) as EventServerMessage);
+			else frames.push(new Uint8Array(event.data as ArrayBuffer));
+		});
+		const ready = new Promise<void>((resolve) => ws.addEventListener("open", () => resolve()));
+		void ready.then(() => ws.send(JSON.stringify({ type: "join", ...(hostToken ? { hostToken } : {}) })));
+		const until = async (check: () => boolean) => {
+			for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 30));
+			expect(check()).toBe(true);
+		};
+		return { ws, texts, frames, until };
+	}
+
+	it("says files are live, and passes the host's frames to attendees as they are", async () => {
+		const hostToken = newSecret();
+		const created = await fetch(new URL("/api/events", liveBase), {
+			method: "POST",
+			headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+			body: JSON.stringify({ hostHash: await hashToken(hostToken) }),
+		});
+		const { eventId } = (await created.json()) as { eventId: string };
+		const host = open(eventId, hostToken);
+		const attendee = open(eventId);
+		await host.until(() => host.texts.some((m) => m.type === "welcome"));
+		await attendee.until(() => attendee.texts.some((m) => m.type === "welcome"));
+		expect(attendee.texts[0]).toMatchObject({ files: "live" });
+
+		const frame = liveFrame(crypto.randomUUID(), 0, true, crypto.getRandomValues(new Uint8Array(5000)));
+		host.ws.send(frame);
+
+		await attendee.until(() => attendee.frames.length === 1);
+		expect(attendee.frames[0]).toEqual(frame);
+		expect(host.frames).toEqual([]);
+		// No file storage: the upload routes aren't there.
+		expect((await fetch(new URL(`/api/events/${eventId}/files/${crypto.randomUUID()}`, liveBase))).status).toBe(404);
+		host.ws.close();
+		attendee.ws.close();
 	});
 });

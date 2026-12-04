@@ -21,6 +21,7 @@ Version 2 rewrote the app to send pastes peer to peer over WebRTC, with signalin
   - Encrypted in the host's browser with a key that is only in the link, so the server stores data it can't read.
   - Deleted 24 hours after the host ends the event, after 7 days at most, or straight away with Delete now.
   - Limits per event: 100 MB per file, 500 MB in all, 200 attendees, 500 posts.
+  - Without file storage (R2), files are shared **live**: they go to the attendees connected at that moment (up to 25 MB each) and aren't kept. Text and links keep their history either way.
   - Creating an event goes through a Turnstile bot check. Attendees can report an event by email. See the [acceptable-use rules](public/acceptable-use.html).
 - **Dark mode and a hue slider** to change the theme. The choice is saved in `localStorage`.
 
@@ -56,13 +57,13 @@ bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
 
 ### Deploying
 
-`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). Event mode also needs the R2 bucket `pastedeck-events`, the secrets `TURNSTILE_SECRET` and `ADMIN_TOKEN`, and the vars `TURNSTILE_SITE_KEY` and `REPORT_EMAIL`; the checklist is in [docs/code-review.md §7.7](docs/code-review.md). The Cloudflare Pages project `pastedeck` still builds `main`, but only to redirect `pastedeck.pages.dev` to the Worker (`scripts/pagesRedirect.ts`, active when `CF_PAGES` is set).
+`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). Event mode also needs the secrets `TURNSTILE_SECRET` and `ADMIN_TOKEN`, and the vars `TURNSTILE_SITE_KEY` and `REPORT_EMAIL`. Stored event files also need R2 (the bucket `pastedeck-events` and the `r2_buckets` binding in `wrangler.jsonc`); without it, files are shared live only. The checklist is in [docs/code-review.md §7.7](docs/code-review.md). The Cloudflare Pages project `pastedeck` still builds `main`, but only to redirect `pastedeck.pages.dev` to the Worker (`scripts/pagesRedirect.ts`, active when `CF_PAGES` is set).
 
 ### Rooms in development
 
 To test TURN locally, put a Cloudflare Realtime TURN key in `.dev.vars` (git-ignored): `TURN_KEY_ID=…` and `TURN_KEY_API_TOKEN=…`. Without it, rooms use STUN only.
 
-Run `bun run worker:dev` next to `bun run dev`. The Vite dev server forwards `/ws` and `/api` to the Worker on port 8787, so open http://localhost:5173, create a room, and open the same link in a second tab. Events work locally too: Miniflare provides R2, and without a Turnstile secret there's no bot check on localhost.
+Run `bun run worker:dev` next to `bun run dev`. The Vite dev server forwards `/ws` and `/api` to the Worker on port 8787, so open http://localhost:5173, create a room, and open the same link in a second tab. Events work locally too: without a Turnstile secret there's no bot check on localhost. `wrangler.jsonc` has no R2 binding, so files are shared live; uncomment `r2_buckets` to try stored files (Miniflare provides R2 locally).
 
 To take down an event: `curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://pastedeck.justpatrick.workers.dev/api/admin/events/<event id>/delete`.
 
