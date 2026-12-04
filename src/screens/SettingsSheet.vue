@@ -2,74 +2,303 @@
   <div class="scrim" data-test="settings" @click.self="$emit('close')" @keydown.esc="$emit('close')">
     <section ref="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
       <header class="bar">
-        <h2 id="settings-title">Settings</h2>
-        <button type="button" class="close" data-test="close-settings" aria-label="Close" @click="$emit('close')">
+        <button v-if="page !== 'main'" type="button" class="back" data-test="back" @click="go('main')">‹ Settings</button>
+        <h2 id="settings-title" ref="title" tabindex="-1">{{ PAGE_TITLE[page] }}</h2>
+        <button type="button" class="icon-btn close" data-test="close-settings" aria-label="Close" @click="$emit('close')">
           <PIcon name="x" :size="20" />
         </button>
       </header>
 
-      <h3 class="eyebrow">Theme</h3>
-      <PList size="dense" label="Theme" class="group">
-        <PListItem v-for="id in THEME_ORDER" :key="id" as="button" role="radio" :aria-checked="settings.theme === id"
-          :data-test="`theme-${id}`" :title="THEMES[id].label" :selected="settings.theme === id" @select="settings.theme = id">
-          <template #leading><span class="chip" :style="chipStyle(id)" aria-hidden="true"></span></template>
-          <template v-if="THEMES[id].scheme" #trailing>{{ THEMES[id].scheme === "dark" ? "Dark" : "Light" }}</template>
-        </PListItem>
-      </PList>
+      <!-- ===== Main ===== -->
+      <template v-if="page === 'main'">
+        <div class="section" role="group" aria-labelledby="sec-look">
+          <h3 id="sec-look" class="eyebrow">Appearance</h3>
+          <PList inset size="dense">
+            <PListItem as="button" mode="inline" title="Theme" :value="themeLabel(settings.theme)" data-test="theme-row" @select="go('theme')">
+              <template #leading><span class="swatch" :style="{ background: swatch(settings.theme) }"></span></template>
+            </PListItem>
+            <PListItem mode="inline" title="Light / dark">
+              <template #leading><PIcon name="desktop" :size="18" /></template>
+              <template #trailing>
+                <span v-if="fixedScheme" class="fixed" data-test="scheme-fixed">{{ fixedScheme === "dark" ? "Dark" : "Light" }}</span>
+                <Jumpers v-else layout="row" label="Light / dark" :options="schemeOptions" :model-value="settings.scheme"
+                  @update:model-value="setScheme" />
+              </template>
+            </PListItem>
+            <PListItem v-if="settings.theme === 'hue'" as="button" mode="inline" title="Colour" :value="hueName(settings.hue)"
+              data-test="colour-row" @select="go('colour')">
+              <template #leading><span class="swatch" :style="{ background: hueColour(settings.hue) }"></span></template>
+            </PListItem>
+          </PList>
+        </div>
 
-      <template v-if="settings.theme === 'hue'">
-        <h3 class="eyebrow">Colour</h3>
-        <div class="swatches" role="radiogroup" aria-label="Colour">
-          <button v-for="h in HUES" :key="h" type="button" role="radio" class="swatch" :class="{ on: settings.hue === h }"
-            :aria-checked="settings.hue === h" :aria-label="`Hue ${h}`" :style="{ background: `oklch(0.62 0.17 ${h})` }"
-            @click="settings.hue = h"></button>
+        <div class="section" role="group" aria-labelledby="sec-device">
+          <h3 id="sec-device" class="eyebrow">This device</h3>
+          <form v-if="editingName" class="name-edit" data-test="name-form" @submit.prevent="saveName">
+            <label for="st-name" class="name-label">Name</label>
+            <input id="st-name" ref="nameInput" v-model="nameDraft" data-test="device-name" :maxlength="DEVICE_NAME_MAX" autocomplete="off"
+              @keydown.esc.stop.prevent="editingName = false" />
+            <span v-if="nameDraft.length >= 30" class="count pd-num" aria-live="polite">{{ nameDraft.length }}/{{ DEVICE_NAME_MAX }}</span>
+            <div class="name-btns">
+              <button type="button" class="btn" @click="editingName = false">Cancel</button>
+              <button type="submit" class="btn primary">Save</button>
+            </div>
+          </form>
+          <PList v-else inset size="dense">
+            <PListItem as="button" mode="inline" title="Name" :value="name" data-test="device-name-row" @select="editName">
+              <template #leading><PIcon name="phone" :size="18" /></template>
+            </PListItem>
+          </PList>
+        </div>
+
+        <div class="section" role="group" aria-labelledby="sec-kept">
+          <h3 id="sec-kept" class="eyebrow">Remembered</h3>
+          <PList inset size="dense">
+            <PListItem mode="stacked" title="Last room" :subtitle="lastRoom ? words(lastRoom) : ''" data-test="last-room">
+              <template #leading><PIcon name="users" :size="18" /></template>
+              <template #trailing>
+                <button v-if="lastRoom" type="button" class="btn small" data-test="forget-last-room" @click="forgetRoom">Forget</button>
+                <span v-else class="fixed">None</span>
+              </template>
+            </PListItem>
+          </PList>
+        </div>
+
+        <div class="section" role="group" aria-labelledby="sec-about">
+          <h3 id="sec-about" class="eyebrow">About</h3>
+          <PList inset size="dense">
+            <PListItem as="button" mode="inline" title="Privacy" data-test="privacy-row" @select="go('privacy')">
+              <template #leading><PIcon name="lock" :size="18" /></template>
+              <template #trailing>›</template>
+            </PListItem>
+            <PListItem as="a" href="/acceptable-use.html" target="_blank" rel="noopener" mode="inline" title="Acceptable use">
+              <template #leading><PIcon name="open" :size="18" /></template>
+              <template #trailing>↗</template>
+            </PListItem>
+          </PList>
         </div>
       </template>
 
-      <template v-if="!fixedScheme">
-        <h3 class="eyebrow">Light or dark</h3>
-        <PList direction="horizontal" size="dense" framed label="Light or dark" class="group">
-          <PListItem v-for="s in SCHEMES" :key="s.id" as="button" role="radio" :aria-checked="settings.scheme === s.id"
-            :data-test="`scheme-${s.id}`" :title="s.label" :selected="settings.scheme === s.id" @select="settings.scheme = s.id" />
-        </PList>
-      </template>
+      <!-- ===== Theme ===== -->
+      <div v-else-if="page === 'theme'" class="section">
+        <Jumpers refs label="Theme" :options="themeOptions" :model-value="settings.theme" @update:model-value="setTheme" />
+      </div>
+
+      <!-- ===== Colour ===== -->
+      <div v-else-if="page === 'colour'" class="section">
+        <Jumpers label="Colour" :options="hueOptions" :model-value="String(settings.hue)" @update:model-value="settings.hue = Number($event)" />
+      </div>
+
+      <!-- ===== Privacy ===== -->
+      <div v-else class="section privacy">
+        <table>
+          <thead><tr><th scope="col">What</th><th scope="col">Where</th><th scope="col">How long</th></tr></thead>
+          <tbody>
+            <tr v-for="row in PRIVACY" :key="row[0]"><th scope="row">{{ row[0] }}</th><td>{{ row[1] }}</td><td>{{ row[2] }}</td></tr>
+          </tbody>
+        </table>
+        <button type="button" class="btn destructive" data-test="forget-everything" @click="openConfirm">Forget everything</button>
+      </div>
+
+      <div v-if="toast" class="notice" role="status" @focusin="pauseToast" @focusout="resumeToast">
+        <span>{{ toast.text }}</span>
+        <button v-if="toast.undo" type="button" class="undo" data-test="undo" @click="undo">Undo</button>
+      </div>
     </section>
+
+    <div v-if="confirmAll" class="confirm-scrim" @click.self="confirmAll = false" @keydown.esc.stop="confirmAll = false">
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="fa-title" aria-describedby="fa-body">
+        <h3 id="fa-title">Forget everything on this device?</h3>
+        <p id="fa-body">Name, last room, theme and saved host links.</p>
+        <div class="row-btns">
+          <button ref="cancel" type="button" class="btn" data-test="cancel-forget" @click="confirmAll = false">Cancel</button>
+          <button type="button" class="btn destructive" data-test="confirm-forget" @click="forgetAll">Forget everything</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script lang="ts">
+/**
+ * Settings: theme (a jumper list, J1–J5), light / dark (a jumper row), colour for the
+ * signature theme, this device's name, the remembered last room (Forget, with Undo for
+ * 10 s), Privacy with "Forget everything", and About.
+ * Emits `close`, `device-name(name)` when the name changes and `last-room(code | null)`
+ * when the remembered room does, so App can keep its copies in step.
+ */
 import { defineComponent } from "vue";
 import PIcon from "../ui/PIcon.vue";
 import PList from "../ui/PList.vue";
 import PListItem from "../ui/PListItem.vue";
+import Jumpers, { type JumperOption } from "./settings/Jumpers.vue";
 import { themeSettings } from "../design/applyTheme";
-import { THEME_ORDER, THEMES, themeVariables, type ThemeId } from "../design/theme";
+import { DEFAULT_THEME, THEME_ORDER, THEMES, type ThemeId } from "../design/theme";
+import { forgetLastRoom, readLastRoom, saveLastRoom } from "./start/lastRoom";
+import { DEVICE_NAME_MAX, forgetEverything, readDeviceName, saveDeviceName } from "./settings/storage";
 
-const HUES = [0, 30, 60, 100, 150, 190, 220, 260, 290, 330];
-const SCHEMES = [
-  { id: "system", label: "System" },
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
-] as const;
+type Page = "main" | "theme" | "colour" | "privacy";
+type Scheme = "system" | "light" | "dark";
+
+const PAGE_TITLE: Record<Page, string> = { main: "Settings", theme: "Theme", colour: "Colour", privacy: "Privacy" };
+const SCHEMES: Scheme[] = ["system", "light", "dark"];
+const SCHEME_LABEL: Record<Scheme, string> = { system: "System", light: "Light", dark: "Dark" };
+const HUE_NAMES = ["Red", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Violet", "Pink", "Rose"];
+const HUES = HUE_NAMES.map((_, i) => i * 30);
+
+/** Page and ink of each fixed theme, for the diagonal swatch (theme.ts values). */
+const SWATCH: Record<Exclude<ThemeId, "hue">, [string, string]> = {
+  mono: ["#ffffff", "#000000"],
+  phosphor: ["#020a04", "#5cff8a"],
+  amber: ["#0d0700", "#ffb000"],
+  paper: ["#f4f1ea", "#1a1814"],
+};
+
+const PRIVACY: [string, string, string][] = [
+  ["Room pastes and files", "Device to device, encrypted; through Cloudflare's relay if needed, still encrypted", "Never stored"],
+  ["Room code, device names", "The room on Cloudflare, to introduce devices", "Until the last device leaves"],
+  ["Relay credentials", "The room's storage on Cloudflare", "Until the room empties"],
+  ["Event posts and files", "Cloudflare, encrypted in the host's browser; the key is only in the link", "Until the event ends"],
+  ["Your IP address", "Seen by Cloudflare per connection, for rate limits", "Not kept"],
+  ["On this device", "Name, theme, last room, saved host links", "Until you forget them"],
+];
 
 export default defineComponent({
-  components: { PIcon, PList, PListItem },
-  emits: ["close"],
-  setup: () => ({ settings: themeSettings, THEME_ORDER, THEMES, HUES, SCHEMES }),
+  components: { PIcon, PList, PListItem, Jumpers },
+  emits: {
+    close: () => true,
+    "device-name": (name: string) => typeof name === "string",
+    "last-room": (code: string | null) => code === null || typeof code === "string",
+  },
+  setup: () => ({ settings: themeSettings, PAGE_TITLE, PRIVACY, DEVICE_NAME_MAX }),
+  data() {
+    return {
+      page: "main" as Page,
+      name: readDeviceName(navigator.userAgent),
+      nameDraft: "",
+      editingName: false,
+      lastRoom: readLastRoom(),
+      confirmAll: false,
+      toast: null as null | { text: string; undo?: () => void },
+      toastTimer: 0 as ReturnType<typeof setTimeout> | 0,
+    };
+  },
   computed: {
-    fixedScheme(): boolean {
-      return THEMES[this.settings.theme].scheme !== null;
+    fixedScheme(): "light" | "dark" | null {
+      return THEMES[this.settings.theme].scheme;
+    },
+    themeOptions(): JumperOption[] {
+      return THEME_ORDER.map((id) => {
+        const fixed = THEMES[id].scheme;
+        return {
+          id,
+          label: this.themeLabel(id),
+          value: fixed === "dark" ? "Dark only" : fixed === "light" ? "Light only" : "Light / dark",
+          swatch: this.swatch(id),
+          test: `theme-${id}`,
+        };
+      });
+    },
+    schemeOptions(): JumperOption[] {
+      return SCHEMES.map((s) => ({ id: s, label: SCHEME_LABEL[s], test: `scheme-${s}` }));
+    },
+    hueOptions(): JumperOption[] {
+      return HUES.map((h) => ({ id: String(h), label: this.hueName(h), swatch: this.hueColour(h), test: `hue-${h}` }));
     },
   },
   mounted() {
     (this.$refs.sheet as HTMLElement).focus();
   },
+  beforeUnmount() {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+  },
   methods: {
-    /** A small square in the theme's own page and ink colours. */
-    chipStyle(id: ThemeId): Record<string, string> {
-      const dark = document.documentElement.dataset.scheme === "dark";
-      const vars = themeVariables({ theme: id, scheme: "system", hue: this.settings.hue }, { systemDark: dark, contrastMore: false, pointer: "fine" });
-      return { background: vars["--pd-color-bg"] ?? "", borderColor: vars["--pd-color-text"] ?? "" };
+    themeLabel(id: ThemeId): string {
+      return id === "mono" ? "Mono" : id === "phosphor" ? "Phosphor" : id === "hue" ? "Signature" : THEMES[id].label;
+    },
+    swatch(id: ThemeId): string {
+      const [base, ink] = id === "hue" ? ["#ffffff", this.hueColour(this.settings.hue)] : SWATCH[id];
+      return `linear-gradient(135deg, ${base} 50%, ${ink} 50%)`;
+    },
+    hueColour(h: number): string {
+      return `oklch(0.62 0.17 ${h})`;
+    },
+    hueName(h: number): string {
+      return HUE_NAMES[Math.round(h / 30) % 12] ?? "Red";
+    },
+    words(code: string): string {
+      return code.replace(/-/g, " ");
+    },
+    go(page: Page) {
+      this.page = page;
+      this.$nextTick(() => {
+        const sheet = this.$refs.sheet as HTMLElement | undefined;
+        const target = page === "main" ? null : sheet?.querySelector<HTMLElement>('[role="radio"][tabindex="0"], .privacy table');
+        (target ?? (this.$refs.title as HTMLElement | undefined))?.focus();
+      });
+    },
+    setTheme(id: string) {
+      if (id in THEMES) this.settings.theme = id as ThemeId;
+    },
+    setScheme(id: string) {
+      if (id === "system" || id === "light" || id === "dark") this.settings.scheme = id;
+    },
+    editName() {
+      this.nameDraft = this.name;
+      this.editingName = true;
+      this.$nextTick(() => (this.$refs.nameInput as HTMLInputElement | undefined)?.select());
+    },
+    saveName() {
+      saveDeviceName(this.nameDraft);
+      this.editingName = false;
+      this.name = readDeviceName(navigator.userAgent);
+      this.$emit("device-name", this.name);
+    },
+    forgetRoom() {
+      const code = this.lastRoom;
+      if (!code) return;
+      forgetLastRoom();
+      this.setLastRoom(null);
+      this.showToast(`Forgot ${this.words(code)}`, () => {
+        saveLastRoom(code);
+        this.setLastRoom(code);
+      });
+    },
+    setLastRoom(code: string | null) {
+      this.lastRoom = code;
+      this.$emit("last-room", code);
+    },
+    openConfirm() {
+      this.confirmAll = true;
+      this.$nextTick(() => (this.$refs.cancel as HTMLElement | undefined)?.focus());
+    },
+    async forgetAll() {
+      this.confirmAll = false;
+      Object.assign(this.settings, DEFAULT_THEME);
+      // Let the theme watcher save the reset first, so removing pd-theme sticks.
+      await this.$nextTick();
+      forgetEverything();
+      this.editingName = false;
+      this.name = readDeviceName(navigator.userAgent);
+      this.$emit("device-name", this.name);
+      this.setLastRoom(null);
+      this.showToast(`Forgotten. Now ${this.name}`);
+    },
+    showToast(text: string, undo?: () => void) {
+      this.toast = undo ? { text, undo } : { text };
+      this.resumeToast();
+    },
+    pauseToast() {
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+    },
+    resumeToast() {
+      this.pauseToast();
+      this.toastTimer = setTimeout(() => (this.toast = null), this.toast?.undo ? 10_000 : 3000);
+    },
+    undo() {
+      this.toast?.undo?.();
+      this.toast = null;
+      this.pauseToast();
     },
   },
 });
@@ -86,11 +315,14 @@ export default defineComponent({
   background: var(--pd-color-scrim);
 }
 .sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: 440px;
   max-height: 90%;
   overflow-y: auto;
-  padding: 8px 20px max(24px, env(safe-area-inset-bottom));
+  padding: 0 20px max(24px, env(safe-area-inset-bottom));
   background: var(--pd-color-surface-overlay);
   border: 1px solid var(--pd-color-border-strong);
   border-bottom: 0;
@@ -106,57 +338,205 @@ export default defineComponent({
   }
 }
 .bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--pd-color-border-subtle);
+  gap: 8px;
+  min-height: 60px;
+  background: var(--pd-color-surface-overlay);
+  border-bottom: 1px solid var(--pd-color-border-strong);
 }
 h2 {
+  flex: 1;
   margin: 0;
   font-size: 20px;
+  outline: none;
 }
-.close {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
+.back {
+  flex: none;
+  min-height: 44px;
   border: 0;
   background: none;
+  padding: 0;
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-display);
+  font-weight: 600;
   cursor: pointer;
-  margin-right: -10px;
+  white-space: nowrap;
+}
+.back:focus-visible,
+.undo:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.close {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+}
+.section {
+  padding-top: 16px;
 }
 .eyebrow {
-  margin: 20px 0 6px;
+  margin: 4px 0 2px;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--pd-color-text-secondary);
 }
-.group :deep(.p-row) {
-  padding-left: 8px;
-  padding-right: 8px;
-}
-.chip {
-  display: block;
-  width: 18px;
-  height: 18px;
-  border: 2px solid;
-}
-.swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .swatch {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--pd-color-border);
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--pd-color-border-strong);
+}
+.fixed {
+  font-family: var(--pd-font-display);
+  color: var(--pd-color-text-secondary);
+}
+
+/* Sizes only: the keycap look comes from design/controls.css. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  font-weight: 600;
   cursor: pointer;
 }
-.swatch.on {
+.btn.small {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--pd-type-footnote-size, 13px);
+}
+
+/* Name: a socket, a counter from 30 characters. */
+.name-edit {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 8px;
+  align-items: center;
+  padding: 8px 0;
+}
+.name-label {
+  grid-column: 1 / -1;
+  font-size: var(--pd-type-footnote-size, 13px);
+  color: var(--pd-color-text-secondary);
+}
+.name-edit input {
+  grid-column: 1;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface-sunken);
+  font-size: max(16px, var(--pd-type-body-size, 16px));
+}
+.name-edit input:focus-visible {
   outline: 2px solid var(--pd-color-text);
-  outline-offset: 2px;
+  outline-offset: 1px;
+}
+.count {
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-caption-size, 12px);
+  color: var(--pd-color-text-secondary);
+}
+.name-btns {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Privacy */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 20px;
+  font-size: var(--pd-type-footnote-size, 13px);
+  line-height: var(--pd-type-footnote-line, 18px);
+  outline: none;
+}
+th,
+td {
+  padding: 8px 8px 8px 0;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--pd-color-border-subtle);
+}
+thead th {
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-caption-size, 12px);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--pd-color-text-secondary);
+  border-top: 0;
+}
+td:last-child {
+  color: var(--pd-color-text-secondary);
+}
+
+/* Confirm and the Undo notice */
+.confirm-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--pd-color-scrim);
+}
+.dialog {
+  width: min(420px, 100%);
+  padding: 20px;
+  background: var(--pd-color-surface-overlay);
+  border: 1px solid var(--pd-color-border-strong);
+}
+.dialog h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+.dialog p {
+  margin: 0 0 16px;
+  color: var(--pd-color-text-secondary);
+}
+.row-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.notice {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 10px 14px;
+  background: var(--pd-color-surface-inverse);
+  color: var(--pd-color-on-inverse);
+  font-size: var(--pd-type-footnote-size, 13px);
+}
+.notice span {
+  flex: 1;
+}
+.undo {
+  min-height: 32px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }
 </style>

@@ -6,7 +6,7 @@
       :report-email="reportEmail" @leave="leaveRoom" @settings="showSettings = true" />
     <RoomScreen v-else-if="session && roomCode" :code="roomCode" :session="session" :timeline="timeline"
       :device-name="deviceName" :can-post="canPost" @leave="leaveRoom" @settings="showSettings = true" />
-    <SettingsSheet v-if="showSettings" @close="showSettings = false" />
+    <SettingsSheet v-if="showSettings" @close="showSettings = false" @device-name="deviceName = $event" @last-room="lastRoom = $event" />
   </div>
 </template>
 
@@ -28,7 +28,7 @@ import { createRoomSession, type RoomSession } from "./room/session";
 import { PASTE_CHANNEL } from "./room/channel";
 import { createTimeline } from "./timeline/timeline";
 import { planLimits } from "../shared/plans";
-import { guessDeviceName } from "./room/device";
+import { readDeviceName } from "./screens/settings/storage";
 import { roomFromHash, roomSocketUrl } from "./room/location";
 
 export default defineComponent({
@@ -50,7 +50,7 @@ export default defineComponent({
       /** Where event reports go (from the Worker's public config). */
       reportEmail: null as string | null,
       origin: location.origin,
-      deviceName: guessDeviceName(navigator.userAgent),
+      deviceName: readDeviceName(navigator.userAgent),
       /** This room's server has welcomed us at least once. */
       roomJoined: false,
       lastRoom: readLastRoom(),
