@@ -159,6 +159,16 @@ describe("receiving", () => {
 		expect(new Set(progress.map((p) => p.id)).size).toBe(4);
 	});
 
+	it("reports a file still arriving as failed when the link closes, saying why", () => {
+		const { r, progress } = receiver();
+		r.handle(meta(CHUNK_BYTES * 2));
+		r.handle(chunk(0, CHUNK_BYTES));
+
+		r.clear();
+
+		expect(progress.at(-1)).toMatchObject({ id: ID, failed: true, reason: "disconnected", received: CHUNK_BYTES });
+	});
+
 	it("frees partial transfers when cleared", () => {
 		const { r, received } = receiver();
 		r.handle(meta(10));

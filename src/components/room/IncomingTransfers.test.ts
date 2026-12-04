@@ -25,6 +25,12 @@ describe("IncomingTransfers", () => {
 		expect(rows[1]?.text()).toMatch(/b\.zip.*didn't arrive/i);
 	});
 
+	it("says when a file stopped because the sending device disconnected", () => {
+		const wrapper = mount(IncomingTransfers, { props: { transfers: [transfer({ failed: true, reason: "disconnected" })] } });
+
+		expect(wrapper.find("[data-test=incoming]").text()).toMatch(/the sending device disconnected/i);
+	});
+
 	it("shows nothing when nothing is arriving", () => {
 		expect(mount(IncomingTransfers, { props: { transfers: [] } }).find("[data-test=incoming]").exists()).toBe(false);
 	});

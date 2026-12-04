@@ -4,7 +4,7 @@
       class="bg-base-color rounded-2xl px-4 py-2 flex items-center gap-3 text-sm shadow">
       <span class="truncate font-medium flex-1 min-w-0">{{ t.name }}</span>
       <template v-if="t.failed">
-        <span class="text-red-700">Didn't arrive</span>
+        <span class="text-red-700">{{ t.reason === "disconnected" ? "Stopped: the sending device disconnected" : "Didn't arrive" }}</span>
       </template>
       <template v-else>
         <progress :value="t.received" :max="t.size || 1" class="w-24 sm:w-40 accent-[var(--btn-color)]" />
