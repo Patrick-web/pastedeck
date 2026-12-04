@@ -19,7 +19,9 @@
         <img class="w-[20px]" src="./assets/plus-icon.svg" alt="plus icon" />
       </button>
       <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
-        <RoomBar v-if="room" :code="roomCode" :room="room.state" :name="deviceName" @leave="leaveRoom" />
+        <RoomBar v-if="session" :code="roomCode" :room="session.state.room" :connected="session.state.connected"
+          :name="deviceName" @leave="leaveRoom" />
+        <IncomingTransfers :transfers="incoming" />
         <transition enter-active-class="animate__animated animate__faster animate__slideInDown">
           <paste-type-switcher v-if="pasteList.items.length > 0" @showPastesOfType="(type: string) => (activePasteType = type)" />
         </transition>
@@ -46,11 +48,13 @@ import Settings from "./components/Settings.vue";
 import PasteViewer from "./components/PasteViewer.vue";
 import RoomPicker from "./components/room/RoomPicker.vue";
 import RoomBar from "./components/room/RoomBar.vue";
+import IncomingTransfers from "./components/room/IncomingTransfers.vue";
 import { readIncomingPaste } from "./pastes/incoming";
 import { createPasteList } from "./pastes/list";
 import { MAX_KEPT_PASTES, MAX_SEND_BYTES } from "./pastes/limits";
 import type { ListedPaste } from "./pastes/types";
-import { createRoomConnection, type RoomConnection } from "./room/connection";
+import { createRoomSession, type RoomSession } from "./room/session";
+import type { Progress } from "./transfer/receive";
 import { PASTE_CHANNEL } from "./room/channel";
 import { guessDeviceName } from "./room/device";
 import { roomFromHash, roomSocketUrl } from "./room/location";
@@ -64,10 +68,11 @@ export default defineComponent({
     PasteViewer,
     RoomPicker,
     RoomBar,
+    IncomingTransfers,
   },
   provide() {
     // Uploaders send through whichever room is open now.
-    return { [PASTE_CHANNEL]: () => this.room ?? undefined };
+    return { [PASTE_CHANNEL]: () => this.session ?? undefined };
   },
   data() {
     return {
@@ -77,7 +82,9 @@ export default defineComponent({
       activePasteType: "all",
       pasteToView: null as ListedPaste | null,
       roomCode: null as string | null,
-      room: null as RoomConnection | null,
+      session: null as RoomSession | null,
+      /** Files on their way from other devices. */
+      incoming: [] as Progress[],
       deviceName: guessDeviceName(navigator.userAgent),
     };
   },
@@ -102,21 +109,37 @@ export default defineComponent({
     openRoomFromLink() {
       const code = roomFromHash(location.hash);
       if (code === this.roomCode) return;
-      this.room?.close();
-      this.room = null;
+      this.session?.close();
+      this.session = null;
+      this.incoming = [];
       this.roomCode = code;
       if (!code) return;
-      this.room = markRaw(
-        createRoomConnection({
+      this.session = markRaw(
+        createRoomSession({
           url: roomSocketUrl(location, code),
           name: this.deviceName,
+          maxBytes: MAX_SEND_BYTES,
           onPaste: (raw) => {
             // Never render what another device sent without checking it first.
             const paste = readIncomingPaste(raw, { maxBytes: MAX_SEND_BYTES });
             if (paste) this.pasteList.add(paste);
           },
+          onProgress: (progress) => this.trackIncoming(progress),
         }),
       );
+    },
+    /** Show a file while it arrives; drop it from the list once it is in (or a few seconds after it fails). */
+    trackIncoming(progress: Progress) {
+      const others = this.incoming.filter((t) => t.id !== progress.id);
+      if (progress.done) {
+        this.incoming = others;
+        return;
+      }
+      const known = this.incoming.some((t) => t.id === progress.id);
+      this.incoming = known ? this.incoming.map((t) => (t.id === progress.id ? progress : t)) : [...others, progress];
+      if (progress.failed) {
+        setTimeout(() => (this.incoming = this.incoming.filter((t) => t.id !== progress.id)), 5000);
+      }
     },
   },
   mounted() {
@@ -131,7 +154,7 @@ export default defineComponent({
   beforeUnmount() {
     window.removeEventListener("hashchange", this.openRoomFromLink);
     window.removeEventListener("popstate", this.openRoomFromLink);
-    this.room?.close();
+    this.session?.close();
     this.pasteList.clear();
   },
 });

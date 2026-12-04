@@ -3,28 +3,19 @@
  * plain WebSocket. Used by both the Worker (worker/) and the app (src/).
  *
  * The room only introduces devices to each other and passes along WebRTC
- * connection details ("signals"). Paste content goes peer to peer from step 5.
- * Until then, `paste` messages carry small text pastes within a room.
+ * connection details ("signals"). Paste content never goes through it: it
+ * travels device to device over WebRTC data channels (src/transfer/).
  */
 
 /** No message may be bigger than this, in bytes. */
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_NAME_LENGTH = 40;
 export const MAX_PEER_ID_LENGTH = 64;
-const MAX_PASTE_ID_LENGTH = 100;
-
-export interface RoomTextPaste {
-	id: string;
-	paste_type: "text" | "code";
-	text_content: string;
-	live_paste: true;
-}
 
 /** Browser → room. */
 export type ClientMessage =
 	| { type: "join"; name: string }
-	| { type: "signal"; to: string; data: Record<string, unknown> }
-	| { type: "paste"; paste: RoomTextPaste };
+	| { type: "signal"; to: string; data: Record<string, unknown> };
 
 export interface PeerInfo {
 	id: string;
@@ -37,7 +28,6 @@ export type ServerMessage =
 	| { type: "peer-joined"; peer: PeerInfo }
 	| { type: "peer-left"; id: string }
 	| { type: "signal"; from: string; data: Record<string, unknown> }
-	| { type: "paste"; from: string; paste: RoomTextPaste }
 	| { type: "error"; error: SignalingError };
 
 export type SignalingError =
@@ -74,11 +64,6 @@ export function parseClientMessage(raw: string): ParseResult {
 		case "signal": {
 			if (!isPeerId(value.to) || !isObject(value.data)) return bad();
 			return { ok: true, message: { type: "signal", to: value.to, data: value.data } };
-		}
-		case "paste": {
-			const paste = readTextPaste(value.paste);
-			if (!paste) return bad();
-			return { ok: true, message: { type: "paste", paste } };
 		}
 		default:
 			return bad();
@@ -125,11 +110,6 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 		case "signal":
 			if (!isPeerId(value.from) || !isObject(value.data)) return null;
 			return { type: "signal", from: value.from, data: value.data };
-		case "paste": {
-			const paste = readTextPaste(value.paste);
-			if (!isPeerId(value.from) || !paste) return null;
-			return { type: "paste", from: value.from, paste };
-		}
 		case "error":
 			if (typeof value.error !== "string" || !ERRORS.has(value.error)) return null;
 			return { type: "error", error: value.error as SignalingError };
@@ -141,15 +121,6 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 function readPeer(value: unknown): PeerInfo | null {
 	if (!isObject(value) || !isPeerId(value.id) || typeof value.name !== "string") return null;
 	return { id: value.id, name: value.name.slice(0, MAX_NAME_LENGTH) };
-}
-
-function readTextPaste(value: unknown): RoomTextPaste | null {
-	if (!isObject(value)) return null;
-	const { id, paste_type, text_content } = value;
-	if (typeof id !== "string" || !id || id.length > MAX_PASTE_ID_LENGTH) return null;
-	if (paste_type !== "text" && paste_type !== "code") return null;
-	if (typeof text_content !== "string" || !text_content) return null;
-	return { id, paste_type, text_content, live_paste: true };
 }
 
 function isPeerId(value: unknown): value is string {

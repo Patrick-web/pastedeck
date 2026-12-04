@@ -26,18 +26,23 @@
   </div>
 </template>
 
-<script>
-export default {
+<script lang="ts">
+import { defineComponent } from "vue";
+
+export default defineComponent({
+  props: {
+    current: { type: Number, default: 0 },
+    total: { type: Number, default: 0 },
+    /** How far along, 0 to 1. Defaults to current / total. */
+    fraction: { type: Number, default: undefined },
+  },
   computed: {
-    progress() {
-      return `${Math.trunc((this.current / this.total) * 100)}%`;
+    progress(): string {
+      const fraction = this.fraction ?? (this.total ? this.current / this.total : 0);
+      return `${Math.trunc(Math.min(Math.max(fraction, 0), 1) * 100)}%`;
     },
   },
-  props: {
-    current: Number,
-    total: Number,
-  },
-};
+});
 </script>
 
 <style>

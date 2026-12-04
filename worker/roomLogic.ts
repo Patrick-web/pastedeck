@@ -76,9 +76,6 @@ export function onMessage(sender: Connection, raw: string, room: Connection[], n
 			target.send({ type: "signal", from: sender.peerId, data: message.data });
 			return;
 		}
-		case "paste":
-			broadcast(room, sender, { type: "paste", from: sender.peerId, paste: message.paste });
-			return;
 	}
 }
 

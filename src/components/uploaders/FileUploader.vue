@@ -1,6 +1,6 @@
 <template>
   <div class="w-full px-3 pb-2" v-if="sending">
-    <progress-bar :current="sentCount" :total="sendTotal" />
+    <progress-bar :current="progress.filesSent" :total="progress.files" :fraction="progress.bytes ? progress.bytesSent / progress.bytes : 0" />
   </div>
   <div
     class="paste-box image-paste pr-5 gap-3 flex flex-col max-h-full overflow-y-auto overflow-x-hidden"
@@ -117,7 +117,7 @@ import ProgressBar from "../reusables/ProgressBar.vue";
 import { formatBytes } from "../../utils/index";
 import { fileIcon } from "../../utils/fileIcon";
 import { createSelection } from "../../pastes/selection";
-import { sendFiles } from "../../pastes/send";
+import { sendFiles, type FilesProgress } from "../../pastes/send";
 import { MAX_SEND_BYTES } from "../../pastes/limits";
 import type { SendResult } from "../../pastes/types";
 import { PASTE_CHANNEL } from "../../room/channel";
@@ -135,8 +135,7 @@ export default defineComponent({
       selection: createSelection({ maxBytes: MAX_SEND_BYTES }),
       maxBytes: MAX_SEND_BYTES,
       sending: false,
-      sentCount: 0,
-      sendTotal: 0,
+      progress: { filesSent: 0, files: 0, bytesSent: 0, bytes: 0 } as FilesProgress,
     };
   },
   methods: {
@@ -152,10 +151,9 @@ export default defineComponent({
     async emitFiles(): Promise<SendResult> {
       const files = this.selection.filesToSend();
       this.sending = true;
-      this.sentCount = 0;
-      this.sendTotal = files.length;
-      const result = await sendFiles(this.channel(), "file", files, (count) => {
-        this.sentCount = count;
+
+      const result = await sendFiles(this.channel(), "file", files, (progress) => {
+        this.progress = progress;
       });
       this.sending = false;
       if (result === "sent") {

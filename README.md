@@ -7,7 +7,8 @@ Paste Deck is a small web app for sending text, code, images and files between y
 ## Features
 
 - **Rooms:** create one, or join with its four words or a link. Each device in the room gets an avatar drawn in the browser.
-- **Four paste types:** text, code (with syntax highlighting from highlight.js), images and files. For now only text and code can be sent (up to about 16 KB); files and images arrive with WebRTC in v2 step 5.
+- **Four paste types:** text, code (with syntax highlighting from highlight.js), images and files, up to 100 MB per file.
+- **Peer to peer:** pastes go straight from device to device over WebRTC. The server only introduces the devices; it never sees what you send. Incoming files show their progress.
 - **Emit** sends the paste to the other devices in your room. It is not saved.
 - **Copy and download** on each paste card.
 - **Link previews** for text pastes that are URLs, fetched from `link-preview.deno.dev`.
@@ -71,5 +72,5 @@ src/components/
 
 ## Known limitations
 
-- Pastes still pass through the room on Cloudflare. They go peer to peer once WebRTC lands (v2 step 5), and files and images can be sent again then.
+- There is no TURN relay yet (v2 step 6), so two devices behind strict firewalls or some mobile networks may not be able to connect directly.
 - There is no PWA support yet. `public/site.webmanifest` exists, but no service worker is registered.

@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import App from "./App.vue";
+import { createPeerMesh } from "./room/mesh";
+import { FakePeerConnection } from "./test/webrtc";
+import type { Paste } from "./pastes/types";
 
 /** Stands in for the browser's WebSocket so the test can play the room. */
 class FakeWebSocket {
 	static all: FakeWebSocket[] = [];
 	sent: unknown[] = [];
+	/** Called with each message the app sends. */
+	onSend: (message: { type: string; to?: string; data?: unknown }) => void = () => {};
 	private listeners: Record<string, Array<(event: { data?: string }) => void>> = {};
 	constructor(readonly url: string) {
 		FakeWebSocket.all.push(this);
@@ -14,7 +19,9 @@ class FakeWebSocket {
 		(this.listeners[type] ??= []).push(listener);
 	}
 	send(data: string) {
-		this.sent.push(JSON.parse(data));
+		const message = JSON.parse(data);
+		this.sent.push(message);
+		this.onSend(message);
 	}
 	close() {}
 	emit(type: string, event: { data?: string } = {}) {
@@ -77,20 +84,45 @@ describe("App", () => {
 		expect(lastSocket().url).toMatch(/\/ws\/maple-river-tiger-cloud$/);
 	});
 
-	it("shows text pasted on another device in the room", async () => {
+	it("shows pastes sent directly from another device in the room", async () => {
+		vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
 		const socket = lastSocket();
-		socket.emit("open");
-		socket.receive({ type: "welcome", id: "me", peers: [{ id: "a", name: "Phone" }] });
-		socket.receive({
-			type: "paste",
-			from: "a",
-			paste: { id: "p1", paste_type: "text", text_content: "hello from the phone", live_paste: true },
+		// The phone: a second device, reaching the app through the fake room.
+		const phone = createPeerMesh({
+			maxBytes: 1_000_000,
+			onPaste: () => {},
+			sendSignal: (to, data) => to === "me" && socket.receive({ type: "signal", from: "aa", data }),
+			createConnection: () => new FakePeerConnection(),
 		});
-		await flushPromises();
+		socket.onSend = (message) => {
+			if (message.type === "signal" && message.to === "aa") phone.handleSignal("me", message.data);
+		};
+		phone.update("aa", [{ id: "me", name: "Mac" }]);
+		socket.emit("open");
+		socket.receive({ type: "welcome", id: "me", peers: [{ id: "aa", name: "Phone" }] });
+		await vi.waitFor(() => expect(phone.state.connected).toEqual(["me"]));
 
-		expect(wrapper.text()).toContain("hello from the phone");
+		const text: Paste = { id: crypto.randomUUID(), paste_type: "text", text_content: "hello from the phone", live_paste: true };
+		const file: Paste = {
+			id: crypto.randomUUID(),
+			paste_type: "file",
+			text_content: "",
+			file_name: "notes.pdf",
+			file_type: "application/pdf",
+			file_size: 70_000,
+			file_buffer: new ArrayBuffer(70_000),
+			live_paste: true,
+		};
+		expect(await phone.send(text)).toBe("sent");
+		expect(await phone.send(file)).toBe("sent");
+
+		await vi.waitFor(() => {
+			expect(wrapper.text()).toContain("hello from the phone");
+			expect(wrapper.text()).toContain("notes.pdf");
+		});
+		expect(wrapper.find("[data-test=peer]").attributes("title")).toBe("Phone");
 	});
 
 	it("opens the upload panel on screens where its + button is hidden (Tailwind sm, 640px and up)", async () => {

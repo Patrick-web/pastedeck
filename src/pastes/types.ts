@@ -31,6 +31,10 @@ export interface FilePaste extends PasteBase {
 /** A paste as sent between clients. */
 export type Paste = TextPaste | FilePaste;
 
+export function isFilePaste(paste: Paste): paste is FilePaste {
+	return paste.paste_type === "image" || paste.paste_type === "file";
+}
+
 /** A file paste in the received list, with a local blob URL for its bytes. */
 export interface ListedFilePaste extends FilePaste {
 	file_url: string;
@@ -40,12 +44,13 @@ export interface ListedFilePaste extends FilePaste {
 export type ListedPaste = TextPaste | ListedFilePaste;
 
 /** The result of trying to send. */
-export type SendResult = "sent" | "empty" | "not-connected" | "too-big" | "files-unavailable";
+export type SendResult = "sent" | "empty" | "not-connected" | "no-peers" | "too-big" | "failed";
 
 /** Where pastes are sent: the room connection (src/room/connection.ts). */
 export interface PasteChannel {
 	readonly connected: boolean;
-	send(paste: Paste): Exclude<SendResult, "empty">;
+	/** `onProgress` gets the bytes sent so far. */
+	send(paste: Paste, onProgress?: (bytesSent: number) => void): Promise<Exclude<SendResult, "empty">>;
 }
 
 /** Creates and frees object URLs. Normally URL.createObjectURL/revokeObjectURL. */

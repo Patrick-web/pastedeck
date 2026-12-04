@@ -174,34 +174,27 @@ describe("signals", () => {
 	});
 });
 
-describe("pastes (temporary, until WebRTC in step 5)", () => {
-	const paste = { id: "p1", paste_type: "text", text_content: "hi", live_paste: true };
-
-	it("forwards a paste to every other peer in the room", () => {
-		const room = roomWith("a", "b", "c");
+describe("pastes", () => {
+	it("are not carried by the room: content goes device to device", () => {
+		const room = roomWith("a", "b");
+		const paste = { id: "p1", paste_type: "text", text_content: "hi", live_paste: true };
 
 		send(peer(room, "a"), room, { type: "paste", paste });
 
-		const forwarded = { type: "paste", from: "a", paste };
-		expect(peer(room, "b").inbox).toEqual([forwarded]);
-		expect(peer(room, "c").inbox).toEqual([forwarded]);
-		expect(peer(room, "a").inbox).toEqual([]);
+		expect(peer(room, "b").inbox).toEqual([]);
+		expect(peer(room, "a").inbox).toEqual([{ type: "error", error: "bad-message" }]);
 	});
 });
 
 describe("before joining", () => {
-	it("refuses signals and pastes", () => {
+	it("refuses signals", () => {
 		const room = roomWith("a");
 		const c = connection("c");
 		room.push(c);
 
 		send(c, room, { type: "signal", to: "a", data: {} });
-		send(c, room, { type: "paste", paste: { id: "p", paste_type: "text", text_content: "x", live_paste: true } });
 
-		expect(c.inbox).toEqual([
-			{ type: "error", error: "not-joined" },
-			{ type: "error", error: "not-joined" },
-		]);
+		expect(c.inbox).toEqual([{ type: "error", error: "not-joined" }]);
 		expect(peer(room, "a").inbox).toEqual([]);
 	});
 });
@@ -228,9 +221,8 @@ describe("bad messages", () => {
 });
 
 describe("rate limits", () => {
-	const paste = { id: "p", paste_type: "text", text_content: "x", live_paste: true };
 	const flood = (from: TestConnection, room: TestConnection[], count: number, now: number) => {
-		for (let i = 0; i < count; i++) send(from, room, { type: "paste", paste: { ...paste, id: `p${now}-${i}` } }, now);
+		for (let i = 0; i < count; i++) send(from, room, { type: "signal", to: "b", data: { n: i } }, now);
 	};
 
 	// Joining spends from the budget too, so floods start once it has refilled.

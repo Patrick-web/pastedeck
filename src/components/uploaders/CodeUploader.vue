@@ -50,7 +50,7 @@ export default defineComponent({
     async emitCode(): Promise<SendResult> {
       const built = buildTextPaste("code", this.pasteCode);
       if (!built.paste) return built.error;
-      const result = sendPaste(this.channel(), built.paste);
+      const result = await sendPaste(this.channel(), built.paste);
       if (result === "sent") this.pasteCode = "";
       return result;
     },
