@@ -41,7 +41,6 @@
     </div>
     <div class="rail-body" :style="{ width: `${width}px`, height: `${geo.h}px` }">
       <svg class="drawing" :width="width" :height="geo.h" aria-hidden="true">
-        <text class="silk" x="0" :y="OFF - 4">U1</text>
         <rect v-for="(l, i) in geo.legs" :key="`l${i}`" class="leg" :class="{ small: l.small }" :x="l.x" :y="l.y" :width="l.w" :height="l.h" />
         <g v-for="t in geo.traces" :key="t.id" class="trace" :class="[`p-${t.chip.act.path}`, { chosen: t.chip.chosen, dim: t.chip.dim, gone: t.chip.gone, sweep: !!sweeps[t.id] }]">
           <polyline v-if="t.chip.gone || t.chip.device.link === 'connecting'" class="rats" :points="t.whole" />
@@ -51,7 +50,6 @@
           </template>
           <rect v-if="t.via" class="via" :x="t.via.x - 5" :y="t.via.y - 5" width="10" height="10" />
         </g>
-        <text v-for="t in geo.traces" :key="`r-${t.id}`" class="silk" :class="{ gone: t.chip.gone }" :x="geo.left" :y="t.y - DEV_H / 2 - 3">{{ t.chip.ref }}</text>
         <polyline v-if="!full" class="rats" :points="geo.addTrace" />
       </svg>
 
@@ -655,7 +653,7 @@ button:focus-visible {
   min-height: 32px;
 }
 .silk-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
   color: var(--pd-color-text-secondary);

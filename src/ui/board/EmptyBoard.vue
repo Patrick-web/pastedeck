@@ -1,6 +1,6 @@
 <template>
   <div class="empty-board" role="status">
-    <div class="fp" aria-hidden="true"><span v-for="n in 3" :key="n" class="foot"><i class="pin1"></i><b class="ref">P{{ n }}</b></span></div>
+    <div class="fp" aria-hidden="true"><span v-for="n in 3" :key="n" class="foot"><i class="pin1"></i></span></div>
     <p class="label">{{ label }}</p>
   </div>
 </template>

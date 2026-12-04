@@ -27,8 +27,6 @@
             :style="{ '--i': i % 24 }" />
         </g>
 
-        <text v-if="!thin" class="silk" :x="L.host.x - L.size / 2" :y="L.host.y - L.size / 2 - legLen - 4">U1</text>
-        <text v-if="!thin" class="silk" :x="L.locker.x - L.size / 2" :y="L.locker.y - L.size / 2 - legLen - 4">U2 · LOCKER</text>
       </svg>
 
       <div class="chip host" aria-hidden="true" :style="square(L.host.x, L.host.y, L.size)">

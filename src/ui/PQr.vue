@@ -17,7 +17,6 @@
       <template v-if="crop">
         <span v-for="c in CORNERS" :key="c" class="qc-mark" :class="c" aria-hidden="true"></span>
       </template>
-      <span class="qc-silk" data-test="qr-silk" aria-hidden="true">{{ silk }}</span>
     </div>
   </div>
 </template>
@@ -25,7 +24,6 @@
 <script lang="ts">
 import { defineComponent } from "vue";
 import { boardQr, type BoardQr } from "./qr/boardQr";
-import { chipLabel } from "./qr/chipLabel";
 
 const SIDES = ["t", "r", "b", "l"] as const;
 const CORNERS = ["tl", "tr", "bl", "br"] as const;
@@ -59,9 +57,6 @@ export default defineComponent({
         else out.push({ fill, d });
       }
       return out;
-    },
-    silk(): string {
-      return chipLabel(this.value);
     },
   },
 });
@@ -165,20 +160,6 @@ export default defineComponent({
   width: 100%;
 }
 /* Silkscreen under the chip, inside the root's bottom padding. */
-.qc-silk {
-  position: absolute;
-  left: -50%;
-  right: -50%;
-  top: calc(100% + var(--out) + 1.2cqi);
-  text-align: center;
-  font-family: var(--pd-font-display);
-  font-size: max(9px, 3.6cqi);
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-  color: var(--pd-color-text-secondary);
-}
 /* Crop marks (the projector): L shapes beyond the pins, at the corners only. */
 .qc-mark {
   --gap: calc(var(--out) + 1.5cqi);

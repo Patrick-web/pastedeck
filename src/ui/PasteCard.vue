@@ -5,7 +5,7 @@
     <span class="pin1" aria-hidden="true"></span>
     <span class="trace" aria-hidden="true"><i v-if="!mine" class="via"></i></span>
     <div class="silk" aria-hidden="true">
-      <span data-test="silk">{{ silk }}</span><b class="chip" data-test="chip">{{ chip }}</b>
+      <b class="chip" data-test="chip">{{ chip }}</b>
     </div>
     <header v-if="!grouped" class="head">
       <span class="who" data-test="sender">{{ mine ? "You" : entry.fromName || "A device that left" }}</span>
@@ -69,7 +69,6 @@
               <i v-for="n in LED_STEPS" :key="n" :class="{ on: n <= l.lit }"></i>
               <svg v-if="l.state === 'failed'" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" /></svg>
             </span>
-            <span class="led-ref">{{ l.ref }}</span>
           </span>
         </span>
         <span v-else class="line" aria-hidden="true">

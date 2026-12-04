@@ -135,14 +135,10 @@ describe("PasteCard: images and files", () => {
 });
 
 describe("PasteCard: board marks", () => {
-	it("shows its place in the room, kind and size on the silkscreen line, and a chip marking", () => {
+	it("marks its kind with a chip, and has no tiny silkscreen text", () => {
 		const card = mountCard(entry(text("hi")), {}, { number: 3 });
-		expect(card.find("[data-test=silk]").text()).toContain("P03 · Text · 002 Bytes");
 		expect(card.find("[data-test=chip]").text()).toBe("TXT");
-	});
-
-	it("has no place number on event posts", () => {
-		expect(mountCard(entry(text("hi"))).find("[data-test=silk]").text()).not.toContain("P");
+		expect(card.find("[data-test=silk]").exists()).toBe(false);
 	});
 
 	it("shows code in a terminal with line numbers", () => {
@@ -160,7 +156,7 @@ describe("PasteCard: delivery of your pastes", () => {
 	it("in a room, lights one LED per device, numbered as on the board, and keeps the sentence for screen readers", () => {
 		const card = mountCard(own({ r2: d("sending", 50), r1: d("sent", 100) }), { r1: "Phone", r2: "Tablet" }, { devices: ["r1", "r2"] });
 		const leds = card.findAll("[data-test=led]");
-		expect(leds.map((l) => l.text())).toEqual(["D1", "D2"]);
+		expect(leds.map((l) => l.text())).toEqual(["", ""]);
 		expect(leds[1]!.attributes("title")).toBe("D2 Tablet: sending 50%");
 		expect(leds[0]!.classes()).toContain("led-sent");
 		expect(card.find("[data-test=delivery]").text()).toBe("SENDING 75% · 1 OF 2");
@@ -170,7 +166,7 @@ describe("PasteCard: delivery of your pastes", () => {
 	it("keeps a device's number after it leaves", async () => {
 		const card = mountCard(own({ k2: d("failed", 10), k3: d("sent", 100) }), {}, { devices: ["k1", "k2", "k3"] });
 		await card.setProps({ devices: ["k1", "k3"] });
-		expect(card.findAll("[data-test=led]").map((l) => l.text())).toEqual(["D2", "D3"]);
+		expect(card.findAll("[data-test=led]").map((l) => l.attributes("title")?.slice(0, 2))).toEqual(["D2", "D3"]);
 	});
 
 	it("keeps the delivery line on event posts", () => {

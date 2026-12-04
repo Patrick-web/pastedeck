@@ -18,11 +18,12 @@ describe("Pairing", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
-	it("draws the QR as a chip labelled with how it joins", async () => {
+	it("draws the QR as a chip, with no tiny label under it", async () => {
 		const wrapper = mount(Pairing, { props: { code: "maple-river-tiger-cloud" } });
 		await flushPromises();
 
-		expect(wrapper.find("[data-test=pair-qr] [data-test=qr-silk]").text()).toBe("JOIN · 4 WORDS");
+		expect(wrapper.find("[data-test=pair-qr]").classes()).toContain("qr-chip");
+		expect(wrapper.find("[data-test=qr-silk]").exists()).toBe(false);
 	});
 
 	it("copies the words", async () => {

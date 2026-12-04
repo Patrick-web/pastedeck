@@ -38,7 +38,6 @@
           <div v-if="pairing" class="pair-slot" data-test="room-pairing">
             <div class="pair-card pd-pads">
               <MountHoles />
-              <span class="pair-ref pd-caps" aria-hidden="true">J1 · EMPTY</span>
               <Pairing :code="code" />
             </div>
           </div>

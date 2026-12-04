@@ -13,7 +13,6 @@
     <div v-if="alone" class="alone">
       <p class="you-chip"><span class="pin1" aria-hidden="true"></span>YOU · <b>{{ selfName }}</b></p>
       <div class="socket">
-        <span class="ref" aria-hidden="true">J1 · EMPTY</span>
         <Pairing :code="code" small />
       </div>
     </div>
@@ -31,8 +30,6 @@
               :points="s.points" :style="{ '--i': t.dir === 'in' ? i : t.segs.length - 1 - i }" />
           </template>
         </g>
-        <text v-for="s in seats" :key="`r-${s.id}`" class="silk" :class="{ gone: s.gone }" :x="s.x - s.w / 2" :y="s.y - s.h / 2 - 5">{{ s.ref }}</text>
-        <text class="silk" :x="chip.x - chip.half" :y="chip.y - chip.half - chip.leg - 5">U1</text>
       </svg>
 
       <!-- Vias: the trace drops through a relay. Tap to explain. -->

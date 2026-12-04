@@ -15,7 +15,7 @@ describe("EventPresenter", () => {
 		wrapper = mount(EventPresenter, { props, attachTo: document.body });
 		await flushPromises();
 
-		expect(wrapper.find("[data-test=qr-silk]").text()).toBe("SCAN TO JOIN");
+		expect(wrapper.find("[data-test=qr-chip]").exists()).toBe(true);
 		expect(wrapper.findAll(".qc-mark")).toHaveLength(4);
 		expect(wrapper.findAll("[data-test=presenter-wires] polyline")).toHaveLength(1);
 	});

@@ -107,9 +107,9 @@ describe.each(["row", "column"] as const)("RoomStrip (%s)", (orientation) => {
 });
 
 describe("RoomStrip (column)", () => {
-	it("labels each device as on the board", () => {
+	it("has no tiny silkscreen labels, and ends in the add slot", () => {
 		const wrapper = strip({ orientation: "column" });
-		expect(wrapper.findAll("text.silk").map((t) => t.text())).toEqual(["U1", "D1", "D2", "D3"]);
+		expect(wrapper.findAll("text.silk")).toHaveLength(0);
 		expect(wrapper.find("[data-test=add-slot]").text()).toContain("Add a device");
 	});
 });

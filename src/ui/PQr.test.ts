@@ -24,13 +24,9 @@ describe("PQr", () => {
 		expect(qr.findAll(".qc-pins")).toHaveLength(4);
 	});
 
-	it("labels the chip from what it encodes", async () => {
+	it("prints no tiny label on the chip", async () => {
 		const room = await mountQr({ value: "https://pastedeck.example/#maple-river-tiger-cloud" });
-		const attendee = await mountQr({ value: "https://pastedeck.example/#event=abc.key" });
-		const host = await mountQr({ value: "https://pastedeck.example/#event=abc.key.token" });
-		expect(room.find("[data-test=qr-silk]").text()).toBe("JOIN · 4 WORDS");
-		expect(attendee.find("[data-test=qr-silk]").text()).toBe("SCAN TO JOIN");
-		expect(host.find("[data-test=qr-silk]").text()).toBe("HOST LINK · PRIVATE");
+		expect(room.find("[data-test=qr-silk]").exists()).toBe(false);
 	});
 
 	it("draws crop marks only when asked (the projector)", async () => {
