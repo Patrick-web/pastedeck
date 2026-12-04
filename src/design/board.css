@@ -93,3 +93,25 @@
 	text-transform: uppercase;
 	letter-spacing: 0.08em;
 }
+
+/* A faint circuit board behind a feed: traces with 45° bends, vias and pads, tiled every 160px.
+   Drawn as a mask so it takes the theme's colour. Put it on a positioned wrapper; content sits above. */
+.pd-circuit {
+	position: relative;
+	background-color: color-mix(in oklab, var(--pd-color-text) 3%, var(--pd-color-bg));
+}
+.pd-circuit::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background-color: color-mix(in oklab, var(--pd-color-text) 8%, transparent);
+	-webkit-mask-image: var(--pd-circuit-tile);
+	mask-image: var(--pd-circuit-tile);
+	-webkit-mask-size: 160px 160px;
+	mask-size: 160px 160px;
+	--pd-circuit-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160' fill='none' stroke='black' stroke-width='1.25'%3E%3Cpath d='M0 24h40l16 16h40M160 24h-24l-12 12M60 0v14M60 160v-40l12-12h30M0 120h24l20 20h50l10 10v10M104 0v6M160 120h-20'/%3E%3Ccircle cx='99' cy='40' r='3'/%3E%3Ccircle cx='121' cy='39' r='3'/%3E%3Ccircle cx='60' cy='17' r='3'/%3E%3Ccircle cx='105' cy='108' r='3'/%3E%3Ccircle cx='104' cy='9' r='3'/%3E%3Ccircle cx='137' cy='120' r='3'/%3E%3Crect x='124' y='68' width='7' height='7'/%3E%3Crect x='136' y='68' width='7' height='7'/%3E%3Crect x='148' y='68' width='7' height='7'/%3E%3Crect x='16' y='64' width='26' height='16'/%3E%3C/svg%3E");
+}
+.pd-circuit > * {
+	position: relative;
+}
