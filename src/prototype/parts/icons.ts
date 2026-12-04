@@ -29,3 +29,37 @@ export const ICONS = {
 	settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.8H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.8-1.2V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.8H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
 } as const;
 export type IconName = keyof typeof ICONS;
+
+/**
+ * PROTOTYPE (details: icons, idea 27): the same icons redrawn on the 24-unit grid with straight
+ * strokes only, at 0/45/90°, no curves. PIcon draws these when `details.icons` is on.
+ */
+export const ICONS_BOARD: Record<IconName, string> = {
+	plus: "M5 12h14M12 5v14",
+	send: "M5 20h7V5M7 10l5-5 5 5",
+	check: "M4 12l5 5L20 6",
+	checks: "M1 12l5 5L17 6M12 15l2 2 9-9",
+	x: "M6 6l12 12M18 6 6 18",
+	copy: "M9 9h11v11H9zM4 15V4h11",
+	open: "M14 3h7v7M21 3l-9 9M18 14v7H3V6h7",
+	save: "M12 3v12M7 10l5 5 5-5M3 15v6h18v-6",
+	more: "M4 11h2v2H4zM11 11h2v2h-2zM18 11h2v2h-2z",
+	phone: "M6 2h12v20H6zM11 18h2",
+	tablet: "M4 2h16v20H4zM11 18h2",
+	laptop: "M4 5h16v10H4zM2 19h20",
+	desktop: "M3 4h18v12H3zM8 20h8M12 16v4",
+	file: "M14 2H4v20h16V8zM14 2v6h6",
+	image: "M3 3h18v18H3zM7 7h3v3H7zM21 15l-5-5L5 21",
+	code: "M16 18l6-6-6-6M8 6l-6 6 6 6",
+	link: "M10 7H3v10h7M14 7h7v10h-7M8 12h8",
+	text: "M3 6h14M3 12h18M3 18h12",
+	qr: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14h1v1h-1zM14 20h1v1h-1zM17 21h4v-4",
+	camera: "M2 7h4l3-3h6l3 3h4v13H2zM9 10h6v6H9z",
+	relay: "M12 2v5M12 17v5M2 12h5M17 12h5M9 9h6v6H9z",
+	lock: "M5 11h14v10H5zM8 11V4h8v7M12 15v2",
+	alert: "M12 2l10 10-10 10L2 12zM12 7v6M12 16v1",
+	wifiOff: "M4 20v-2M9 20v-6M14 20V10M19 20V5M3 3l18 18",
+	chevronDown: "M6 9l6 6 6-6",
+	users: "M2 21v-6h12v6M5 4h6v7H5zM16 4h5v7h-5M17 15h5v6",
+	settings: "M7 7h10v10H7zM10 10h4v4h-4zM12 2v5M12 17v5M2 12h5M17 12h5M4 4l3 3M17 17l3 3M20 4l-3 3M7 17l-3 3",
+};
