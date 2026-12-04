@@ -90,7 +90,7 @@
 
     <!-- Phone: the panel in a sheet -->
     <div v-if="sheetShown" class="scrim bottom" @click.self="closeSheet">
-      <div class="sheet pd-cut pd-cut-open-bottom" role="dialog" aria-label="Event" aria-modal="true" data-test="panel-sheet">
+      <div v-trap-focus class="sheet pd-cut pd-cut-open-bottom" role="dialog" aria-label="Event" aria-modal="true" data-test="panel-sheet">
         <MountHoles />
         <div class="sheet-head pd-pads"><b class="pd-caps">Event</b><button type="button" class="icon-btn" aria-label="Close" @click="closeSheet"><PIcon name="x" :size="20" /></button></div>
         <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" @notify="notify" />
@@ -99,7 +99,7 @@
 
     <!-- Confirmations: focus starts on Cancel -->
     <div v-if="confirming" class="scrim" @click.self="confirming = null" @keydown.esc="confirming = null">
-      <div class="dialog pd-cut" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-body" data-test="confirm">
+      <div v-trap-focus class="dialog pd-cut" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-body" data-test="confirm">
         <MountHoles />
         <template v-if="confirming === 'end'">
           <h2 id="cf-title">End the event?</h2>
@@ -129,7 +129,7 @@
 
     <!-- Post from your phone: a private reveal, never on the projector -->
     <div v-if="phone" class="scrim" @click.self="closePhone" @keydown.esc="closePhone">
-      <div ref="phoneDialog" class="dialog phone pd-cut" role="dialog" aria-modal="true" aria-labelledby="ph-title" tabindex="-1" data-test="phone-dialog">
+      <div v-trap-focus ref="phoneDialog" class="dialog phone pd-cut" role="dialog" aria-modal="true" aria-labelledby="ph-title" tabindex="-1" data-test="phone-dialog">
         <MountHoles />
         <h2 id="ph-title">Post from your phone</h2>
         <template v-if="phone === 'warn'">
@@ -164,6 +164,7 @@
 
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
+import { trapFocus } from "../../ui/trapFocus";
 import Composer from "../../ui/Composer.vue";
 import PasteCard from "../../ui/PasteCard.vue";
 import PIcon from "../../ui/PIcon.vue";
@@ -217,6 +218,7 @@ function toPaste(entry: TimelineEntry): Paste {
 }
 
 export default defineComponent({
+  directives: { trapFocus },
   components: { BoardMeter, Composer, CountFade, EmptyBoard, EventPanel, EventPresenter, EventStage, Led, MountHoles, PasteCard, PIcon, PQr, StatusToast },
   props: {
     link: { type: Object as PropType<EventLink>, required: true },

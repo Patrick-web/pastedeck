@@ -360,6 +360,23 @@ describe("RoomScreen: layout", () => {
 		expect(wrapper.find("[data-test=add-dialog] [data-test=pairing]").exists()).toBe(true);
 	});
 
+	it("keeps Tab inside the open board", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper } = setup(session);
+		await resize(wrapper, 1280);
+		await wrapper.find("[data-test=open-board]").trigger("click");
+		await flushPromises();
+		const close = wrapper.find<HTMLElement>("[data-test=board-close]").element;
+		const panel = wrapper.find<HTMLElement>("[data-test=board-panel]").element;
+		const controls = panel.querySelectorAll<HTMLElement>("button:not([disabled]), [tabindex]:not([tabindex='-1'])");
+		controls[controls.length - 1]!.focus();
+
+		document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+
+		expect(document.activeElement).toBe(close);
+	});
+
 	it.each([1280, 390])("opens the whole board at %ipx, picks from it, and closes with Escape back to the button", async (width) => {
 		const session = fakeSession();
 		phoneAndMac(session);
