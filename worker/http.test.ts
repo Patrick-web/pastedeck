@@ -215,3 +215,40 @@ describe("event WebSockets", () => {
 		expect(eventsAsked).toHaveLength(1);
 	});
 });
+
+describe("event files", () => {
+	const id = newEventId();
+	const fileId = crypto.randomUUID();
+
+	it("sends uploads to the event's Durable Object, path and all", async () => {
+		const { env, eventsAsked } = fakeEnv();
+		const request = new Request(`https://pastedeck.example/api/events/${id}/files`, {
+			method: "POST",
+			headers: { Origin: "https://pastedeck.example" },
+			body: "{}",
+		});
+
+		await handleRequest(request, env);
+
+		expect(eventsAsked).toMatchObject([{ id, method: "POST", path: `/api/events/${id}/files` }]);
+	});
+
+	it("lets anyone with the link download, without an Origin header", async () => {
+		const { env, eventsAsked } = fakeEnv();
+
+		const response = await handleRequest(new Request(`https://pastedeck.example/api/events/${id}/files/${fileId}`), env);
+
+		expect(response.status).toBe(200);
+		expect(eventsAsked).toMatchObject([{ id, method: "GET", path: `/api/events/${id}/files/${fileId}` }]);
+	});
+
+	it("still checks the origin for uploads, and the event id", async () => {
+		const { env, eventsAsked } = fakeEnv();
+		const upload = (path: string, origin = "https://evil.example") =>
+			new Request(`https://pastedeck.example${path}`, { method: "PUT", headers: { Origin: origin }, body: "x" });
+
+		expect((await handleRequest(upload(`/api/events/${id}/files/${fileId}/parts/1`), env)).status).toBe(403);
+		expect((await handleRequest(upload(`/api/events/nope/files`, "https://pastedeck.example"), env)).status).toBe(400);
+		expect(eventsAsked).toEqual([]);
+	});
+});

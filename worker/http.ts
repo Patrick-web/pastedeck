@@ -24,10 +24,13 @@ export interface RoomRouterEnv {
 const ROOM_PATH = /^\/ws\/([^/]+)$/;
 const EVENT_PATH = /^\/ws\/event\/([^/]+)$/;
 const HOST_HASH = /^[0-9a-f]{64}$/;
+/** /api/events/<id>/files, and anything below it: handled by the event's Durable Object. */
+const EVENT_FILES_PATH = /^\/api\/events\/([^/]+)\/files(?:\/.*)?$/;
 
 /**
  * Route a request:
  * - `POST /api/events` creates an event;
+ * - `/api/events/<id>/files/...` uploads and downloads that event's encrypted files;
  * - `/ws/event/<id>` opens a WebSocket to that event's Durable Object;
  * - `/ws/<room-code>` opens a WebSocket to that room's Durable Object;
  * - everything else is the app's static files.
@@ -43,8 +46,15 @@ export async function handleRequest(request: Request, env: RoomRouterEnv): Promi
 	const originOk = origin !== null && (origin === url.origin || allowedOrigins(env).has(origin));
 
 	if (isApi) {
-		if (!originOk) return new Response("Forbidden", { status: 403 });
-		if (url.pathname === "/api/events") return createEvent(request, env);
+		// Downloads are plain GETs, which pages don't send an Origin with; the files are encrypted anyway.
+		if (!originOk && request.method !== "GET") return new Response("Forbidden", { status: 403 });
+		if (url.pathname === "/api/events") return originOk ? createEvent(request, env) : new Response("Forbidden", { status: 403 });
+		const files = EVENT_FILES_PATH.exec(url.pathname);
+		if (files?.[1] !== undefined) {
+			if (!isEventId(files[1])) return new Response("Unknown event", { status: 400 });
+			const event = env.EVENTS.get(env.EVENTS.idFromName(files[1]) as never);
+			return event.fetch(request);
+		}
 		return new Response("Not found", { status: 404 });
 	}
 

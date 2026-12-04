@@ -1,14 +1,16 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEventId, newSecret } from "../../shared/eventIds";
 import { MAX_ITEM_DATA } from "../../shared/eventMessages";
-import type { Paste } from "../pastes/types";
+import { isFilePaste, type Paste } from "../pastes/types";
 import { FakeSocket } from "../test/roomSocket";
+import { fakeFileServer } from "../test/eventFiles";
 import { decryptJson, encryptJson, importEventKey } from "./crypto";
 import { createEventSession } from "./session";
 
 const link = { eventId: newEventId(), key: newSecret(), hostToken: newSecret() };
 let sockets: FakeSocket[];
 let received: Paste[];
+let server: ReturnType<typeof fakeFileServer>;
 const socket = () => sockets.at(-1) as FakeSocket;
 const say = (message: object) => socket().receive(JSON.stringify(message));
 
@@ -18,6 +20,7 @@ function open(host = true) {
 		link: host ? link : { eventId: link.eventId, key: link.key },
 		maxBytes: 1_000_000,
 		onPaste: (paste) => received.push(paste),
+		fetcher: server.fetcher,
 		openSocket: (url) => {
 			const s = new FakeSocket(url);
 			sockets.push(s);
@@ -35,6 +38,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 beforeEach(() => {
 	sockets = [];
 	received = [];
+	server = fakeFileServer();
 });
 
 describe("event session", () => {
@@ -100,5 +104,96 @@ describe("event session", () => {
 	it("says too-big for a text that won't fit in one post", async () => {
 		const session = open();
 		expect(await session.send(text("x".repeat(MAX_ITEM_DATA)))).toBe("too-big");
+	});
+
+	describe("files", () => {
+		const filePaste = (size: number, type: "image" | "file" = "file", mime = "application/pdf"): Paste => ({
+			id: crypto.randomUUID(),
+			paste_type: type,
+			text_content: "talk.pdf",
+			file_name: type === "image" ? "slide.png" : "talk.pdf",
+			file_type: mime,
+			file_size: size,
+			file_buffer: new Uint8Array(size).map((_, i) => i % 251).buffer,
+			live_paste: true,
+		});
+
+		/** Pass what the host posted to an attendee session, as the event would. */
+		async function hostPosts(paste: Paste) {
+			const host = open();
+			const progress: number[] = [];
+			expect(await host.send(paste, (bytes) => progress.push(bytes))).toBe("sent");
+			const posted = socket().sent.at(-1) as { item: { id: string; data: string } };
+			return { posted, progress };
+		}
+
+		it("uploads the file encrypted, then posts where to find it, encrypted too", async () => {
+			const paste = filePaste(3000);
+			const { posted, progress } = await hostPosts(paste);
+
+			expect(server.calls.map((c) => c.split(" ")[0])).toEqual(["POST", "PUT", "POST"]);
+			expect(progress.at(-1)).toBe(3000);
+			const meta = await decryptJson(await importEventKey(link.key), posted.item.data);
+			expect(meta).toMatchObject({ paste_type: "file", file_name: "talk.pdf", file_type: "application/pdf", file_size: 3000 });
+			expect(posted.item.data).not.toContain("talk.pdf");
+		});
+
+		it("says failed, and posts nothing, if the upload is refused", async () => {
+			server.refuseUploads();
+			const host = open();
+			const before = socket().sent.length;
+
+			expect(await host.send(filePaste(10))).toBe("failed");
+			expect(socket().sent.length).toBe(before);
+		});
+
+		it("shows the host's own file straight away, without downloading it back", async () => {
+			const paste = filePaste(3000);
+			const { posted } = await hostPosts(paste);
+			say({ type: "item", item: { ...posted.item, at: 1 } });
+			await settle();
+
+			expect(received).toMatchObject([{ id: paste.id, paste_type: "file", file_name: "talk.pdf", file_size: 3000 }]);
+			expect(server.calls.some((c) => c.startsWith("GET"))).toBe(false);
+		});
+
+		it("lists a file for attendees and downloads it when asked", async () => {
+			const paste = filePaste(3000);
+			const { posted } = await hostPosts(paste);
+			const attendee = open(false);
+			say({ type: "item", item: { ...posted.item, at: 1 } });
+			await settle();
+
+			expect(attendee.files).toMatchObject([{ id: paste.id, name: "talk.pdf", size: 3000, status: "waiting" }]);
+			expect(received).toEqual([]);
+
+			await attendee.download(paste.id);
+
+			expect(attendee.files).toEqual([]);
+			const [got] = received;
+			if (!got || !isFilePaste(got) || !isFilePaste(paste)) throw new Error("expected a file paste");
+			expect(new Uint8Array(got.file_buffer)).toEqual(new Uint8Array(paste.file_buffer));
+		});
+
+		it("downloads small images by itself", async () => {
+			const paste = filePaste(2000, "image", "image/png");
+			const { posted } = await hostPosts(paste);
+			open(false);
+			say({ type: "item", item: { ...posted.item, at: 1 } });
+			await vi.waitFor(() => expect(received).toHaveLength(1));
+
+			expect(received[0]).toMatchObject({ paste_type: "image", file_name: "slide.png" });
+		});
+
+		it("drops file posts whose details don't check out", async () => {
+			const attendee = open(false);
+			const key = await importEventKey(link.key);
+			const bad = { paste_type: "file", file_name: "x", file_type: "a", file_size: 10, file: { fileId: "nope", prefix: "AAAAAAAAAAA", size: 10 } };
+			say({ type: "item", item: { id: crypto.randomUUID(), data: await encryptJson(key, bad), at: 1 } });
+			await settle();
+
+			expect(attendee.files).toEqual([]);
+			expect(received).toEqual([]);
+		});
 	});
 });

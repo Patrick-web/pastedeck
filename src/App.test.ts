@@ -210,6 +210,25 @@ describe("App", () => {
 			expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
 		});
 
+		it("lists posted files for an attendee to download", async () => {
+			history.replaceState(null, "", `/#event=${eventId}.${key}`);
+			const wrapper = mountApp();
+			await flushPromises();
+			lastSocket().emit("open");
+			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+			const meta = {
+				paste_type: "file",
+				file_name: "talk.pdf",
+				file_type: "application/pdf",
+				file_size: 5000,
+				file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 5000 },
+			};
+			const data = await encryptJson(await importEventKey(key), meta);
+			lastSocket().receive({ type: "item", item: { id: crypto.randomUUID(), data, at: 1 } });
+
+			await vi.waitFor(() => expect(wrapper.find("[data-test=event-file]").text()).toContain("talk.pdf"));
+		});
+
 		it("gives the host the upload panel", async () => {
 			history.replaceState(null, "", `/#event=${eventId}.${key}.${newSecret()}`);
 			const wrapper = mountApp();
