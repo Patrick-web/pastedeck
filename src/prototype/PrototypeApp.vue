@@ -8,7 +8,8 @@
   </div>
 
   <!-- PROTOTYPE switcher: not part of the design -->
-  <div class="proto-bar" :class="{ open: panelOpen, corner: !frameSize }" role="region" aria-label="Prototype controls">
+  <div ref="bar" class="proto-bar" :class="{ open: panelOpen, corner: !frameSize && !pos, moved: pos, below: pos && pos.y < viewportH / 2, 'right-side': pos && pos.x > viewport / 2 }"
+    :style="pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined" role="region" aria-label="Prototype controls">
     <div v-if="panelOpen" class="proto-panel">
       <label>Screen
         <select v-model="mode">
@@ -73,8 +74,9 @@
       </div>
     </div>
     <div class="proto-pill">
+      <span class="grip" title="Drag to move · double-click to put back" aria-hidden="true" @pointerdown="dragStart" @dblclick="resetPos">⠿</span>
       <button type="button" aria-label="Previous concept" @click="step(-1)">‹</button>
-      <span class="proto-label"><b>{{ CONCEPTS[concept] }}</b><small>{{ conceptNote }}</small></span>
+      <span class="proto-label" @pointerdown="dragStart" @dblclick="resetPos"><b>{{ CONCEPTS[concept] }}</b><small>{{ conceptNote }}</small></span>
       <button type="button" aria-label="Next concept" @click="step(1)">›</button>
       <button type="button" class="gear" :aria-expanded="panelOpen" aria-label="Prototype settings" @click="panelOpen = !panelOpen">⚙</button>
     </div>
@@ -116,6 +118,19 @@ function detectSkin(): Exclude<SkinName, "signature"> {
   return "windows";
 }
 
+const POS_KEY = "proto-bar-pos";
+function readPos(): { x: number; y: number } | null {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(POS_KEY) ?? "null");
+    if (v && typeof v === "object" && "x" in v && "y" in v && typeof v.x === "number" && typeof v.y === "number") {
+      return { x: Math.min(v.x, innerWidth - 200), y: Math.min(v.y, innerHeight - 52) };
+    }
+  } catch {
+    /* ignore a bad saved value */
+  }
+  return null;
+}
+
 const params = new URLSearchParams(location.search);
 const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
   const v = params.get(key) as T | null;
@@ -147,7 +162,10 @@ export default defineComponent({
       moreContrast: matchMedia("(prefers-contrast: more)").matches,
       coarse: matchMedia("(pointer: coarse)").matches,
       viewport: innerWidth,
+      viewportH: innerHeight,
       panelOpen: false,
+      pos: readPos(),
+      drag: null as null | { dx: number; dy: number; startX: number; startY: number; moved: boolean },
     };
   },
   computed: {
@@ -199,7 +217,11 @@ export default defineComponent({
     hue: "sync",
   },
   mounted() {
-    addEventListener("resize", () => (this.viewport = innerWidth));
+    addEventListener("resize", () => {
+      this.viewport = innerWidth;
+      this.viewportH = innerHeight;
+      if (this.pos) this.pos = this.clamp(this.pos.x, this.pos.y);
+    });
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => (this.systemDark = e.matches));
     addEventListener("keydown", (e) => {
       const target = e.target as HTMLElement;
@@ -209,6 +231,40 @@ export default defineComponent({
     });
   },
   methods: {
+    /** The switcher can be dragged anywhere by its grip or label; the spot is remembered. */
+    dragStart(e: PointerEvent) {
+      if (e.button !== 0) return;
+      const bar = this.$refs.bar as HTMLElement;
+      const r = bar.getBoundingClientRect();
+      this.drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, startX: e.clientX, startY: e.clientY, moved: false };
+      e.preventDefault();
+      const move = (ev: PointerEvent) => {
+        const d = this.drag;
+        if (!d) return;
+        if (!d.moved && Math.hypot(ev.clientX - d.startX, ev.clientY - d.startY) < 4) return;
+        d.moved = true;
+        this.pos = this.clamp(ev.clientX - d.dx, ev.clientY - d.dy);
+      };
+      const up = () => {
+        removeEventListener("pointermove", move);
+        removeEventListener("pointerup", up);
+        if (this.drag?.moved && this.pos) localStorage.setItem(POS_KEY, JSON.stringify(this.pos));
+        this.drag = null;
+      };
+      addEventListener("pointermove", move);
+      addEventListener("pointerup", up);
+    },
+    clamp(x: number, y: number): { x: number; y: number } {
+      const bar = this.$refs.bar as HTMLElement | undefined;
+      const pill = bar?.querySelector<HTMLElement>(".proto-pill");
+      const w = pill?.offsetWidth ?? 300;
+      const h = pill?.offsetHeight ?? 48;
+      return { x: Math.max(4, Math.min(innerWidth - w - 4, x)), y: Math.max(4, Math.min(innerHeight - h - 4, y)) };
+    },
+    resetPos() {
+      this.pos = null;
+      localStorage.removeItem(POS_KEY);
+    },
     step(by: number) {
       const i = ORDER.indexOf(this.concept);
       this.concept = ORDER[(i + by + ORDER.length) % ORDER.length]!;
@@ -307,6 +363,38 @@ body {
   transform: none;
   align-items: flex-end;
   flex-direction: column-reverse;
+}
+.proto-bar.moved {
+  bottom: auto;
+  transform: none;
+  max-width: none;
+}
+/* The panel opens towards the side of the screen with room: below or above, left or right. */
+.proto-bar.moved .proto-panel {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  max-height: min(50vh, 420px);
+}
+.proto-bar.moved.below .proto-panel {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+.proto-bar.moved.right-side .proto-panel {
+  left: auto;
+  right: 0;
+}
+.grip,
+.proto-label {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.grip {
+  color: #ff0;
+  opacity: 0.7;
+  font-size: 18px;
+  padding: 0 2px 0 8px;
 }
 .proto-bar.corner .proto-label {
   min-width: 0;
