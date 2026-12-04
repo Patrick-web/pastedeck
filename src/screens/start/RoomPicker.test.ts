@@ -77,6 +77,48 @@ describe("RoomPicker", () => {
 		expect(joined(wrapper)).toEqual([]);
 	});
 
+	it("hides the random-words hint once you type your own, and brings it back with new random words", async () => {
+		const wrapper = mount(RoomPicker);
+		await wrapper.find("[data-test=create-room]").trigger("click");
+		expect(wrapper.find("[data-test=name-hint]").exists()).toBe(true);
+
+		await type(wrapper, "new-name", "mine");
+		expect(wrapper.find("[data-test=name-hint]").exists()).toBe(false);
+
+		await wrapper.find("[data-test=reroll]").trigger("click");
+		expect(wrapper.find("[data-test=name-hint]").exists()).toBe(true);
+	});
+
+	it("joins an event by its name", async () => {
+		const wrapper = mount(RoomPicker);
+
+		await type(wrapper, "event-name-input", "GDG KE 2027 SPEAKER1 ");
+		await enter(wrapper, "event-name-input");
+
+		expect(wrapper.emitted("joinEvent")).toEqual([["gdg-ke-2027-speaker1"]]);
+		expect(joined(wrapper)).toEqual([]);
+	});
+
+	it("joins an event from a pasted event link", async () => {
+		const wrapper = mount(RoomPicker);
+		await wrapper
+			.find("[data-test=event-name-input] [data-test=word-draft]")
+			.trigger("paste", { clipboardData: { getData: () => "https://pastedeck.example/#e=gdg-ke" } });
+
+		await wrapper.find("[data-test=join-event-form]").trigger("submit");
+
+		expect(wrapper.emitted("joinEvent")).toEqual([["gdg-ke"]]);
+	});
+
+	it("explains when an event name isn't valid", async () => {
+		const wrapper = mount(RoomPicker);
+
+		await wrapper.find("[data-test=join-event-form]").trigger("submit");
+
+		expect(wrapper.find("[data-test=event-name-error]").text()).toMatch(/1 to 6 words/);
+		expect(wrapper.emitted("joinEvent")).toBeUndefined();
+	});
+
 	it("shows why an event couldn't be created", () => {
 		const wrapper = mount(RoomPicker, { props: { hostError: "Couldn't create the event." } });
 

@@ -17,6 +17,7 @@
     <span :id="`${uid}-name`" class="sr-only">{{ words.join(" ") }}</span>
     <span :id="`${uid}-hint`" class="sr-only">Up to {{ max }} words. Space ends a word, Enter goes.</span>
     <p v-if="badWord" data-test="word-error" class="error">{{ badWord }}</p>
+    <p v-else-if="dropped" data-test="words-dropped" role="status" class="note">{{ max }} words at most. The rest were left out.</p>
   </div>
 </template>
 
@@ -27,7 +28,8 @@
  * or after the last word, emits `submit`. Backspace in an empty box goes back
  * into the previous word; clicking a word edits it. A pasted name, dashed name
  * or link fills every box. Pre-filled words (from outside) are replaced by the
- * first thing typed or pasted, or kept with Enter.
+ * first thing typed or pasted, or kept with Enter. Left and Right at either end of a word
+ * move into the word beside it. Words past `max` are left out, and it says so.
  *
  * Props: `modelValue` (the words as typed, including the one being typed),
  * `max`, `label`, `placeholder`, `invalid`. Emits `update:modelValue`, `submit`.
@@ -40,14 +42,14 @@ let next = 0;
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
 
-/** The words in pasted text; a link gives the name in its #fragment. */
+/** The words in pasted text; a link gives the name in its #fragment (an event's `#e=<name>` too). */
 function pastedWords(text: string): string[] {
 	const hash = text.trim().match(/#([^#]*)$/)?.[1];
 	if (hash !== undefined && /^[a-z][a-z0-9+.-]*:\/\//i.test(text.trim())) {
 		try {
-			return splitWords(decodeURIComponent(hash));
+			return splitWords(decodeURIComponent(hash).replace(/^e=/, ""));
 		} catch {
-			return splitWords(hash);
+			return splitWords(hash.replace(/^e=/, ""));
 		}
 	}
 	return splitWords(text);
@@ -76,6 +78,8 @@ export default defineComponent({
       at: this.modelValue.length,
       /** Words put here from outside, not yet touched: typing replaces them. */
       fresh: this.modelValue.length > 0,
+      /** The last change had more words than fit. */
+      dropped: false,
     };
   },
   computed: {
@@ -116,6 +120,7 @@ export default defineComponent({
     insert(words: string[], rest: string) {
       const room = this.max - this.done.length;
       const fit = words.slice(0, Math.max(0, room));
+      if (fit.length < words.length) this.dropped = true;
       this.done.splice(this.at, 0, ...fit);
       this.at += fit.length;
       this.draft = this.done.length < this.max ? rest : "";
@@ -151,10 +156,17 @@ export default defineComponent({
         this.fresh = false;
         this.commit();
         if (wasEmpty || this.done.length >= this.max) this.$emit("submit");
+      } else if (event.key === "ArrowLeft" && input.selectionStart === 0 && input.selectionEnd === 0 && this.at > 0) {
+        event.preventDefault();
+        this.edit(this.at - 1, "end");
+      } else if (event.key === "ArrowRight" && input.selectionStart === this.draft.length && input.selectionEnd === this.draft.length && this.at < this.done.length) {
+        event.preventDefault();
+        this.edit(this.at, "start");
       } else if (event.key === "Backspace" && input.selectionStart === 0 && input.selectionEnd === 0 && this.at > 0) {
         // Join this word to the one before, the way deleting a space would.
         event.preventDefault();
         this.fresh = false;
+        this.dropped = false;
         const previous = this.done.splice(this.at - 1, 1)[0] ?? "";
         this.at -= 1;
         this.draft = previous + this.draft;
@@ -173,6 +185,7 @@ export default defineComponent({
         this.draft = text;
         return;
       }
+      this.dropped = false;
       if (text) this.clearFresh();
       const parts = splitWords(text);
       const endsWord = splitWords(`${text}x`).length > parts.length;
@@ -180,7 +193,9 @@ export default defineComponent({
         // Keep the word exactly as typed, unless a separator crept in before it.
         const startsWithSeparator = splitWords(`x${text}`).length > parts.length;
         const word = startsWithSeparator ? (parts[0] ?? "") : text;
-        this.draft = this.done.length < this.max ? word : "";
+        const full = this.done.length >= this.max;
+        if (full && word) this.dropped = true;
+        this.draft = full ? "" : word;
       } else {
         this.insert(endsWord ? parts : parts.slice(0, -1), endsWord ? "" : (parts.at(-1) ?? ""));
       }
@@ -194,6 +209,7 @@ export default defineComponent({
       if (words.length <= 1 && !text.includes("#")) return;
       event.preventDefault();
       this.fresh = false;
+      this.dropped = false;
       // A whole name or link replaces what was there.
       this.done = [];
       this.at = 0;
@@ -202,9 +218,10 @@ export default defineComponent({
       this.syncInput(event);
       this.changed();
     },
-    /** Edit the finished word at `index`: it becomes the word being typed. */
-    edit(index: number) {
+    /** Edit the finished word at `index`: it becomes the word being typed, caret at its end (or start). */
+    edit(index: number, caret: "start" | "end" = "end") {
       this.fresh = false;
+      this.dropped = false;
       let target = index;
       if (this.draft) {
         if (target >= this.at) target += 1;
@@ -219,6 +236,8 @@ export default defineComponent({
         if (!input) return;
         input.value = word;
         input.focus();
+        const at = caret === "start" ? 0 : word.length;
+        input.setSelectionRange(at, at);
       });
     },
   },
@@ -285,6 +304,11 @@ export default defineComponent({
 }
 .draft.invalid {
   color: var(--pd-color-danger);
+}
+.note {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--pd-color-text-secondary);
 }
 .error {
   margin: 6px 0 0;

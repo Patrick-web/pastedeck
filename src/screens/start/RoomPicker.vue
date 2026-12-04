@@ -8,7 +8,7 @@
     <form v-if="naming" class="naming" data-test="new-name-form" @submit.prevent="submitName">
       <WordInput ref="name" v-model="nameWords" data-test="new-name" :label="naming === 'room' ? 'New room' : 'Host an event'"
         :invalid="!!nameError" @submit="submitName" />
-      <p class="fine">Random words. Type your own, or keep them.</p>
+      <p v-if="suggested" class="fine" data-test="name-hint">Random words. Type your own, or keep them.</p>
       <div class="row">
         <button type="button" class="btn" data-test="reroll" aria-label="New random words" @click="reroll">
           <PIcon name="dice" :size="18" />
@@ -44,8 +44,15 @@
         <p v-if="error" id="room-code-error" data-test="room-code-error" role="alert" class="error">{{ error }}</p>
       </form>
 
-      <section class="event" aria-labelledby="event-title">
-        <h2 id="event-title" class="pd-label eyebrow">Event</h2>
+      <section class="event" aria-label="Event">
+        <form class="join" data-test="join-event-form" @submit.prevent="joinEvent">
+          <WordInput v-model="eventWords" data-test="event-name-input" label="Join an event" placeholder="Event name"
+            :invalid="!!eventError" @submit="joinEvent" />
+          <div class="row">
+            <button type="submit" class="btn grow" :class="{ primary: eventWords.length }" data-test="join-event">Join event</button>
+          </div>
+          <p v-if="eventError" data-test="event-name-error" role="alert" class="error">{{ eventError }}</p>
+        </form>
         <button data-test="host-event" type="button" class="btn wide" :disabled="hosting" @click="startNaming('event')">
           <PIcon name="users" :size="18" />{{ hosting ? "Creating…" : "Host an event" }}
         </button>
@@ -86,6 +93,8 @@ export default defineComponent({
     join: (name: string) => typeof name === "string",
     /** The normalized name of the event to host. */
     hostEvent: (name: string) => typeof name === "string",
+    /** The normalized name of the event to open as an attendee. */
+    joinEvent: (name: string) => typeof name === "string",
     settings: () => true,
   },
   data() {
@@ -96,8 +105,19 @@ export default defineComponent({
       /** Naming a new room or event, or neither. */
       naming: null as "room" | "event" | null,
       nameWords: [] as string[],
+      /** The random words last offered, to tell when they've been changed. */
+      rolled: [] as string[],
       nameError: "",
+      /** The words typed under Join an event. */
+      eventWords: [] as string[],
+      eventError: "",
     };
+  },
+  computed: {
+    /** The name is still the random words offered. */
+    suggested(): boolean {
+      return this.nameWords.length === this.rolled.length && this.nameWords.every((w, i) => w === this.rolled[i]);
+    },
   },
   methods: {
     spaced(name: string): string {
@@ -114,7 +134,8 @@ export default defineComponent({
       void this.$nextTick(() => (this.$refs.name as InstanceType<typeof WordInput> | undefined)?.focus());
     },
     reroll() {
-      this.nameWords = phraseWords(newRoomCode());
+      this.rolled = phraseWords(newRoomCode());
+      this.nameWords = [...this.rolled];
       this.nameError = "";
     },
     submitName() {
@@ -126,6 +147,15 @@ export default defineComponent({
       this.nameError = "";
       if (this.naming === "event") this.$emit("hostEvent", name);
       else this.$emit("join", name);
+    },
+    joinEvent() {
+      const name = this.check(this.eventWords);
+      if (!name) {
+        this.eventError = NAME_RULE;
+        return;
+      }
+      this.eventError = "";
+      this.$emit("joinEvent", name);
     },
     join() {
       const name = this.check(this.typed);
@@ -170,15 +200,6 @@ export default defineComponent({
 .actions :deep(.p-title) {
   font-weight: 600;
 }
-.eyebrow {
-  display: block;
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--pd-color-text-secondary);
-}
 .row {
   display: flex;
   gap: 8px;
@@ -220,8 +241,9 @@ export default defineComponent({
   padding-top: 20px;
   border-top: 1px solid var(--pd-color-border-subtle);
 }
-.event h2 {
-  margin: 0;
+/* Join first, hosting under it, with a gap between the two. */
+.event .join {
+  margin-bottom: 10px;
 }
 .fine {
   font-size: 13px;
