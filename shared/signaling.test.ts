@@ -144,3 +144,32 @@ describe("ICE servers in the welcome", () => {
 		expect(parseServerMessage(JSON.stringify(message))).toEqual({ type: "welcome", id: "me", peers: [] });
 	});
 });
+
+describe("device kind and renaming", () => {
+	it("accepts a join that says what kind of device it is, and refuses an unknown kind", () => {
+		expect(parse({ type: "join", name: "a", kind: "phone" })).toEqual({ ok: true, message: { type: "join", name: "a", kind: "phone" } });
+		expect(parse({ type: "join", name: "a", kind: "toaster" })).toEqual({ ok: false, error: "bad-message" });
+	});
+
+	it("accepts a rename, trimmed and shortened like a join's name", () => {
+		expect(parse({ type: "rename", name: `  ${"x".repeat(MAX_NAME_LENGTH + 5)} ` })).toEqual({
+			ok: true,
+			message: { type: "rename", name: "x".repeat(MAX_NAME_LENGTH) },
+		});
+		expect(parse({ type: "rename", name: 5 })).toEqual({ ok: false, error: "bad-message" });
+	});
+
+	it("reads each device's kind, and renames", () => {
+		const ok = (value: unknown) => parseServerMessage(JSON.stringify(value));
+		expect(ok({ type: "peer-joined", peer: { id: "b", name: "Pixel", kind: "phone" } })).toEqual({
+			type: "peer-joined",
+			peer: { id: "b", name: "Pixel", kind: "phone" },
+		});
+		expect(ok({ type: "peer-joined", peer: { id: "b", name: "Pixel", kind: "toaster" } })).toEqual({
+			type: "peer-joined",
+			peer: { id: "b", name: "Pixel" },
+		});
+		expect(ok({ type: "peer-renamed", id: "b", name: "Work phone" })).toEqual({ type: "peer-renamed", id: "b", name: "Work phone" });
+		expect(ok({ type: "peer-renamed", id: "b" })).toBeNull();
+	});
+});

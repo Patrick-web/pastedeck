@@ -9,9 +9,10 @@ import type { Paste, SendOptions, SendResult } from "../pastes/types";
 
 function fakeSession(over: Partial<RoomSessionState["room"]> = {}) {
 	const state: RoomSessionState = reactive({
-		room: { status: "connected", selfId: "me", peers: [], iceServers: null, refusal: null, attempt: 0, error: null, ...over },
+		room: { status: "connected", selfId: "me", peers: [], iceServers: null, refusal: null, attempt: 0, error: null, offline: false, ...over },
 		connected: [],
 		relayed: [],
+		unreachable: {},
 	});
 	const calls: Array<{ paste: Paste; options?: SendOptions }> = [];
 	let reply: (paste: Paste, options?: SendOptions) => Promise<Exclude<SendResult, "empty">> = async (paste, options) => {
@@ -33,6 +34,8 @@ function fakeSession(over: Partial<RoomSessionState["room"]> = {}) {
 			return reply(paste, options);
 		}),
 		retryNow: vi.fn(),
+		rename: vi.fn(),
+		retryPeer: vi.fn(),
 		close: vi.fn(),
 	};
 	return session;
@@ -270,6 +273,26 @@ describe("RoomScreen: sending", () => {
 		expect(session.calls[1]?.paste).not.toHaveProperty("file_url");
 		expect(timeline.items[0]?.delivery?.b?.state).toBe("sent");
 		expect(wrapper.find("[data-test=retry]").exists()).toBe(false);
+	});
+});
+
+describe("RoomScreen: answers", () => {
+	it("offers to send again to a device that was busy, and shows it refused meanwhile", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		session.reply(async (_paste, options) => {
+			options?.onPeerProgress?.("a", 5, "arrived");
+			options?.onPeerProgress?.("b", 0, "refused", "busy");
+			return "sent";
+		});
+		const { wrapper } = setup(session);
+
+		await type(wrapper, "hello");
+
+		expect(wrapper.find("[data-test=delivery]").text()).toBe("SENT TO 1 OF 2");
+		await wrapper.find("[data-test=retry]").trigger("click");
+		await flushPromises();
+		expect(session.calls[1]?.options?.to).toBe("b");
 	});
 });
 

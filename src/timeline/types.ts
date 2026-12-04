@@ -1,10 +1,16 @@
-import type { ListedPaste } from "../pastes/types";
+import type { DeliveryReason, ListedPaste } from "../pastes/types";
 
-/** Where one of your pastes is, for one device. "sent": every byte went over that device's connection. */
-export type DeliveryState = "waiting" | "sending" | "sent" | "failed";
+/**
+ * Where one of your pastes is, for one device. "sent": every byte went over
+ * that device's connection; "arrived": the device said it got it; "refused":
+ * the device said it didn't take it (see `reason`).
+ */
+export type DeliveryState = "waiting" | "sending" | "sent" | "arrived" | "refused" | "failed";
 
 export interface Delivery {
 	state: DeliveryState;
+	/** For "refused" and "failed", when known. */
+	reason?: DeliveryReason;
 	/** Bytes handed to that device's connection so far. */
 	bytes: number;
 	/** The paste's size in bytes (text: its UTF-8 length). */
@@ -36,4 +42,8 @@ export interface Arrival {
 	size: number;
 	received: number;
 	failed: boolean;
+	/** Files sent together share this id. */
+	batch?: string;
+	/** Why it stopped, when known: the sending device's link closed, or someone cancelled it. */
+	reason?: "disconnected" | "cancelled" | "suspended";
 }

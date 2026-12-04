@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoomConnection } from "./connection";
 import { FakeSocket } from "../test/roomSocket";
+import { fakeLifecycle } from "../test/lifecycle";
 import { CLOSE_NOT_ALLOWED, CLOSE_REPLACED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
 
 const URL_ = "ws://localhost/ws/abandon-ability-able-about";
 
 const KEY_1 = "1".repeat(43);
 const KEY_2 = "2".repeat(43);
+
+let life = fakeLifecycle();
 
 function setup() {
 	const sockets: FakeSocket[] = [];
@@ -17,7 +20,9 @@ function setup() {
 	const room = createRoomConnection({
 		url: URL_,
 		name: "Laptop",
+		kind: "computer",
 		device,
+		lifecycle: life,
 		openSocket: (url) => {
 			const socket = new FakeSocket(url);
 			sockets.push(socket);
@@ -44,6 +49,7 @@ function joined(peers: Array<{ id: string; name: string }> = []) {
 
 beforeEach(() => {
 	vi.useFakeTimers();
+	life = fakeLifecycle();
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -58,7 +64,7 @@ describe("joining", () => {
 
 		current().open();
 
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1, kind: "computer" }]);
 	});
 
 	it("when another tab takes over its identity, comes back at once as a new device", () => {
@@ -69,7 +75,7 @@ describe("joining", () => {
 		expect(room.state.status).toBe("connecting");
 		expect(sockets).toHaveLength(2);
 		current().open();
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_2 }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_2, kind: "computer" }]);
 	});
 
 	it("starts over with a device that comes back on a new connection", () => {
@@ -126,7 +132,7 @@ describe("signals", () => {
 
 		room.sendSignal("a", {});
 
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1, kind: "computer" }]);
 	});
 
 	it("hands on signals from other devices", () => {
@@ -198,7 +204,7 @@ describe("reconnecting", () => {
 		expect(sockets).toHaveLength(2);
 
 		current().open();
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1, kind: "computer" }]);
 	});
 
 	it("waits longer after each failed attempt", () => {
@@ -290,6 +296,89 @@ describe("reconnecting", () => {
 
 		expect(current().closed).toBe(true);
 		expect(room.state.status).toBe("closed");
+		expect(sockets).toHaveLength(1);
+	});
+});
+
+describe("renaming", () => {
+	it("tells the room this device's new name, and joins with it next time", () => {
+		const { room, current, sockets } = joined();
+
+		room.rename("Work laptop");
+		expect(current().sent.at(-1)).toEqual({ type: "rename", name: "Work laptop" });
+
+		current().drop();
+		vi.advanceTimersByTime(1000);
+		current().open();
+		expect(sockets).toHaveLength(2);
+		expect(current().sent[0]).toMatchObject({ type: "join", name: "Work laptop" });
+	});
+
+	it("keeps the new name for the join when not connected", () => {
+		const { room, current } = setup();
+		room.rename("Work laptop");
+		current().open();
+		expect(current().sent).toEqual([{ type: "join", name: "Work laptop", device: KEY_1, kind: "computer" }]);
+	});
+
+	it("follows other devices' new names", () => {
+		const { room, peerUpdates, current } = joined([{ id: "a", name: "Phone" }]);
+
+		current().receive({ type: "peer-renamed", id: "a", name: "Work phone" });
+
+		expect(room.state.peers).toEqual([{ id: "a", name: "Work phone" }]);
+		expect(peerUpdates.at(-1)).toEqual({ selfId: "me", peers: ["a"] });
+	});
+});
+
+describe("background, offline and sleep", () => {
+	it("reconnects at once when the network comes back, instead of waiting", () => {
+		const { room, sockets, current } = joined();
+		current().drop();
+		current().drop();
+		vi.advanceTimersByTime(1000);
+		current().drop();
+		const before = sockets.length;
+
+		life.emit("online");
+
+		expect(sockets).toHaveLength(before + 1);
+		expect(room.state.status).toBe("connecting");
+	});
+
+	it("reconnects at once when the page comes back to the front", () => {
+		const { sockets, current } = joined();
+		current().drop();
+		const before = sockets.length;
+
+		life.emit("visible");
+
+		expect(sockets).toHaveLength(before + 1);
+	});
+
+	it("leaves a working connection alone when the page comes back", () => {
+		const { sockets } = joined();
+		life.emit("visible");
+		life.emit("online");
+		expect(sockets).toHaveLength(1);
+	});
+
+	it("says plainly when the device is offline", () => {
+		life.setOnline(false);
+		const { room } = setup();
+		expect(room.state.offline).toBe(true);
+
+		life.emit("online");
+		expect(room.state.offline).toBe(false);
+		life.emit("offline");
+		expect(room.state.offline).toBe(true);
+	});
+
+	it("stops listening once closed", () => {
+		const { room, sockets } = joined();
+		room.close();
+		life.emit("online");
+		life.emit("visible");
 		expect(sockets).toHaveLength(1);
 	});
 });

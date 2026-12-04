@@ -122,6 +122,7 @@
  * into it (timeline.progress / failOwn).
  */
 import { defineComponent, type PropType } from "vue";
+import { canResend } from "../ui/delivery";
 import { trapFocus } from "../ui/trapFocus";
 import { phraseWords } from "../../shared/phrase";
 import PIcon from "../ui/PIcon.vue";
@@ -417,7 +418,7 @@ export default defineComponent({
       this.timeline.addOwn(paste, to, peers);
       const result = await this.session.send(paste, undefined, {
         ...(to === "everyone" ? {} : { to }),
-        onPeerProgress: (peerId, bytes, state) => this.timeline.progress(paste.id, peerId, bytes, state),
+        onPeerProgress: (peerId, bytes, state, reason) => this.timeline.progress(paste.id, peerId, bytes, state, reason),
       });
       if (result !== "sent") this.timeline.failOwn(paste.id);
       return result;
@@ -425,7 +426,7 @@ export default defineComponent({
     /** Send again to the devices that didn't get it and are still connected. */
     async retry(entry: TimelineEntry) {
       const connected = this.session.state.connected;
-      const failed = Object.entries(entry.delivery ?? {}).filter(([, d]) => d.state === "failed").map(([id]) => id);
+      const failed = Object.entries(entry.delivery ?? {}).filter(([, d]) => canResend(d)).map(([id]) => id);
       const targets = failed.filter((id) => connected.includes(id));
       if (!targets.length) {
         this.say(failed.some((id) => this.names[id]) ? "Not connected" : "Left the room");
@@ -437,7 +438,7 @@ export default defineComponent({
           this.timeline.progress(entry.id, to, 0, "sending");
           const result = await this.session.send(paste, undefined, {
             to,
-            onPeerProgress: (peerId, bytes, state) => this.timeline.progress(entry.id, peerId, bytes, state),
+            onPeerProgress: (peerId, bytes, state, reason) => this.timeline.progress(entry.id, peerId, bytes, state, reason),
           });
           if (result !== "sent") this.timeline.progress(entry.id, to, 0, "failed");
         }),

@@ -80,6 +80,21 @@ describe("Composer", () => {
 		expect(wrapper.findAll("[data-test=attached]")).toHaveLength(0);
 	});
 
+	it("marks files sent together as one batch, and a single file as none", async () => {
+		const { wrapper, sent } = setup();
+		await attach(wrapper, [new File(["ab"], "a.png", { type: "image/png" }), new File(["xyz"], "b.pdf")]);
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+		await attach(wrapper, [new File(["c"], "c.pdf")]);
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+
+		const batches = sent.map((p) => ("batch_id" in p ? p.batch_id : undefined));
+		expect(batches[0]).toMatch(/^[0-9a-f-]{36}$/);
+		expect(batches[1]).toBe(batches[0]);
+		expect(batches[2]).toBeUndefined();
+	});
+
 	it("won't send a file over the limit", async () => {
 		const { wrapper, sent } = setup([], { maxBytes: 2 });
 		await attach(wrapper, [new File(["xyz"], "big.bin"), new File(["a"], "ok.txt")]);

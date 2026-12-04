@@ -112,6 +112,32 @@ describe("your own pastes", () => {
 		expect(timeline.items[0]?.delivery).toBeUndefined();
 	});
 
+	it("keep a file's batch while it arrives", () => {
+		const { timeline } = setup();
+		const batch = crypto.randomUUID();
+		timeline.trackArrival({ id: "f", from: "zz", name: "a.pdf", size: 10, received: 3, done: false, failed: false, batch });
+		expect(timeline.arrivals[0]).toMatchObject({ batch });
+	});
+
+	it("say why a file stopped arriving", () => {
+		const { timeline } = setup();
+		timeline.trackArrival({ id: "f", from: "zz", name: "a.pdf", size: 10, received: 3, done: false, failed: true, reason: "cancelled" });
+		expect(timeline.arrivals[0]).toMatchObject({ failed: true, reason: "cancelled" });
+	});
+
+	it("keep each device's answer and its reason, and never mark a delivered paste failed", () => {
+		const { timeline } = setup();
+		timeline.addOwn(text("t"), "everyone", ["b", "c", "d"]);
+		timeline.progress("t", "b", 2, "arrived");
+		timeline.progress("t", "c", 0, "refused", "busy");
+
+		timeline.failOwn("t");
+
+		expect(timeline.items[0]?.delivery?.b).toMatchObject({ state: "arrived" });
+		expect(timeline.items[0]?.delivery?.c).toMatchObject({ state: "refused", reason: "busy" });
+		expect(timeline.items[0]?.delivery?.d).toMatchObject({ state: "failed" });
+	});
+
 	it("mark every unfinished delivery failed when sending fails", () => {
 		const { timeline } = setup();
 		timeline.addOwn(text("t"), "everyone", ["b", "c"]);

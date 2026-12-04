@@ -182,6 +182,43 @@ describe("device identity", () => {
 	});
 });
 
+describe("device kind and renaming", () => {
+	it("tells the others what kind of device joined", () => {
+		const room = roomWith("a");
+		const phone = connection("p");
+		room.push(phone);
+
+		send(phone, room, { type: "join", name: "Pixel", kind: "phone" });
+
+		expect(peer(room, "a").inbox).toEqual([{ type: "peer-joined", peer: { id: "p", name: "Pixel", kind: "phone" } }]);
+		const late = connection("late");
+		room.push(late);
+		send(late, room, { type: "join", name: "Mac", kind: "computer" });
+		expect(late.inbox[0]).toMatchObject({ peers: expect.arrayContaining([{ id: "p", name: "Pixel", kind: "phone" }]) });
+	});
+
+	it("passes a new name to the others, and to devices joining later", () => {
+		const room = roomWith("a", "b");
+
+		send(peer(room, "a"), room, { type: "rename", name: "Work laptop" });
+
+		expect(peer(room, "b").inbox).toEqual([{ type: "peer-renamed", id: "a", name: "Work laptop" }]);
+		expect(peer(room, "a").inbox).toEqual([]);
+		const late = connection("c");
+		room.push(late);
+		send(late, room, { type: "join", name: "c" });
+		expect(late.inbox[0]).toMatchObject({ peers: expect.arrayContaining([{ id: "a", name: "Work laptop" }]) });
+	});
+
+	it("refuses a rename before joining", () => {
+		const room: TestConnection[] = [];
+		const a = connection("a");
+		room.push(a);
+		send(a, room, { type: "rename", name: "x" });
+		expect(a.inbox).toEqual([{ type: "error", error: "not-joined" }]);
+	});
+});
+
 describe("ICE servers", () => {
 	it("gives a joining device the room's STUN and TURN servers", () => {
 		const room: TestConnection[] = [];

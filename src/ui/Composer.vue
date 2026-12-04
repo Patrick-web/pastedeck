@@ -250,8 +250,11 @@ export default defineComponent({
       let result: SendResult = "sent";
       let unsent: File[] = [];
       try {
+        // Files sent together go as one batch, so the other devices can group them.
+        const batch = files.length > 1 ? crypto.randomUUID() : undefined;
         for (const [i, file] of files.entries()) {
-          result = await this.send(await buildFilePaste(file.type.startsWith("image/") ? "image" : "file", file));
+          const paste = await buildFilePaste(file.type.startsWith("image/") ? "image" : "file", file);
+          result = await this.send(batch ? { ...paste, batch_id: batch } : paste);
           if (result !== "sent") {
             unsent = files.slice(NOTHING_SENT.includes(result) ? i : i + 1);
             break;

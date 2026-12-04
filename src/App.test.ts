@@ -164,6 +164,20 @@ describe("App", () => {
 		expect(wrapper.text()).toContain("hello from the phone");
 	});
 
+	it("tells the room when this device is renamed in Settings", async () => {
+		history.replaceState(null, "", "/#maple-river-tiger-cloud");
+		const wrapper = mountApp();
+		(await roomSocket()).emit("open");
+		lastSocket().receive({ type: "welcome", id: "me", peers: [] });
+		await flushPromises();
+
+		await wrapper.find("[data-test=open-settings]").trigger("click");
+		wrapper.findComponent({ name: "SettingsSheet" }).vm.$emit("device-name", "Work laptop");
+		await flushPromises();
+
+		expect(lastSocket().sent.at(-1)).toEqual({ type: "rename", name: "Work laptop" });
+	});
+
 	it("shows the composer once in the room, on any screen size", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();

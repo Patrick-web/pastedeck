@@ -35,6 +35,26 @@ describe("downloadEventFile", () => {
 		expect(await downloadEventFile({ eventId, key, file, fetcher: serve(null, status) })).toEqual({ ok: false, error: "gone" });
 	});
 
+	it("stops when cancelled, part way through, and says so", async () => {
+		const { key, file, sealed } = await sealedFile();
+		const controller = new AbortController();
+		// Serve the first half, then hang, as a slow connection would.
+		const slow = async () =>
+			new Response(
+				new ReadableStream<Uint8Array>({
+					start(c) {
+						c.enqueue(sealed.slice(0, 1000));
+					},
+				}),
+			);
+
+		const result = downloadEventFile({ eventId, key, file, fetcher: slow, signal: controller.signal }, () => {});
+		await new Promise((r) => setTimeout(r, 10));
+		controller.abort();
+
+		expect(await result).toEqual({ ok: false, error: "cancelled" });
+	});
+
 	it("says the network failed when the request fails or the server has trouble", async () => {
 		const { key, file } = await sealedFile();
 		const offline = async (): Promise<Response> => {

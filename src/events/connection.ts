@@ -1,4 +1,5 @@
 import { reactive } from "vue";
+import { browserLifecycle, type Lifecycle } from "../room/lifecycle";
 import { type EndReason, type EventFiles, type EventItem, type EventState, parseEventServerMessage } from "../../shared/eventMessages";
 import { REFUSALS, type Refusal, type RoomSocket } from "../room/connection";
 
@@ -35,6 +36,8 @@ export interface EventConnectionState {
 	attempt: number;
 	/** Once expired: why the event ended, if the event said. */
 	endReason: EndReason | null;
+	/** The browser says there is no network. */
+	offline: boolean;
 }
 
 /** What became of a post: the event has it ("posted"), or why not. */
@@ -80,6 +83,8 @@ export interface EventConnectionOptions {
 	/** Binary frames: pieces of live files. */
 	onFrame?: (frame: ArrayBuffer) => void;
 	openSocket?: (url: string) => RoomSocket;
+	/** Network and page events: reconnect at once when either comes back. */
+	lifecycle?: Lifecycle;
 }
 
 /** Refusals worth explaining to the host. */
@@ -108,6 +113,7 @@ export function createEventConnection({
 	onItems = () => {},
 	onFrame = () => {},
 	openSocket = (u) => new WebSocket(u),
+	lifecycle = browserLifecycle(),
 }: EventConnectionOptions): EventConnection {
 	const state = reactive<EventConnectionState>({
 		status: "connecting",
@@ -121,6 +127,7 @@ export function createEventConnection({
 		refusal: null,
 		attempt: 0,
 		endReason: null,
+		offline: !lifecycle.online(),
 	});
 	let socket: RoomSocket;
 	/** Posts waiting for the event's answer, oldest first: it answers each connection's messages in order. */
@@ -211,6 +218,22 @@ export function createEventConnection({
 		}
 	}
 
+	/** The network or the page is back: don't wait out the backoff. */
+	function wake() {
+		if (state.status !== "reconnecting") return;
+		clearTimeout(retryTimer);
+		state.status = "connecting";
+		connect();
+	}
+	const stopListening = [
+		lifecycle.on("online", () => {
+			state.offline = false;
+			wake();
+		}),
+		lifecycle.on("offline", () => (state.offline = true)),
+		lifecycle.on("visible", wake),
+	];
+
 	connect();
 
 	function hostSend(message: object) {
@@ -253,6 +276,7 @@ export function createEventConnection({
 		close() {
 			state.status = "closed";
 			clearTimeout(retryTimer);
+			for (const stop of stopListening) stop();
 			socket.close(1000, "left the event");
 		},
 	};

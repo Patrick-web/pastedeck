@@ -29,12 +29,44 @@ function link() {
 	const progress: Progress[] = [];
 	const receiver = createReceiver({
 		maxBytes: MAX,
-		onPaste: (paste) => received.push(paste),
+		onPaste: (paste) => void received.push(paste),
 		onProgress: (p) => progress.push(p),
 	});
 	b.addEventListener("message", (event) => receiver.handle(event.data));
 	return { a, b, received, progress, receiver };
 }
+
+describe("cancelling", () => {
+	it("stops sending a file when cancelled, and the receiver drops it, saying why", async () => {
+		const { a, received, progress } = link();
+		const paste = filePaste(CHUNK_BYTES * 50);
+		const controller = new AbortController();
+
+		const sending = sendOverChannel(a, paste, (bytes) => {
+			if (bytes >= CHUNK_BYTES * 3) controller.abort();
+		}, { signal: controller.signal });
+
+		await expect(sending).rejects.toThrow(/cancel/i);
+		await a.flush();
+		expect(a.binarySizes().length).toBeLessThan(10);
+		expect(received).toEqual([]);
+		expect(progress.at(-1)).toMatchObject({ failed: true, reason: "cancelled" });
+	});
+
+	it("lets the receiver cancel a file on its way: it is dropped and the sender told", () => {
+		const answers: unknown[] = [];
+		const progress: Progress[] = [];
+		const r = createReceiver({ maxBytes: MAX, onPaste: () => true, onProgress: (p) => progress.push(p), reply: (m) => answers.push(m) });
+		r.handle(JSON.stringify({ id: ID, type: "file-meta", kind: "file", name: "a", mime: "x/y", size: CHUNK_BYTES * 2, chunks: 2 }));
+
+		expect(r.cancel(ID)).toBe(true);
+		r.handle(encodeChunk(ID, 0, new Uint8Array(CHUNK_BYTES)));
+
+		expect(answers).toEqual([{ id: ID, type: "refused", reason: "cancelled" }]);
+		expect(progress.at(-1)).toMatchObject({ id: ID, failed: true, reason: "cancelled" });
+		expect(r.cancel(ID)).toBe(false);
+	});
+});
 
 describe("sending over a data channel", () => {
 	it("sends a text paste", async () => {
@@ -59,6 +91,18 @@ describe("sending over a data channel", () => {
 		const got = received[0] as FilePaste;
 		expect({ ...got, file_buffer: undefined }).toEqual({ ...paste, file_buffer: undefined });
 		expect(new Uint8Array(got.file_buffer)).toEqual(new Uint8Array(paste.file_buffer));
+	});
+
+	it("carries a file's batch to the paste and its progress", async () => {
+		const { a, received, progress } = link();
+		const batch = crypto.randomUUID();
+		const paste = { ...filePaste(10), batch_id: batch };
+
+		await sendOverChannel(a, paste);
+		await a.flush();
+
+		expect(received[0]).toMatchObject({ batch_id: batch });
+		expect(progress[0]).toMatchObject({ batch });
 	});
 
 	it("sends an empty file", async () => {
@@ -97,12 +141,75 @@ describe("receiving", () => {
 	const chunk = (seq: number, size: number) => encodeChunk(ID, seq, new Uint8Array(size));
 	const end = JSON.stringify({ id: ID, type: "file-end" });
 
-	function receiver() {
+	function receiver(accept = true) {
 		const received: Paste[] = [];
 		const progress: Progress[] = [];
-		const r = createReceiver({ maxBytes: CHUNK_BYTES * 4, onPaste: (p) => received.push(p), onProgress: (p) => progress.push(p) });
-		return { r, received, progress };
+		const answers: unknown[] = [];
+		const r = createReceiver({
+			maxBytes: CHUNK_BYTES * 4,
+			onPaste: (p) => {
+				received.push(p);
+				return accept;
+			},
+			onProgress: (p) => progress.push(p),
+			reply: (message) => answers.push(message),
+		});
+		return { r, received, progress, answers };
 	}
+
+	it("says a text arrived", () => {
+		const { r, answers } = receiver();
+		r.handle(JSON.stringify({ id: ID, type: "text", content: "hi" }));
+		expect(answers).toEqual([{ id: ID, type: "ack" }]);
+	});
+
+	it("says a file arrived only once all of it is in", () => {
+		const { r, answers } = receiver();
+		r.handle(meta(10));
+		r.handle(chunk(0, 10));
+		expect(answers).toEqual([]);
+		r.handle(end);
+		expect(answers).toEqual([{ id: ID, type: "ack" }]);
+	});
+
+	it("refuses a paste the app won't take", () => {
+		const { r, answers } = receiver(false);
+		r.handle(JSON.stringify({ id: ID, type: "text", content: "hi" }));
+		expect(answers).toEqual([{ id: ID, type: "refused", reason: "invalid" }]);
+	});
+
+	it("tells the sender why a file was refused: too big, busy, or broken", () => {
+		const big = receiver();
+		big.r.handle(meta(CHUNK_BYTES * 5));
+		expect(big.answers).toEqual([{ id: ID, type: "refused", reason: "too-big" }]);
+
+		const busy = receiver();
+		const ids = Array.from({ length: 5 }, () => crypto.randomUUID());
+		for (const id of ids) busy.r.handle(JSON.stringify({ id, type: "file-meta", kind: "file", name: "a", mime: "x/y", size: 1, chunks: 1 }));
+		expect(busy.answers).toEqual([{ id: ids[4], type: "refused", reason: "busy" }]);
+
+		const broken = receiver();
+		broken.r.handle(meta(CHUNK_BYTES * 2));
+		broken.r.handle(chunk(1, CHUNK_BYTES));
+		expect(broken.answers).toEqual([{ id: ID, type: "refused", reason: "invalid" }]);
+
+		const short = receiver();
+		short.r.handle(meta(CHUNK_BYTES + 1));
+		short.r.handle(chunk(0, CHUNK_BYTES));
+		short.r.handle(end);
+		expect(short.answers).toEqual([{ id: ID, type: "refused", reason: "invalid" }]);
+	});
+
+	it("passes the other device's answers on, and doesn't treat them as pastes", () => {
+		const heard: unknown[] = [];
+		const r = createReceiver({ maxBytes: 100, onPaste: () => true, onAnswer: (id, answer) => heard.push({ id, ...answer }) });
+		r.handle(JSON.stringify({ id: ID, type: "ack" }));
+		r.handle(JSON.stringify({ id: ID, type: "refused", reason: "busy" }));
+		expect(heard).toEqual([
+			{ id: ID, type: "ack" },
+			{ id: ID, type: "refused", reason: "busy" },
+		]);
+	});
 
 	it("refuses a file over the size limit before any data arrives", () => {
 		const { r, received, progress } = receiver();

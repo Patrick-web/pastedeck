@@ -14,16 +14,38 @@ export function deliverySummary(delivery: Record<string, Delivery>): DeliverySum
 	const all = Object.values(delivery);
 	const n = all.length;
 	if (n === 0) return { label: "Not sent", tone: "failed", progress: 0 };
-	const have = all.filter((x) => x.state === "sent").length;
+	const have = all.filter((x) => hasIt(x.state)).length;
 	const total = all.reduce((sum, x) => sum + x.total, 0);
-	const bytes = all.reduce((sum, x) => sum + (x.state === "sent" ? x.total : Math.min(x.bytes, x.total)), 0);
+	const bytes = all.reduce((sum, x) => sum + (hasIt(x.state) ? x.total : Math.min(x.bytes, x.total)), 0);
 	const done = have === n;
 	const progress = done ? 1 : total > 0 ? Math.min(bytes / total, 0.99) : 0;
-	if (all.some((x) => x.state === "failed")) return { label: have ? `SENT TO ${have} OF ${n}` : "FAILED", tone: "failed", progress };
+	if (all.some((x) => x.state === "failed" || x.state === "refused")) {
+		const none = all.every((x) => x.state === "refused") ? "REFUSED" : "FAILED";
+		return { label: have ? `SENT TO ${have} OF ${n}` : none, tone: "failed", progress };
+	}
+	if (done && all.every((x) => x.state === "arrived")) return { label: n > 1 ? `ARRIVED ON ALL ${n}` : "ARRIVED", tone: "sent", progress: 1 };
 	if (done) return { label: n > 1 ? `SENT TO ALL ${n}` : "SENT", tone: "sent", progress: 1 };
 	if (all.every((x) => x.state === "waiting")) return { label: "WAITING", tone: "pending", progress: 0 };
 	const count = n > 1 && have ? ` · ${have} OF ${n}` : "";
 	return { label: `SENDING ${Math.floor(progress * 100)}%${count}`, tone: "pending", progress };
+}
+
+/** Sent in full, or the device said it arrived. */
+const hasIt = (state: DeliveryState) => state === "sent" || state === "arrived";
+
+/** Why a device refused, in a few words. */
+const REASON_WORDS: Record<string, string> = {
+	"too-big": "too big",
+	busy: "busy",
+	invalid: "didn't check out",
+	"not-connected": "not connected",
+	cancelled: "cancelled",
+	suspended: "page was put away",
+};
+
+/** Worth sending again: the link failed, or the device was only busy. Not a device that can't take it. */
+export function canResend(delivery: Delivery): boolean {
+	return delivery.state === "failed" || (delivery.state === "refused" && delivery.reason === "busy");
 }
 
 /** Steps on a delivery light. */
@@ -85,10 +107,11 @@ export function deliveryLeds(
 		.map((id): DeliveryLed => {
 			const d = delivery[id]!;
 			const p = d.total > 0 ? Math.min(1, d.bytes / d.total) : 0;
-			const lit = d.state === "sent" ? LED_STEPS : d.state === "sending" ? Math.min(LED_STEPS - 1, Math.floor(p * LED_STEPS)) : 0;
+			const lit = hasIt(d.state) ? LED_STEPS : d.state === "sending" ? Math.min(LED_STEPS - 1, Math.floor(p * LED_STEPS)) : 0;
 			const i = slots.indexOf(id);
 			const ref = i < 0 ? "D–" : `D${i + 1}`;
-			const word = d.state === "sending" ? `sending ${Math.min(99, Math.floor(p * 100))}%` : d.state;
+			const reason = d.reason ? ` (${REASON_WORDS[d.reason] ?? d.reason})` : "";
+			const word = d.state === "sending" ? `sending ${Math.min(99, Math.floor(p * 100))}%` : `${d.state}${reason}`;
 			return { id, ref, state: d.state, lit, label: `${ref} ${names[id] ?? "A device that left"}: ${word}` };
 		});
 }

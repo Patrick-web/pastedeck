@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import { defaultUrls, freeListed, listPaste } from "../pastes/list";
-import { type ObjectUrls, type Paste, pasteBytes, type PeerSendState } from "../pastes/types";
+import { type DeliveryReason, type ObjectUrls, type Paste, pasteBytes, type PeerSendState } from "../pastes/types";
 import type { IncomingProgress } from "../transfer/receive";
 import type { Arrival, Delivery, TimelineEntry } from "./types";
 
@@ -25,7 +25,7 @@ export interface Timeline {
 	 */
 	addOwn(paste: Paste, to: "everyone" | string, peers: string[]): boolean;
 	/** One device's progress for one of your pastes (from SendOptions.onPeerProgress). */
-	progress(id: string, peerId: string, bytes: number, state: PeerSendState): void;
+	progress(id: string, peerId: string, bytes: number, state: PeerSendState, reason?: DeliveryReason): void;
 	/** Sending one of your pastes failed: every device that hasn't got all of it is "failed". */
 	failOwn(id: string): void;
 	/** Follow a file arriving: gone once it is in; kept for 5 s if it fails. */
@@ -71,17 +71,17 @@ export function createTimeline({ max = 100, urls = defaultUrls, now = Date.now }
 			return add({ id: paste.id, paste: listPaste(paste, urls), from: "me", fromName: "You", at: now(), to, delivery });
 		},
 
-		progress(id, peerId, bytes, state) {
+		progress(id, peerId, bytes, state, reason) {
 			const entry = timeline.items.find((e) => e.id === id);
 			if (!entry?.delivery) return;
 			const total = entry.delivery[peerId]?.total ?? pasteBytes(entry.paste);
-			entry.delivery[peerId] = { state, bytes, total };
+			entry.delivery[peerId] = { state, bytes, total, ...(reason ? { reason } : {}) };
 		},
 
 		failOwn(id) {
 			const entry = timeline.items.find((e) => e.id === id);
 			for (const delivery of Object.values(entry?.delivery ?? {})) {
-				if (delivery.state !== "sent") delivery.state = "failed";
+				if (delivery.state === "waiting" || delivery.state === "sending") delivery.state = "failed";
 			}
 		},
 
@@ -92,8 +92,8 @@ export function createTimeline({ max = 100, urls = defaultUrls, now = Date.now }
 				timeline.arrivals = others;
 				return;
 			}
-			const { id, from, name, size, received, failed } = progress;
-			const arrival: Arrival = { id, from, name, size, received, failed };
+			const { id, from, name, size, received, failed, reason, batch } = progress;
+			const arrival: Arrival = { id, from, name, size, received, failed, ...(reason ? { reason } : {}), ...(batch ? { batch } : {}) };
 			const known = timeline.arrivals.some((a) => a.id === id);
 			timeline.arrivals = known ? timeline.arrivals.map((a) => (a.id === id ? arrival : a)) : [...others, arrival];
 			if (failed) {

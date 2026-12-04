@@ -34,6 +34,7 @@ export function fakeEventSession({
 			refusal: null,
 			attempt: 0,
 			endReason: null,
+			offline: false,
 			...state,
 		}),
 		files: reactive<RemoteFile[]>([]),
@@ -54,6 +55,9 @@ export function fakeEventSession({
 		},
 		async download(id) {
 			session.calls.push(`download:${id}`);
+		},
+		cancelDownload(id) {
+			session.calls.push(`cancel:${id}`);
 		},
 		end() {
 			session.calls.push("end");

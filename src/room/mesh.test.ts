@@ -4,9 +4,11 @@ import type { FilePaste, Paste, TextPaste } from "../pastes/types";
 import type { IncomingProgress } from "../transfer/receive";
 import { CHUNK_BYTES } from "../transfer/protocol";
 import { FakePeerConnection } from "../test/webrtc";
-import { createPeerMesh, parseSignal, type PeerMesh } from "./mesh";
+import { createPeerMesh, LEFT_GRACE_MS, MAX_LINK_ATTEMPTS, parseSignal, type PeerMesh } from "./mesh";
 
 interface Device {
+	/** Whether this device takes the pastes it gets (false: they "don't check out"). */
+	accept: boolean;
 	id: string;
 	mesh: PeerMesh;
 	received: Paste[];
@@ -22,6 +24,7 @@ function room(...ids: string[]) {
 	for (const id of ids) {
 		const device: Device = {
 			id,
+			accept: true,
 			received: [],
 			senders: [],
 			progress: [],
@@ -32,6 +35,7 @@ function room(...ids: string[]) {
 					// The room delivers asynchronously, like a real WebSocket.
 					setTimeout(() => devices.get(to)?.mesh.handleSignal(id, structuredClone(data)), 0);
 				},
+				iceServers: () => turn,
 				createConnection: () => {
 					const pc = new FakePeerConnection();
 					device.connections.push(pc);
@@ -40,6 +44,7 @@ function room(...ids: string[]) {
 				onPaste: (paste, from) => {
 					device.received.push(paste);
 					device.senders.push(from);
+					return device.accept;
 				},
 				onProgress: (p) => device.progress.push(p),
 			}),
@@ -74,10 +79,15 @@ const file = (size: number): FilePaste => ({
 	live_paste: true,
 });
 
+/** The STUN/TURN servers the fake room handed out (null: none, as without TURN keys). */
+let turn: RTCIceServer[] | null = null;
+
 beforeEach(() => {
 	vi.useFakeTimers();
 	FakePeerConnection.all.clear();
 	FakePeerConnection.relayNext = false;
+	FakePeerConnection.unreachable = false;
+	turn = null;
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -128,17 +138,44 @@ describe("connecting", () => {
 		expect(a.connections).toHaveLength(2);
 	});
 
-	it("keeps an open link to a device the room says left: only its room connection may have dropped", async () => {
+	it("sends nothing new to a device the room says left, but keeps its link a while in case it comes back", async () => {
 		const r = room("a", "b");
 		r.announce();
 		await settle();
 
 		r.get("a").mesh.update("a", []);
 
-		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
-		expect(await r.get("a").mesh.send(text("still here"))).toBe("sent");
+		// Not shown in the room, so it must not quietly receive what is sent to everyone.
+		expect(r.get("a").mesh.state.connected).toEqual([]);
+		expect(await r.get("a").mesh.send(text("not for b"))).toBe("no-peers");
+		expect(await r.get("a").mesh.send(text("not for b"), undefined, { to: "b" })).toBe("no-peers");
+		await vi.advanceTimersByTimeAsync(100);
+		expect(r.get("b").received).toEqual([]);
+		expect(r.get("a").connections[0]?.connectionState).not.toBe("closed");
+	});
+
+	it("closes the link of a device that hasn't come back after the grace period", async () => {
+		const r = room("a", "b");
+		r.announce();
 		await settle();
-		expect(r.get("b").received).toHaveLength(1);
+
+		r.get("a").mesh.update("a", []);
+		await vi.advanceTimersByTimeAsync(LEFT_GRACE_MS);
+
+		expect(r.get("a").connections[0]?.connectionState).toBe("closed");
+	});
+
+	it("lets a file already on its way finish after the room says its sender left", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const sending = r.get("b").mesh.send(file(300_000));
+
+		r.get("a").mesh.update("a", []);
+		await sending;
+		await settle();
+
+		expect(r.get("a").received).toHaveLength(1);
 	});
 
 	it("forgets a device that left once its link closes", async () => {
@@ -170,10 +207,11 @@ describe("connecting", () => {
 
 		r.get("a").mesh.update("a", []);
 		r.get("a").mesh.update("a", [{ id: "b", name: "b" }]);
-		await settle();
+		await vi.advanceTimersByTimeAsync(LEFT_GRACE_MS);
 
 		expect(r.get("a").connections).toHaveLength(1);
 		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+		expect(await r.get("a").mesh.send(text("welcome back"))).toBe("sent");
 	});
 
 	it("starts a new link to a device that comes back after its old link died (a reloaded page)", async () => {
@@ -214,6 +252,69 @@ describe("connecting", () => {
 
 		expect(r.get("a").connections).toHaveLength(2);
 		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+	});
+});
+
+describe("a device that can't be reached", () => {
+	it("gives up after a few attempts, saying there was no relay to fall back on", async () => {
+		FakePeerConnection.unreachable = true;
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * 5000);
+
+		expect(r.get("a").mesh.state.unreachable).toEqual({ b: "no-relay" });
+		expect(r.get("b").mesh.state.unreachable).toEqual({ a: "no-relay" });
+		const made = r.get("a").connections.length;
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(r.get("a").connections).toHaveLength(made);
+	});
+
+	it("says it simply failed when a relay was there", async () => {
+		turn = [{ urls: ["turn:turn.example:3478"], username: "u", credential: "p" }];
+		FakePeerConnection.unreachable = true;
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * 5000);
+
+		expect(r.get("a").mesh.state.unreachable).toEqual({ b: "failed" });
+	});
+
+	it.each(["a", "b"])("tries again when asked, from either end (%s)", async (asker) => {
+		FakePeerConnection.unreachable = true;
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * 5000);
+		FakePeerConnection.unreachable = false;
+
+		r.get(asker).mesh.retryPeer(asker === "a" ? "b" : "a");
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+		expect(r.get("a").mesh.state.unreachable).toEqual({});
+		expect(r.get("b").mesh.state.unreachable).toEqual({});
+	});
+
+	it("counts attempts afresh after a link has worked", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		for (let i = 0; i < MAX_LINK_ATTEMPTS + 1; i++) {
+			r.get("a").connections.at(-1)?.fail();
+			await vi.advanceTimersByTimeAsync(5000);
+		}
+		expect(r.get("a").mesh.state.unreachable).toEqual({});
+		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+	});
+
+	it("forgets a device it couldn't reach once it leaves the room", async () => {
+		FakePeerConnection.unreachable = true;
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * 5000);
+
+		r.get("a").mesh.update("a", []);
+
+		expect(r.get("a").mesh.state.unreachable).toEqual({});
 	});
 });
 
@@ -320,7 +421,8 @@ describe("sending to each device", () => {
 		for (const peer of ["b", "c"]) {
 			const mine = events.filter(([id]) => id === peer);
 			expect(mine[0]).toEqual([peer, 0, "sending"]);
-			expect(mine.at(-1)).toEqual([peer, size, "sent"]);
+			expect(mine.at(-2)).toEqual([peer, size, "sent"]);
+			expect(mine.at(-1)).toEqual([peer, size, "arrived"]);
 			expect(mine.filter(([, , state]) => state === "sent")).toHaveLength(1);
 		}
 	});
@@ -335,7 +437,10 @@ describe("sending to each device", () => {
 		await settle();
 		await result;
 
-		expect(events.at(-1)).toEqual(["b", 6, "sent"]);
+		expect(events.slice(-2)).toEqual([
+			["b", 6, "sent"],
+			["b", 6, "arrived"],
+		]);
 	});
 
 	it("says which device failed when its link drops part way", async () => {
@@ -349,9 +454,121 @@ describe("sending to each device", () => {
 		r.get("a").connections[0]?.fail();
 		await settle();
 
-		expect(await result).toBe("failed");
+		// c got all of it, so the paste went: b's failure shows on b alone.
+		expect(await result).toBe("sent");
 		expect(states.get("b")).toBe("failed");
-		expect(states.get("c")).toBe("sent");
+		expect(states.get("c")).toBe("arrived");
+	});
+
+	it("cancels a file it is sending, to one device or all, and both ends say so", async () => {
+		const r = room("a", "b", "c");
+		r.announce();
+		await settle();
+		const states = new Map<string, [string, string | undefined]>();
+		const paste = file(CHUNK_BYTES * 80);
+
+		const sending = r.get("a").mesh.send(paste, undefined, { onPeerProgress: (peer, _b, state, reason) => states.set(peer, [state, reason]) });
+		await vi.advanceTimersByTimeAsync(0);
+		r.get("a").mesh.cancel(paste.id, "b");
+		await settle();
+
+		expect(states.get("b")).toEqual(["failed", "cancelled"]);
+		expect(states.get("c")?.[0]).toBe("arrived");
+		expect(r.get("b").received).toEqual([]);
+		expect(r.get("b").progress.at(-1)).toMatchObject({ failed: true, reason: "cancelled" });
+		expect(await sending).toBe("sent");
+	});
+
+	it("lets a receiver cancel a file on its way, which stops the sender", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const states: Array<[string, string | undefined]> = [];
+		const paste = file(CHUNK_BYTES * 80);
+
+		const sending = r.get("a").mesh.send(paste, undefined, { onPeerProgress: (_peer, _b, state, reason) => states.push([state, reason]) });
+		await vi.advanceTimersByTimeAsync(0);
+		r.get("b").mesh.cancel(paste.id);
+		await settle();
+
+		expect(states.at(-1)).toEqual(["refused", "cancelled"]);
+		expect(await sending).toBe("failed");
+		expect(r.get("b").received).toEqual([]);
+	});
+
+	it("stops every transfer when the page is put away, both ways, saying why", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const states: Array<[string, string | undefined]> = [];
+		const paste = file(CHUNK_BYTES * 80);
+
+		void r.get("a").mesh.send(paste, undefined, { onPeerProgress: (_p, _b, state, reason) => states.push([state, reason]) });
+		await vi.advanceTimersByTimeAsync(0);
+		r.get("b").mesh.suspend();
+		await settle();
+
+		expect(r.get("b").progress.at(-1)).toMatchObject({ failed: true, reason: "suspended" });
+
+		const again = file(CHUNK_BYTES * 80);
+		void r.get("a").mesh.send(again, undefined, { onPeerProgress: (_p, _b, state, reason) => states.push([state, reason]) });
+		await vi.advanceTimersByTimeAsync(0);
+		r.get("a").mesh.suspend();
+		await settle();
+		expect(states.at(-1)).toEqual(["failed", "suspended"]);
+	});
+
+	it("says failed only when no device got it", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+
+		const result = r.get("a").mesh.send(file(CHUNK_BYTES * 40));
+		r.get("a").connections[0]?.fail();
+		await settle();
+
+		expect(await result).toBe("failed");
+	});
+
+	it("says when a device refused a paste, and why", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		r.get("b").accept = false;
+		const states: Array<[string, string, string | undefined]> = [];
+
+		await r.get("a").mesh.send(text("not for you"), undefined, { onPeerProgress: (peer, _bytes, state, reason) => states.push([peer, state, reason]) });
+		await settle();
+
+		expect(states.at(-1)).toEqual(["b", "refused", "invalid"]);
+	});
+
+	it("never reports a paste as sent after the device answered", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const states: string[] = [];
+
+		await r.get("a").mesh.send(file(CHUNK_BYTES * 3), undefined, { onPeerProgress: (_peer, _bytes, state) => states.push(state) });
+		await settle();
+
+		expect(states.slice(states.indexOf("arrived"))).toEqual(["arrived"]);
+	});
+
+	it("reports devices in the room that it couldn't reach, instead of skipping them quietly", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		// c is in the room but has no link yet.
+		r.get("a").mesh.update("a", [
+			{ id: "b", name: "b" },
+			{ id: "c", name: "c" },
+		]);
+		const states = new Map<string, [string, string | undefined]>();
+
+		await r.get("a").mesh.send(text("hi"), undefined, { onPeerProgress: (peer, _bytes, state, reason) => states.set(peer, [state, reason]) });
+
+		expect(states.get("c")).toEqual(["failed", "not-connected"]);
 	});
 
 	it("keeps the averaged progress across devices", async () => {

@@ -61,10 +61,10 @@
         <span class="sr-only" data-test="delivery">{{ summary.label }}</span>
         <!-- Board detail 3: one LED per device, numbered as on the room board -->
         <span v-if="leds" class="leds" aria-hidden="true">
-          <span v-for="l in leds" :key="l.id" class="led" :class="`led-${l.state}`" :title="l.label" data-test="led">
+          <span v-for="l in leds" :key="l.id" class="led" :class="`led-${l.state === 'refused' ? 'failed' : l.state}`" :title="l.label" data-test="led">
             <span class="led-box">
               <i v-for="n in LED_STEPS" :key="n" :class="{ on: n <= l.lit }"></i>
-              <svg v-if="l.state === 'failed'" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" /></svg>
+              <svg v-if="l.state === 'failed' || l.state === 'refused'" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" /></svg>
             </span>
           </span>
         </span>
@@ -102,8 +102,7 @@
  * device names by id, for "→ Phone"), `grouped` (hide the header under the
  * previous card from the same sender), `number` (P3 on the silkscreen line) and
  * `devices` (board order, for the delivery LEDs D1, D2…).
- * Circuit board details, kept to what carries meaning: the type tag,
- * terminal code, delivery LEDs, numbers as readouts.
+ * Circuit board details, kept to what carries meaning: terminal code, delivery LEDs, numbers as readouts.
  * Emits `open(entry)` to view an image and `retry(entry)` to send a failed paste again.
  * Text is never rendered as HTML: formatted text goes through renderMarkdown (vnodes),
  * links through linkUrl, code through v-highlightjs.
@@ -112,7 +111,7 @@ import { defineComponent, h, type PropType } from "vue";
 import PIcon from "./PIcon.vue";
 import { renderMarkdown } from "./markdown";
 import { textLook } from "./textKind";
-import { createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, type DeliveryLed, type DeliverySummary } from "./delivery";
+import { canResend, createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, type DeliveryLed, type DeliverySummary } from "./delivery";
 import { readout, type CardKind } from "./card/marks";
 import type { ListedFilePaste } from "../pastes/types";
 import type { TimelineEntry } from "../timeline/types";
@@ -239,7 +238,7 @@ export default defineComponent({
       return Array.from({ length: this.lineCount }, (_, i) => String(i + 1)).join("\n");
     },
     canRetry(): boolean {
-      return this.mine && Object.values(this.entry.delivery ?? {}).some((d) => d.state === "failed");
+      return this.mine && Object.values(this.entry.delivery ?? {}).some(canResend);
     },
   },
   methods: {

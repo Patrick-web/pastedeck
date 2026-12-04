@@ -47,6 +47,24 @@ describe("parseControl", () => {
 		for (const message of messages) expect(parse(message)).toEqual(message);
 	});
 
+	it("accepts the receiver's answers: arrived, or refused with a reason", () => {
+		expect(parse({ id: ID, type: "ack" })).toEqual({ id: ID, type: "ack" });
+		for (const reason of ["too-big", "busy", "invalid"]) {
+			expect(parse({ id: ID, type: "refused", reason })).toEqual({ id: ID, type: "refused", reason });
+		}
+		expect(parse({ id: ID, type: "refused", reason: "cancelled" })).toEqual({ id: ID, type: "refused", reason: "cancelled" });
+		expect(parse({ id: ID, type: "cancel" })).toEqual({ id: ID, type: "cancel" });
+		expect(parse({ id: ID, type: "refused", reason: "rude" })).toBeNull();
+		expect(parse({ id: ID, type: "refused" })).toBeNull();
+	});
+
+	it("carries a file's batch id, if it is a UUID", () => {
+		const meta = { id: ID, type: "file-meta", kind: "file", name: "a", mime: "x/y", size: 1, chunks: 1 };
+		const batch = crypto.randomUUID();
+		expect(parse({ ...meta, batch })).toEqual({ ...meta, batch });
+		expect(parse({ ...meta, batch: "nope" })).toBeNull();
+	});
+
 	it("drops unknown fields", () => {
 		expect(parse({ id: ID, type: "file-end", file_url: "https://evil.example" })).toEqual({ id: ID, type: "file-end" });
 	});
