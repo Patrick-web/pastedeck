@@ -28,8 +28,11 @@ export interface RoomSessionOptions {
 	device?: DeviceIdentity;
 	/** Largest incoming file accepted, in bytes. */
 	maxBytes: number;
-	/** `from` is the sending device's id. Check the paste with readIncomingPaste before use. */
-	onPaste: (paste: Paste, from: string) => void;
+	/**
+	 * `from` is the sending device's id. Check the paste with readIncomingPaste
+	 * before use; return false if it doesn't check out, so the sender is told.
+	 */
+	onPaste: (paste: Paste, from: string) => boolean | void;
 	/** A file arriving; `progress.from` is the sending device's id. */
 	onProgress?: (progress: IncomingProgress) => void;
 	openSocket?: (url: string) => RoomSocket;

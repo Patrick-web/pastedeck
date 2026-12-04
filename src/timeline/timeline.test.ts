@@ -112,6 +112,19 @@ describe("your own pastes", () => {
 		expect(timeline.items[0]?.delivery).toBeUndefined();
 	});
 
+	it("keep each device's answer and its reason, and never mark a delivered paste failed", () => {
+		const { timeline } = setup();
+		timeline.addOwn(text("t"), "everyone", ["b", "c", "d"]);
+		timeline.progress("t", "b", 2, "arrived");
+		timeline.progress("t", "c", 0, "refused", "busy");
+
+		timeline.failOwn("t");
+
+		expect(timeline.items[0]?.delivery?.b).toMatchObject({ state: "arrived" });
+		expect(timeline.items[0]?.delivery?.c).toMatchObject({ state: "refused", reason: "busy" });
+		expect(timeline.items[0]?.delivery?.d).toMatchObject({ state: "failed" });
+	});
+
 	it("mark every unfinished delivery failed when sending fails", () => {
 		const { timeline } = setup();
 		timeline.addOwn(text("t"), "everyone", ["b", "c"]);

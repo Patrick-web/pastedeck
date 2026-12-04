@@ -12,7 +12,7 @@ function setup() {
 		url: "ws://localhost/ws/maple-river-tiger-cloud",
 		name: "Laptop",
 		maxBytes: 1024,
-		onPaste: (paste, from) => received.push({ paste, from }),
+		onPaste: (paste, from) => void received.push({ paste, from }),
 		openSocket: (url) => {
 			const socket = new FakeSocket(url);
 			sockets.push(socket);
@@ -190,6 +190,39 @@ describe("createRoomSession", () => {
 
 		expect(configs).toHaveLength(links);
 		expect(session.state.connected).toEqual(["zz"]);
+	});
+
+	it("tells the sending device whether its paste arrived or was refused", async () => {
+		let accept = true;
+		const sockets: FakeSocket[] = [];
+		createRoomSession({
+			url: "ws://localhost/ws/x",
+			name: "Laptop",
+			maxBytes: 1024,
+			onPaste: () => accept,
+			openSocket: (url) => {
+				const s = new FakeSocket(url);
+				sockets.push(s);
+				return s;
+			},
+			createConnection: () => new FakePeerConnection(),
+		});
+		const far = await connectToZz(() => sockets.at(-1) as FakeSocket);
+		const answers: unknown[] = [];
+		far.addEventListener("message", (event) => answers.push(JSON.parse(String(event.data))));
+
+		const first = crypto.randomUUID();
+		far.send(JSON.stringify({ id: first, type: "text", content: "fine" }));
+		await vi.runAllTimersAsync();
+		accept = false;
+		const second = crypto.randomUUID();
+		far.send(JSON.stringify({ id: second, type: "text", content: "not fine" }));
+		await vi.runAllTimersAsync();
+
+		expect(answers).toEqual([
+			{ id: first, type: "ack" },
+			{ id: second, type: "refused", reason: "invalid" },
+		]);
 	});
 
 	it("closes the room and every direct connection", async () => {

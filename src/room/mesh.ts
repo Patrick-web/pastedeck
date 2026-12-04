@@ -2,6 +2,7 @@ import { reactive } from "vue";
 import type { PeerInfo } from "../../shared/signaling";
 import { type Paste, pasteBytes, type SendOptions, type SendResult } from "../pastes/types";
 import type { DataChannelLike } from "../transfer/channel";
+import type { Answer } from "../transfer/protocol";
 import { createReceiver, type IncomingProgress, type Receiver } from "../transfer/receive";
 import { fitsInMessage, sendOverChannel } from "../transfer/send";
 import { isRelayed, type StatsLike, statsEntries } from "./relay";
@@ -60,8 +61,12 @@ export interface PeerMeshOptions {
 	/** Largest incoming file accepted, in bytes. */
 	maxBytes: number;
 	sendSignal: (to: string, data: Signal) => void;
-	/** A paste arrived; `from` is the id of the device that sent it. Check it with readIncomingPaste before use. */
-	onPaste: (paste: Paste, from: string) => void;
+	/**
+	 * A paste arrived; `from` is the id of the device that sent it. Check it with
+	 * readIncomingPaste before use, and return false if it doesn't check out: the
+	 * sender is told it was refused. Otherwise it is told the paste arrived.
+	 */
+	onPaste: (paste: Paste, from: string) => boolean | void;
 	/** A file arriving; `progress.from` is the sending device's id. */
 	onProgress?: (progress: IncomingProgress) => void;
 	/** The STUN/TURN servers to use for each new connection; null for Cloudflare's public STUN only. */
@@ -93,6 +98,8 @@ interface Peer {
 	retry?: ReturnType<typeof setTimeout>;
 	/** Set while the room says this device left: closes the link when it runs out. */
 	leftTimer?: ReturnType<typeof setTimeout>;
+	/** Pastes sent to this device that it hasn't answered about yet, by paste id. */
+	waiting: Map<string, (answer: Answer) => void>;
 }
 
 /**
@@ -150,8 +157,13 @@ export function createPeerMesh({
 				maxBytes,
 				onPaste: (paste) => onPaste(paste, peerId),
 				onProgress: onProgress && ((progress) => onProgress({ ...progress, from: peerId })),
+				reply: (message) => {
+					if (peer.channel?.readyState === "open") peer.channel.send(JSON.stringify(message));
+				},
+				onAnswer: (id, answer) => peer.waiting.get(id)?.(answer),
 			}),
 			queue: Promise.resolve(),
+			waiting: new Map(),
 		};
 		peers.set(peerId, peer);
 
@@ -314,24 +326,39 @@ export function createPeerMesh({
 			if (targets.length === 0) return "no-peers";
 			if (!fitsInMessage(paste)) return "too-big";
 			const total = pasteBytes(paste);
+			// Devices in the room with no open link yet: say so rather than skip them quietly.
+			if (to === undefined) {
+				for (const id of present) if (!targets.some((t) => t.id === id)) onPeerProgress(id, 0, "failed", "not-connected");
+			}
 			const sent = targets.map(() => 0);
 			const results = await Promise.allSettled(
 				targets.map(async ({ id, channel }, i) => {
+					const peer = peers.get(id);
+					// Once the device has answered, its answer is final.
+					let answered = false;
+					peer?.waiting.set(paste.id, (answer) => {
+						answered = true;
+						peer.waiting.delete(paste.id);
+						if (answer.type === "ack") onPeerProgress(id, total, "arrived");
+						else onPeerProgress(id, sent[i] ?? 0, "refused", answer.reason);
+					});
 					onPeerProgress(id, 0, "sending");
 					try {
 						await sendOverChannel(channel, paste, (bytes) => {
 							sent[i] = bytes;
-							onPeerProgress(id, bytes, "sending");
+							if (!answered) onPeerProgress(id, bytes, "sending");
 							onProgress(Math.floor(sent.reduce((a, b) => a + b, 0) / targets.length));
 						});
 					} catch (error) {
-						onPeerProgress(id, sent[i] ?? 0, "failed");
+						peer?.waiting.delete(paste.id);
+						if (!answered) onPeerProgress(id, sent[i] ?? 0, "failed");
 						throw error;
 					}
-					onPeerProgress(id, total, "sent");
+					if (!answered) onPeerProgress(id, total, "sent");
 				}),
 			);
-			return results.every((result) => result.status === "fulfilled") ? "sent" : "failed";
+			// Each device's own outcome goes to onPeerProgress; overall it went if any device got all of it.
+			return results.some((result) => result.status === "fulfilled") ? "sent" : "failed";
 		},
 		close() {
 			present = new Set();

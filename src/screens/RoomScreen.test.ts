@@ -273,6 +273,26 @@ describe("RoomScreen: sending", () => {
 	});
 });
 
+describe("RoomScreen: answers", () => {
+	it("offers to send again to a device that was busy, and shows it refused meanwhile", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		session.reply(async (_paste, options) => {
+			options?.onPeerProgress?.("a", 5, "arrived");
+			options?.onPeerProgress?.("b", 0, "refused", "busy");
+			return "sent";
+		});
+		const { wrapper } = setup(session);
+
+		await type(wrapper, "hello");
+
+		expect(wrapper.find("[data-test=delivery]").text()).toBe("SENT TO 1 OF 2");
+		await wrapper.find("[data-test=retry]").trigger("click");
+		await flushPromises();
+		expect(session.calls[1]?.options?.to).toBe("b");
+	});
+});
+
 describe("RoomScreen: timeline", () => {
 	it("lists received pastes and files on their way", async () => {
 		const session = fakeSession();

@@ -64,10 +64,10 @@
         <span class="sr-only" data-test="delivery">{{ summary.label }}</span>
         <!-- Board detail 3: one LED per device, numbered as on the room board -->
         <span v-if="leds" class="leds" aria-hidden="true">
-          <span v-for="l in leds" :key="l.id" class="led" :class="`led-${l.state}`" :title="l.label" data-test="led">
+          <span v-for="l in leds" :key="l.id" class="led" :class="`led-${l.state === 'refused' ? 'failed' : l.state}`" :title="l.label" data-test="led">
             <span class="led-box">
               <i v-for="n in LED_STEPS" :key="n" :class="{ on: n <= l.lit }"></i>
-              <svg v-if="l.state === 'failed'" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" /></svg>
+              <svg v-if="l.state === 'failed' || l.state === 'refused'" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" /></svg>
             </span>
           </span>
         </span>
@@ -116,7 +116,7 @@ import { defineComponent, h, type PropType } from "vue";
 import PIcon from "./PIcon.vue";
 import { renderMarkdown } from "./markdown";
 import { textLook } from "./textKind";
-import { createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, relativeTime, type DeliveryLed, type DeliverySummary } from "./delivery";
+import { canResend, createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, relativeTime, type DeliveryLed, type DeliverySummary } from "./delivery";
 import { CHIP, readout, silkLine, type CardKind } from "./card/marks";
 import { pasteBytes, type ListedFilePaste } from "../pastes/types";
 import type { TimelineEntry } from "../timeline/types";
@@ -237,7 +237,7 @@ export default defineComponent({
       return Array.from({ length: this.lineCount }, (_, i) => String(i + 1)).join("\n");
     },
     canRetry(): boolean {
-      return this.mine && Object.values(this.entry.delivery ?? {}).some((d) => d.state === "failed");
+      return this.mine && Object.values(this.entry.delivery ?? {}).some(canResend);
     },
   },
   methods: {

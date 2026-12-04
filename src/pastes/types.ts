@@ -60,17 +60,32 @@ export type SendResult =
 	/** Events: the event didn't accept this host link. */
 	| "not-allowed";
 
-/** Where one paste is, for one device: being sent, all of it sent, or the link failed. */
-export type PeerSendState = "sending" | "sent" | "failed";
+/**
+ * Where one paste is, for one device: being sent, all of it sent, then the
+ * device's answer ("arrived", or "refused" with a reason); or "failed" (the
+ * link failed, or the device couldn't be reached). A device running an older
+ * version never answers, so "sent" can be final.
+ */
+export type PeerSendState = "sending" | "sent" | "arrived" | "refused" | "failed";
+
+/**
+ * Why a delivery was refused or failed: the device's size limit, it had too
+ * many files arriving, the paste didn't check out there, or there was no open
+ * link to it when sending.
+ */
+export type DeliveryReason = "too-big" | "busy" | "invalid" | "not-connected";
 
 export interface SendOptions {
 	/** Send only to this device id. The result is "no-peers" if it isn't connected. */
 	to?: string;
 	/**
 	 * Progress for each device: "sending" with 0 when it starts, then the bytes
-	 * handed to its connection; finally "sent" (bytes = the paste's size) or "failed".
+	 * handed to its connection; then "sent" (bytes = the paste's size) or
+	 * "failed". The device's answer, "arrived" or "refused" (with `reason`), can
+	 * come after `send` has returned. Devices in the room with no open link are
+	 * reported "failed" with reason "not-connected" (sending to everyone only).
 	 */
-	onPeerProgress?: (peerId: string, bytes: number, state: PeerSendState) => void;
+	onPeerProgress?: (peerId: string, bytes: number, state: PeerSendState, reason?: DeliveryReason) => void;
 }
 
 /** Where pastes are sent: the room connection (src/room/connection.ts). */
