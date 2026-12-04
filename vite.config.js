@@ -1,7 +1,6 @@
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
-import { pagesRedirect } from "./scripts/pagesRedirect";
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -13,7 +12,6 @@ export default defineConfig({
 	plugins: [
 		vue(),
 		// Only on the old Cloudflare Pages site: redirect it to the Worker.
-		pagesRedirect("https://pastedeck.justpatrick.workers.dev"),
 	],
 	server: {
 		host: true,
