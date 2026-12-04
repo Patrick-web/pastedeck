@@ -49,7 +49,7 @@ bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
 deno run --allow-net server/server.ts   # listens on port 4000
 ```
 
-The frontend connects to `wss://pastedeck.deno.dev`, which is hardcoded in `src/App.vue`. To use your own server, change that URL.
+In development (`bun run dev`) the frontend connects to this local relay on port 4000. Production builds connect to `wss://pastedeck.deno.dev`, set in `src/App.vue`.
 
 ## Project structure
 
@@ -57,7 +57,8 @@ The frontend connects to `wss://pastedeck.deno.dev`, which is hardcoded in `src/
 server/server.ts          Deno Socket.IO relay for live (emitted) pastes
 src/main.js               App entry; registers global components and highlight.js
 src/App.vue               Root component: socket setup and the list of received pastes
-src/utils/index.js        isLink, formatBytes
+src/pastes/               Paste logic: selection, building, sending, checking incoming pastes, the received list
+src/utils/                isLink, formatBytes, fileKind and fileIcon
 src/components/
   UploadContainer.vue     Sidebar with type tabs and the Emit button
   uploaders/              Text, Code, Image and File uploaders

@@ -82,9 +82,15 @@
         <code-uploader v-if="activePasteBox == 'code'" ref="codeUploader" />
         <file-uploader v-if="activePasteBox == 'files'" ref="fileUploader" />
         <image-uploader v-if="activePasteBox == 'images'" ref="imageUploader" />
-        <div class="flex gap-2">
-          <button @click="emit"
-            class="bg-btn-color px-10 py-2 rounded-[40px] font-medium hover:rounded-xl sm:hover:saturate-150">Emit</button>
+        <div class="flex flex-col items-center gap-2">
+          <button @click="emit" :disabled="sending" data-test="emit"
+            class="bg-btn-color px-10 py-2 rounded-[40px] font-medium hover:rounded-xl sm:hover:saturate-150 disabled:opacity-50">
+            {{ sending ? "Sending…" : "Emit" }}
+          </button>
+          <p v-if="status" data-test="send-status" role="status"
+            :class="[status === 'sent' ? 'bg-green-200' : 'bg-red-200', 'text-sm px-3 py-1 rounded-full']">
+            {{ statusMessages[status] }}
+          </p>
         </div>
       </div>
     </div>
@@ -113,25 +119,35 @@ export default {
   data() {
     return {
       activePasteBox: "text",
-      pasteText: "",
-      pasteCode: "",
-      uploading: false,
-      maximized: false
+      maximized: false,
+      sending: false,
+      status: null,
+      statusMessages: {
+        sent: "Sent",
+        empty: "Nothing to send",
+        "not-connected": "Not connected. Nothing was sent",
+      },
     };
   },
+  watch: {
+    activePasteBox() {
+      this.status = null;
+    },
+  },
   methods: {
-    emit() {
-      if (this.activePasteBox == "text") {
-        this.$refs.textUploader.emitText()
-      }
-      if (this.activePasteBox == "code") {
-        this.$refs.codeUploader.emitCode()
-      }
-      if (this.activePasteBox == "images") {
-        this.$refs.imageUploader.emitImages()
-      }
-      if (this.activePasteBox == "files") {
-        this.$refs.fileUploader.emitFiles()
+    async emit() {
+      const senders = {
+        text: () => this.$refs.textUploader.emitText(),
+        code: () => this.$refs.codeUploader.emitCode(),
+        images: () => this.$refs.imageUploader.emitImages(),
+        files: () => this.$refs.fileUploader.emitFiles(),
+      };
+      this.sending = true;
+      this.status = null;
+      try {
+        this.status = await senders[this.activePasteBox]();
+      } finally {
+        this.sending = false;
       }
     },
   },

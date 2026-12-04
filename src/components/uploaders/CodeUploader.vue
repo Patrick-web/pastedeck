@@ -1,6 +1,5 @@
 <template>
   <div class="paste-box code-paste flex flex-col items-center gap-2">
-    <loader v-if="uploading" />
     <textarea
       v-model="pasteCode"
       placeholder="paste or write code..."
@@ -20,12 +19,13 @@
 </template>
 
 <script>
-import Loader from "../reusables/Loader.vue";
+import { buildTextPaste } from "../../pastes/build.js";
+import { sendPaste } from "../../pastes/send.js";
+
 export default {
   data() {
     return {
       pasteCode: "",
-      uploading: false,
     };
   },
   methods: {
@@ -39,22 +39,14 @@ export default {
         }
       );
     },
-    emitCode(){
-      const paste = {
-        id: Math.random() * 1000,
-        paste_type: "code",
-        text_content: this.pasteCode,
-        live_paste: true,
-      };
-      this.uploading = true;
-      window.socket.emit("new-paste", paste)
-      this.pasteCode = "";
-      this.uploading = false;
-
-    }
-  },
-  components: {
-    Loader,
+    /** Sends the code. Returns "sent", "empty" or "not-connected". */
+    async emitCode() {
+      const { paste, error } = buildTextPaste("code", this.pasteCode);
+      if (error) return error;
+      const result = sendPaste(window.socket, paste);
+      if (result === "sent") this.pasteCode = "";
+      return result;
+    },
   },
 };
 </script>

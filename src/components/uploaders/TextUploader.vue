@@ -1,6 +1,5 @@
 <template>
   <div :class="['paste-box text-paste flex flex-col items-center gap-2']">
-    <loader v-if="uploading" />
     <textarea v-model="pasteText" placeholder="Paste or Write text..."
       class="w-full h-full outline-none p-4 font-light bg-primary-light rounded-2xl"></textarea>
   </div>
@@ -11,11 +10,13 @@
 </template>
 
 <script>
+import { buildTextPaste } from "../../pastes/build.js";
+import { sendPaste } from "../../pastes/send.js";
+
 export default {
   data() {
     return {
       pasteText: "",
-      uploading: false,
     };
   },
   methods: {
@@ -29,17 +30,13 @@ export default {
         }
       );
     },
+    /** Sends the text. Returns "sent", "empty" or "not-connected". */
     async emitText() {
-      const paste = {
-        id: Math.random() * 1000,
-        paste_type: "text",
-        text_content: this.pasteText,
-        live_paste: true,
-      };
-      this.uploading = true;
-      window.socket.emit("new-paste", paste)
-      this.pasteText = "";
-      this.uploading = false;
+      const { paste, error } = buildTextPaste("text", this.pasteText);
+      if (error) return error;
+      const result = sendPaste(window.socket, paste);
+      if (result === "sent") this.pasteText = "";
+      return result;
     },
 
   },

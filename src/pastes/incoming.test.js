@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { readIncomingPaste } from "./incoming.js";
+
+const MAX = 1000;
+const read = (raw) => readIncomingPaste(raw, { maxBytes: MAX });
+const bytes = (n) => new Uint8Array(n).buffer;
+
+const textPaste = (over = {}) => ({ id: "p1", paste_type: "text", text_content: "hi", ...over });
+const filePaste = (over = {}) => ({
+	id: "p2",
+	paste_type: "file",
+	file_name: "a.pdf",
+	file_type: "application/pdf",
+	file_buffer: bytes(3),
+	...over,
+});
+
+describe("readIncomingPaste", () => {
+	it("accepts a well-formed text paste", () => {
+		expect(read(textPaste())).toEqual({
+			id: "p1",
+			paste_type: "text",
+			text_content: "hi",
+			live_paste: true,
+		});
+	});
+
+	it("accepts a well-formed file paste and measures its real size", () => {
+		const paste = read(filePaste({ file_size: "999 GB" }));
+
+		expect(paste).toMatchObject({ id: "p2", paste_type: "file", file_name: "a.pdf", file_size: 3 });
+		expect(paste.file_buffer.byteLength).toBe(3);
+	});
+
+	it("never keeps a URL or other fields chosen by the sender", () => {
+		const paste = read(filePaste({ file_url: "https://evil.example/track.gif", extra: "x" }));
+
+		expect(paste).not.toHaveProperty("file_url");
+		expect(paste).not.toHaveProperty("extra");
+	});
+
+	it("drops things that are not pastes", () => {
+		for (const raw of [null, undefined, "hi", 42, [], {}]) {
+			expect(read(raw)).toBeNull();
+		}
+	});
+
+	it("drops unknown types and missing or bad ids", () => {
+		expect(read(textPaste({ paste_type: "script" }))).toBeNull();
+		expect(read(textPaste({ id: undefined }))).toBeNull();
+		expect(read(textPaste({ id: 5 }))).toBeNull();
+		expect(read(textPaste({ id: "x".repeat(200) }))).toBeNull();
+	});
+
+	it("drops text pastes without text", () => {
+		expect(read(textPaste({ text_content: "" }))).toBeNull();
+		expect(read(textPaste({ text_content: { toString: () => "hi" } }))).toBeNull();
+	});
+
+	it("drops file pastes without bytes, without a name, or over the limit", () => {
+		expect(read(filePaste({ file_buffer: "not bytes" }))).toBeNull();
+		expect(read(filePaste({ file_name: undefined }))).toBeNull();
+		expect(read(filePaste({ file_buffer: bytes(MAX + 1) }))).toBeNull();
+	});
+
+	it("treats an image whose type is not an image as a plain file", () => {
+		const paste = read(filePaste({ paste_type: "image", file_type: "text/html" }));
+
+		expect(paste.paste_type).toBe("file");
+	});
+});

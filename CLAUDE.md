@@ -32,13 +32,22 @@ The Worker (`wrangler.jsonc`) currently only serves `dist/` as static assets wit
 - **Global components** registered in `main.js`: `BaseInput`, `BaseButton`, `Loader`.
 - **Path alias:** `@` → `src/`, set in both `vite.config.js` and `jsconfig.json`.
 - **State:** there is no store. All state lives in `App.vue`, which passes it down with props and receives events back. The socket is kept on `window.socket`, which the uploaders use to emit.
-- **Uploaders** (`src/components/uploaders/*`) each expose an `emit*()` method that sends over the socket. `UploadContainer.vue` calls it through `$refs`, based on the active tab (`text` | `code` | `images` | `files`).
+- **Paste logic lives in `src/pastes/`**, as plain modules with tests next to them. Keep components thin and put behaviour here:
+  - `selection.js`: the one list of picked files/images, with size-limit skipping and preview URLs that are freed on remove/clear.
+  - `build.js`: builds outgoing pastes (rejects empty text, `crypto.randomUUID()` ids, real MIME type, `file_size` in bytes).
+  - `send.js`: `sendPaste` / `sendFiles`, which return `"sent"`, `"empty"` or `"not-connected"` instead of letting Socket.IO buffer silently.
+  - `incoming.js`: `readIncomingPaste` validates every received paste and copies only known fields. Never render a received paste without it, and never trust a sender's `file_url`.
+  - `list.js`: received pastes, newest first, de-duplicated by id, capped at `MAX_KEPT_PASTES`, with blob URLs freed when a paste leaves.
+  - `limits.js`: `MAX_SEND_BYTES` (one limit for images and files) and `MAX_KEPT_PASTES`.
+- **Uploaders** (`src/components/uploaders/*`) each expose an async `emit*()` method that returns one of those results. `UploadContainer.vue` calls it through `$refs`, based on the active tab (`text` | `code` | `images` | `files`), and shows the result.
+- **Tests:** Vitest with `@vue/test-utils` (jsdom). Component tests find elements by `data-test` attributes; keep them when changing templates. Work test-first.
+- **Relay URL:** in development the app connects to `http://localhost:4000` (run `deno run -A server/server.ts`); production builds use `wss://pastedeck.deno.dev`.
 - **Theming:** CSS variables in `App.vue` (`--base-hue`, `--base-color`, …) are exposed as Tailwind colors in `tailwind.config.js` (`bg-app-bg`, `bg-btn-color`, and so on). Dark mode toggles the `.darkOn` class on `.app`. Use these theme tokens, not hardcoded colors.
 
 ## Gotchas
 
 - The socket.io client is imported from a CDN URL in `App.vue`, not from npm. The `socket.io` npm dependency is the server package and the frontend does not use it.
-- `formatBytes` exists in `src/utils/index.js` and in `FileUploader.vue`. Use the one from utils.
+- Use `formatBytes` from `src/utils/index.js` and `fileIcon` from `src/utils/fileIcon.js` (by extension, via `fileKind.js`). Don't copy them into components.
 - The server event name `client-disconneted` is misspelled. The client listens for the same misspelling, so rename both or neither.
 - `vite-plugin-pwa` has been removed. Do not import `virtual:pwa-register`.
 - Do not commit `.env*` files or new keys.

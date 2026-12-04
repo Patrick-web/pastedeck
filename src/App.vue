@@ -17,7 +17,7 @@
     <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
       <LiveIndicator v-if="socketConnected" :peers="peers" />
       <transition enter-active-class="animate__animated animate__faster animate__slideInDown">
-        <paste-type-switcher v-if="pastes.length > 0" @showPastesOfType="(type) => (activePasteType = type)" />
+        <paste-type-switcher v-if="pasteList.items.length > 0" @showPastesOfType="(type) => (activePasteType = type)" />
       </transition>
       <div ref="pastesWrapper"
         class="pastesWrapper w-full gap-4 grid justify-center items-stretch xl:grid-cols-3 sm:grid-cols-2 pt-16 sm:pt-2 pb-40 sm:pb-10 px-5 overflow-y-auto">
@@ -42,12 +42,19 @@ import LiveIndicator from "./components/LiveIndicator.vue";
 
 import { io } from "https://cdn.socket.io/4.4.1/socket.io.esm.min.js";
 
+import { readIncomingPaste } from "./pastes/incoming.js";
+import { createPasteList } from "./pastes/list.js";
+import { MAX_KEPT_PASTES, MAX_SEND_BYTES } from "./pastes/limits.js";
+
+// In development, use the relay from server/server.ts (deno run -A server/server.ts).
+const RELAY_URL = import.meta.env.DEV ? "http://localhost:4000" : "wss://pastedeck.deno.dev";
+
 export default {
   data() {
     return {
       showUploadContainer: false,
       showSettings: false,
-      pastes: [],
+      pasteList: createPasteList({ max: MAX_KEPT_PASTES }),
       activePasteType: "all",
       pasteToView: null,
       socketConnected: false,
@@ -56,8 +63,9 @@ export default {
   },
   computed: {
     filteredPastes() {
-      if (this.activePasteType == "all") return this.pastes;
-      return this.pastes.filter(
+      const pastes = this.pasteList.items;
+      if (this.activePasteType == "all") return pastes;
+      return pastes.filter(
         (paste) => paste.paste_type == this.activePasteType,
       );
     },
@@ -76,8 +84,11 @@ export default {
     PasteViewer,
     LiveIndicator,
   },
+  beforeUnmount() {
+    this.pasteList.clear();
+  },
   async mounted() {
-    const socket = io("wss://pastedeck.deno.dev");
+    const socket = io(RELAY_URL);
     window.socket = socket;
 
     socket.on("connection-success", (data) => {
@@ -101,18 +112,10 @@ export default {
       this.socketConnected = false;
     });
 
-    socket.on("new-paste", (paste) => {
-      console.log("New Paste");
-      console.log(paste);
-      if (paste.paste_type === "file" || paste.paste_type === "image") {
-        // Create a file object from the buffer or string
-        const file = new File([paste.file_buffer], paste.file_name, {
-          type: paste.file_type,
-        });
-        paste["file_url"] = URL.createObjectURL(file);
-      }
-      console.log(paste);
-      this.pastes.unshift(paste);
+    socket.on("new-paste", (raw) => {
+      // Never render what another client sent without checking it first.
+      const paste = readIncomingPaste(raw, { maxBytes: MAX_SEND_BYTES });
+      if (paste) this.pasteList.add(paste);
     });
 
     const screenWidth = window.screen.width;
