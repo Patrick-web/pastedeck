@@ -35,10 +35,10 @@ afterEach(() => {
 });
 
 describe("PasteCard: who and when", () => {
-	it("shows the sender and how long ago it arrived", () => {
+	it("shows the sender, without a time", () => {
 		const card = mountCard(entry(text("hi")));
 		expect(card.find("[data-test=sender]").text()).toBe("Phone");
-		expect(card.find("[data-test=time]").text()).toBe("05 min");
+		expect(card.find("[data-test=time]").exists()).toBe(false);
 	});
 
 	it("shows your own pastes as yours, with who they went to", () => {
@@ -65,6 +65,18 @@ describe("PasteCard: text", () => {
 
 		expect(writeText).toHaveBeenCalledWith("copy me");
 		expect(card.find("[data-test=copy]").text()).toContain("Copied");
+	});
+
+	it("boxes text like code, with Copy in the box's corner and no footer when nothing else is needed", () => {
+		for (const [content, kind] of [["plain words", "text"], ["# Notes\n- one", "text"], ["482913", "text"], ["a = 1", "code"]] as const) {
+			const card = mountCard(entry(text(content, kind), { from: "me", delivery: { e: { state: "sent", bytes: 1, total: 1 } } }), {}, { quietSent: true });
+			expect(card.find(".body [data-test=copy]").exists(), content).toBe(true);
+			expect(card.find(".body .box").exists(), content).toBe(true);
+			expect(card.find("footer").exists(), content).toBe(false);
+		}
+		// A link keeps Copy beside Open.
+		const link = mountCard(entry(text("https://example.com/a")));
+		expect(link.find("footer [data-test=copy]").exists()).toBe(true);
 	});
 
 	it("renders formatted text from the safe subset", () => {
@@ -135,12 +147,10 @@ describe("PasteCard: images and files", () => {
 });
 
 describe("PasteCard: board marks", () => {
-	it("marks its kind with a chip, and has no tiny silkscreen text", () => {
+	it("has no type tag, silkscreen text or decoration: the box shows what it is", () => {
 		const card = mountCard(entry(text("hi")), {}, { number: 3 });
-		expect(card.find("[data-test=chip]").text()).toBe("TXT");
+		expect(card.find("[data-test=chip]").exists()).toBe(false);
 		expect(card.find("[data-test=silk]").exists()).toBe(false);
-		// The type tag shares the header row; no decoration around the card.
-		expect(card.find("header [data-test=chip]").exists()).toBe(true);
 		for (const deco of [".pins", ".pin1", ".trace", ".via"]) expect(card.find(deco).exists(), deco).toBe(false);
 	});
 
@@ -148,15 +158,13 @@ describe("PasteCard: board marks", () => {
 		const card = mountCard(entry(text("a\nb\nc", "code")));
 		expect(card.find("[data-test=gutter]").text()).toBe("1\n2\n3");
 		expect(card.find("[data-test=gutter]").attributes("aria-hidden")).toBe("true");
-		expect(card.find("[data-test=chip]").text()).toBe("CODE");
-		// The chip already says CODE: the terminal doesn't repeat it.
 		expect(card.find("[data-test=paste-code]").text()).not.toMatch(/code|lines/i);
 	});
 
-	it("can leave out the sender when every post is from the same person", () => {
+	it("can leave out the sender when every post is from the same person, and then has no header", () => {
 		const card = mountCard(entry(text("hi")), {}, { hideSender: true });
 		expect(card.find("[data-test=sender]").exists()).toBe(false);
-		expect(card.find("[data-test=time]").exists()).toBe(true);
+		expect(card.find("header").exists()).toBe(false);
 		const own = mountCard(entry(text("hi"), { from: "me", delivery: { e: { state: "sent", bytes: 1, total: 1 } } }), {}, { hideSender: true });
 		expect(own.text()).not.toMatch(/everyone/i);
 	});

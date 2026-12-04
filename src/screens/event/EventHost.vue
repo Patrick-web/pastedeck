@@ -71,7 +71,7 @@
 
         <div class="list" data-test="posts">
           <EmptyBoard v-if="!timeline.items.length" label="No posts yet" data-test="empty" />
-          <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :now="now" :names="NAMES" hide-sender quiet-sent data-test="post" @open="viewing = $event" @retry="retry" />
+          <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :names="NAMES" hide-sender quiet-sent data-test="post" @open="viewing = $event" @retry="retry" />
         </div>
 
         <!-- The status line docks just above the composer -->
@@ -687,16 +687,25 @@ h1 {
 .expanded .stage-box {
   margin-top: 10px;
 }
+/* The feed sits on its own tinted, gridded ground so the posts stand off it. */
 .list {
-  margin-top: 12px;
+  margin-top: 10px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 0 var(--gutter) 16px;
+  gap: 24px;
+  padding: 20px var(--gutter);
+  border-top: 1px solid var(--pd-color-border);
+  --grid-line: color-mix(in oklab, var(--pd-color-text) 7%, transparent);
+  background-color: color-mix(in oklab, var(--pd-color-text) 4%, var(--pd-color-bg));
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-attachment: local;
 }
 .list > * {
   flex: none;

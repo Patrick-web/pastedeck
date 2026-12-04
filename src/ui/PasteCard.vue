@@ -1,20 +1,19 @@
 <template>
   <article class="card" :class="[`kind-${kind}`, { mine, grouped }]" data-test="paste-card" :data-kind="kind">
-    <!-- One row: who (unless grouped or all from the same sender), the type tag, when -->
-    <header class="head">
-      <template v-if="!grouped">
-        <template v-if="!hideSender">
-          <span class="who" data-test="sender">{{ mine ? "You" : entry.fromName || "A device that left" }}</span>
-          <span v-if="mine && toLabel" class="to">→ {{ toLabel }}</span>
-        </template>
-      </template>
-      <b class="chip" aria-hidden="true" data-test="chip">{{ chip }}</b>
-      <span v-if="!grouped" class="time pd-num" data-test="time">{{ readout(time) }}</span>
+    <!-- Who, unless grouped under the previous card or every post is from the same sender -->
+    <header v-if="!grouped && !hideSender" class="head">
+      <span class="who" data-test="sender">{{ mine ? "You" : entry.fromName || "A device that left" }}</span>
+      <span v-if="mine && toLabel" class="to">→ {{ toLabel }}</span>
     </header>
 
     <div class="body">
+      <!-- Copy sits in the corner of the box; on a screen with hover it shows on hover or focus -->
+      <button v-if="cornerCopy" class="corner-copy" :class="{ shown: copied || copyFailed }" type="button" data-test="copy" @click="copy">
+        <PIcon :name="copied ? 'check' : 'copy'" :size="14" /> {{ copyLabel }}
+      </button>
+
       <!-- One-time code -->
-      <div v-if="kind === 'otp'" class="otp pd-num" dir="ltr" data-test="paste-text">{{ spacedCode }}</div>
+      <div v-if="kind === 'otp'" class="otp box pd-num" dir="ltr" data-test="paste-text">{{ spacedCode }}</div>
 
       <!-- Link: shown as text, never fetched -->
       <div v-else-if="kind === 'link'" class="link" data-test="paste-text">
@@ -26,7 +25,7 @@
       </div>
 
       <!-- Code -->
-      <div v-else-if="kind === 'code'" class="code" data-test="paste-code">
+      <div v-else-if="kind === 'code'" class="code box" data-test="paste-code">
         <!-- Board detail 5: a terminal with a line-number gutter and a still block cursor -->
         <div class="term">
           <pre class="gutter" aria-hidden="true" data-test="gutter">{{ gutter }}</pre>
@@ -35,7 +34,7 @@
       </div>
 
       <!-- Formatted text -->
-      <div v-else-if="kind === 'markdown'" class="md clamp" dir="auto" data-test="paste-text"><MarkdownView :source="text" /></div>
+      <div v-else-if="kind === 'markdown'" class="md box clamp" dir="auto" data-test="paste-text"><MarkdownView :source="text" /></div>
 
       <!-- Image -->
       <div v-else-if="kind === 'image' && file" class="images">
@@ -54,10 +53,10 @@
       </div>
 
       <!-- Plain text -->
-      <p v-else class="text clamp" dir="auto" data-test="paste-text">{{ text }}</p>
+      <p v-else class="text box clamp" dir="auto" data-test="paste-text">{{ text }}</p>
     </div>
 
-    <footer class="foot" :class="{ split: showDelivery }">
+    <footer v-if="hasFoot" class="foot" :class="{ split: showDelivery }">
       <div v-if="showDelivery && summary" class="delivery" :class="`tone-${summary.tone}`" role="status">
         <span class="sr-only" data-test="delivery">{{ summary.label }}</span>
         <!-- Board detail 3: one LED per device, numbered as on the room board -->
@@ -81,9 +80,8 @@
         <button v-if="kind === 'link'" class="btn" type="button" data-test="open-link" @click="openLink">
           <PIcon name="open" :size="16" /> Open
         </button>
-        <button v-if="copyable" class="btn" :class="{ icon: kind === 'link' }" type="button" data-test="copy"
-          :aria-label="kind === 'link' ? copyLabel : undefined" @click="copy">
-          <PIcon :name="copied ? 'check' : 'copy'" :size="16" /><template v-if="kind !== 'link'"> {{ copyLabel }}</template>
+        <button v-if="copyable && kind === 'link'" class="btn icon" type="button" data-test="copy" :aria-label="copyLabel" @click="copy">
+          <PIcon :name="copied ? 'check' : 'copy'" :size="16" />
         </button>
         <button v-if="kind === 'image'" class="btn" type="button" data-test="view" @click="$emit('open', entry)">
           <PIcon name="image" :size="16" /> View
@@ -100,7 +98,7 @@
 <script lang="ts">
 /**
  * One entry in the timeline: a paste from you or another device.
- * Props: `entry` (a TimelineEntry), `now` (ms, for "5 min"), `names` (current
+ * Props: `entry` (a TimelineEntry), `names` (current
  * device names by id, for "→ Phone"), `grouped` (hide the header under the
  * previous card from the same sender), `number` (P3 on the silkscreen line) and
  * `devices` (board order, for the delivery LEDs D1, D2…).
@@ -114,8 +112,8 @@ import { defineComponent, h, type PropType } from "vue";
 import PIcon from "./PIcon.vue";
 import { renderMarkdown } from "./markdown";
 import { textLook } from "./textKind";
-import { createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, relativeTime, type DeliveryLed, type DeliverySummary } from "./delivery";
-import { CHIP, readout, type CardKind } from "./card/marks";
+import { createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, type DeliveryLed, type DeliverySummary } from "./delivery";
+import { readout, type CardKind } from "./card/marks";
 import type { ListedFilePaste } from "../pastes/types";
 import type { TimelineEntry } from "../timeline/types";
 import { formatBytes, linkUrl } from "../utils/index";
@@ -137,11 +135,10 @@ export default defineComponent({
   components: { PIcon, MarkdownView },
   props: {
     entry: { type: Object as PropType<TimelineEntry>, required: true },
-    now: { type: Number, default: () => Date.now() },
     /** Device names by id, for who your paste went to. */
     names: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
     grouped: { type: Boolean, default: false },
-    /** Every post on the screen is from the same sender (the host's own event): show only the time. */
+    /** Every post on the screen is from the same sender (the host's own event): no header. */
     hideSender: { type: Boolean, default: false },
     /** Show delivery only while it needs attention (sending, failed), not once sent (events). */
     quietSent: { type: Boolean, default: false },
@@ -183,9 +180,6 @@ export default defineComponent({
       if (p.paste_type === "text") return textLook(p.text_content);
       return p.paste_type;
     },
-    time(): string {
-      return relativeTime(this.entry.at, this.now);
-    },
     toLabel(): string {
       if (this.entry.to === "everyone") return "Everyone";
       return this.names[this.entry.to] ?? "A device that left";
@@ -215,6 +209,14 @@ export default defineComponent({
     copyable(): boolean {
       return !this.file;
     },
+    /** Text, formatted text, codes and code: Copy lives in the box's corner, not the footer. */
+    cornerCopy(): boolean {
+      return this.copyable && this.kind !== "link";
+    },
+    /** The footer only when it has something: delivery, Send again, or a link's, image's or file's buttons. */
+    hasFoot(): boolean {
+      return this.showDelivery || this.canRetry || this.kind === "link" || this.kind === "image" || (!!this.file && !this.mine);
+    },
     copyLabel(): string {
       return this.copied ? "Copied" : this.copyFailed ? "Couldn't copy" : "Copy";
     },
@@ -232,9 +234,6 @@ export default defineComponent({
     leds(): DeliveryLed[] | null {
       if (!this.devices || !this.mine || !this.entry.delivery) return null;
       return deliveryLeds(this.entry.delivery, this.devices, this.names, slots);
-    },
-    chip(): string {
-      return CHIP[this.kind];
     },
     gutter(): string {
       return Array.from({ length: this.lineCount }, (_, i) => String(i + 1)).join("\n");
@@ -310,12 +309,55 @@ export default defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.time {
-  margin-left: auto;
-  flex: none;
-}
 .body {
+  position: relative;
   min-width: 0;
+}
+/* Text, codes and code sit in the same sunken box. */
+.box {
+  background: var(--pd-color-surface-sunken);
+  border: 1px solid var(--pd-color-border-strong);
+  padding: 10px 12px;
+}
+.code.box {
+  padding: 0;
+}
+.corner-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-mono);
+  font-size: var(--pd-type-caption-size);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+/* With a mouse: out of the way until you point at the post (or tab to it). Touch screens always show it. */
+@media (hover: hover) {
+  .corner-copy {
+    opacity: 0;
+    transition: opacity 120ms steps(2, end);
+  }
+  .card:hover .corner-copy,
+  .card:focus-within .corner-copy,
+  .corner-copy.shown {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .corner-copy {
+    transition: none;
+  }
 }
 .clamp {
   display: -webkit-box;
@@ -334,7 +376,6 @@ export default defineComponent({
   line-height: 1.2;
   letter-spacing: 0.08em;
   font-weight: 600;
-  padding: 4px 0;
 }
 .link {
   display: flex;
@@ -368,7 +409,7 @@ export default defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* (5) Code as a terminal: line-number gutter, a still block cursor. The chip already says CODE. */
+/* (5) Code as a terminal: line-number gutter, a still block cursor. */
 .code {
   background: var(--pd-color-surface-sunken);
   border: 1px solid var(--pd-color-border-strong);
@@ -572,22 +613,6 @@ export default defineComponent({
 }
 .btn.icon {
   padding: 0 10px;
-}
-/* The type tag, in the header row. */
-.chip {
-  margin-left: auto;
-  flex: none;
-  align-self: center;
-  padding: 0 5px;
-  font-size: 10px;
-  line-height: 14px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  background: var(--pd-color-surface-inverse);
-  color: var(--pd-color-on-inverse);
-}
-.chip + .time {
-  margin-left: 0;
 }
 
 /* ---------- Board detail 3: delivery LEDs. Empty: waiting; steps: sending; solid: sent; red X: failed. ---------- */
