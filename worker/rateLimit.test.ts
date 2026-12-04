@@ -23,4 +23,15 @@ describe("rate limit", () => {
 		expect(later.allowed).toBe(true);
 		expect(later.state.strikes).toBe(0);
 	});
+
+	it("takes other limits for other kinds of traffic", () => {
+		const limits = { burst: 2, perSecond: 1 };
+		let state = newRateState(0, limits);
+		for (const expected of [true, true, false]) {
+			const result = spend(state, 0, limits);
+			expect(result.allowed).toBe(expected);
+			state = result.state;
+		}
+		expect(spend(state, 1000, limits).allowed).toBe(true);
+	});
 });

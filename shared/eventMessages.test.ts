@@ -69,6 +69,13 @@ describe("parseEventServerMessage", () => {
 		expect(parseEventServerMessage(JSON.stringify({ ...welcome, plan: "x".repeat(33) }))).toBeNull();
 	});
 
+	it("reads how the event shares files: stored, or live only", () => {
+		const welcome = { type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 0 };
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, files: "live" }))).toEqual({ ...welcome, files: "live" });
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, files: "stored" }))).toEqual({ ...welcome, files: "stored" });
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, files: "torrent" }))).toBeNull();
+	});
+
 	it("reads state changes", () => {
 		expect(parseEventServerMessage(JSON.stringify({ type: "state", state: "ended", expiresAt: 9 }))).toEqual({
 			type: "state",

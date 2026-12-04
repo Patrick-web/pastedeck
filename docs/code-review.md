@@ -245,7 +245,7 @@ Work on a short-lived branch per step, open a PR into `v2` for each, and review 
 | 6 | **TURN fallback:** short-lived Cloudflare TURN credentials. *Done differently from planned:* instead of a public `/turn` endpoint, the room includes the credentials in the `welcome` it sends to a device that has joined, because Cloudflare says to only issue credentials to authenticated users and joining a room is the closest thing this app has. Test on a mobile network or behind a strict firewall. | C2 (reliability) |
 | 7 | **Polish:** link previews only on click with encoded URLs, add a scheme to bare URLs, remove `console.log` calls, fill in the web app manifest. *Done; link previews were removed instead, because `link-preview.deno.dev` no longer exists, so the app now contacts no third-party site at all.* | H1, L5, L8, L10 |
 | 8 | **Switch over:** update the README and CLAUDE.md, merge `v2` into `main`, deploy with `wrangler deploy`, point the domain at Cloudflare, delete the Deno Deploy project, and **pause or delete the Supabase project**. *Done: there is no custom domain, so the Pages build of `main` redirects `pastedeck.pages.dev` to the Worker. The Deno relay (`pastedeck.deno.dev`) and the v1 Supabase project were already gone (neither name resolves).* | L9 |
-| 9 | **Event mode** (can ship after the v2 launch): see [§7](#7-event-mode-broadcast-rooms). Build it in this order: host and attendee roles → posting text and links with history → encrypted file upload to R2 → expiry → limits read from the room's plan → abuse controls. *Built in six PRs (#14–#19); not deployed yet: R2 must be enabled on the account, and the Turnstile widget, secrets and report address set up first (§7.7).* | – |
+| 9 | **Event mode** (can ship after the v2 launch): see [§7](#7-event-mode-broadcast-rooms). Build it in this order: host and attendee roles → posting text and links with history → encrypted file upload to R2 → expiry → limits read from the room's plan → abuse controls. *Built in seven PRs (#14–#20). Stage 7 made file storage optional: without R2, files are shared live only. Not deployed yet: the Turnstile widget, secrets and report address come first (§7.7).* | – |
 
 **Decisions for step 4 (made December 2026):**
 - **Room codes:** four words from the BIP-39 English list (2,048 words, so 44 bits), joined by dashes, like `maple-river-tiger-cloud`. Easy to read out and type on a phone.
@@ -363,11 +363,12 @@ Notes on what matters for this design:
 - **No accounts.** The host link carries a secret token; the server stores only its SHA-256.
 - **The "expired" record** is kept 30 days, then deleted.
 - **Bot check:** Turnstile when creating an event, plus at most 3 new events a minute per IP address. (The planned 5 per hour isn't possible with Cloudflare's rate-limiting binding, which only counts per 10 or 60 seconds.)
+- **Without R2** (billing trouble, or before it's enabled), events still work: files are relayed live over the event WebSocket to who is connected, up to 25 MB each, and nothing is stored. Late joiners see the post marked "Shared live, not kept".
 - **Reports** go by email to `REPORT_EMAIL`, naming the event by id only. An admin deletes an event with `POST /api/admin/events/<id>/delete` and the `ADMIN_TOKEN` secret.
 
 ### 7.7 Before deploying event mode
 
-1. Enable R2 in the Cloudflare dashboard, create the `pastedeck-events` bucket, and add a lifecycle rule deleting objects under `events/` after 8 days (the backstop of §7.2).
+1. *Optional, for stored files:* enable R2 in the Cloudflare dashboard, create the `pastedeck-events` bucket, add a lifecycle rule deleting objects under `events/` after 8 days (the backstop of §7.2), and uncomment `r2_buckets` in `wrangler.jsonc`. Without it, files are shared live only.
 2. Create a Turnstile widget for the Worker's hostname; put its site key in `TURNSTILE_SITE_KEY` (`wrangler.jsonc`) and its secret with `wrangler secret put TURNSTILE_SECRET`. Without the secret, events can only be created on localhost.
 3. `wrangler secret put ADMIN_TOKEN` (a long random string) for takedowns.
 4. Set `REPORT_EMAIL` in `wrangler.jsonc`.

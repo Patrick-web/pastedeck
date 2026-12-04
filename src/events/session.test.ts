@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEventId, newSecret } from "../../shared/eventIds";
 import { MAX_ITEM_DATA } from "../../shared/eventMessages";
 import { planLimits } from "../../shared/plans";
-import { isFilePaste, type Paste } from "../pastes/types";
+import { type FilePaste, isFilePaste, type Paste } from "../pastes/types";
 import { FakeSocket } from "../test/roomSocket";
 import { fakeFileServer } from "../test/eventFiles";
 import { decryptJson, encryptJson, importEventKey } from "./crypto";
@@ -15,7 +15,7 @@ let server: ReturnType<typeof fakeFileServer>;
 const socket = () => sockets.at(-1) as FakeSocket;
 const say = (message: object) => socket().receive(JSON.stringify(message));
 
-function open(host = true) {
+function open(host = true, files: "stored" | "live" = "stored") {
 	const session = createEventSession({
 		url: "ws://x/ws/event/abc",
 		link: host ? link : { eventId: link.eventId, key: link.key },
@@ -27,9 +27,10 @@ function open(host = true) {
 			sockets.push(s);
 			return s;
 		},
+		frameGapMs: 0,
 	});
 	socket().open();
-	say({ type: "welcome", host, state: "live", expiresAt: 1, attendees: 0 });
+	say({ type: "welcome", host, state: "live", expiresAt: 1, attendees: 0, files });
 	return session;
 }
 
@@ -242,6 +243,104 @@ describe("event session", () => {
 			const key = await importEventKey(link.key);
 			const bad = { paste_type: "file", file_name: "x", file_type: "a", file_size: 10, file: { fileId: "nope", prefix: "AAAAAAAAAAA", size: 10 } };
 			say({ type: "item", item: { id: crypto.randomUUID(), data: await encryptJson(key, bad), at: 1 } });
+			await settle();
+
+			expect(attendee.files).toEqual([]);
+			expect(received).toEqual([]);
+		});
+	});
+
+	describe("live files (no file storage)", () => {
+		const SIZE = 200 * 1024;
+		const livePaste = (size = SIZE): FilePaste => ({
+			id: crypto.randomUUID(),
+			paste_type: "file",
+			text_content: "notes.pdf",
+			file_name: "notes.pdf",
+			file_type: "application/pdf",
+			file_size: size,
+			file_buffer: new Uint8Array(size).map((_, i) => (i * 7) % 256).buffer,
+			live_paste: true,
+		});
+
+		/** The host sends a live file; returns the post and the binary frames it sent. */
+		async function hostSendsLive(paste: Paste) {
+			const host = open(true, "live");
+			const hostSocket = socket();
+			const progress: number[] = [];
+			expect(await host.send(paste, (bytes) => progress.push(bytes))).toBe("sent");
+			const post = hostSocket.sent.find((m) => (m as { type?: string }).type === "post") as { item: { id: string; data: string } };
+			const frames = hostSocket.sent.filter((m): m is Uint8Array => m instanceof Uint8Array);
+			return { post, frames, progress, hostSocket };
+		}
+
+		it("posts the encrypted details first, then the file in frames, uploading nothing", async () => {
+			const paste = livePaste();
+			const { post, frames, progress, hostSocket } = await hostSendsLive(paste);
+
+			expect(hostSocket.sent.findIndex((m) => m instanceof Uint8Array)).toBeGreaterThan(hostSocket.sent.indexOf(post));
+			expect(frames).toHaveLength(Math.ceil(SIZE / (64 * 1024)));
+			expect(server.calls).toEqual([]);
+			expect(progress.at(-1)).toBe(SIZE);
+			const meta = await decryptJson(await importEventKey(link.key), post.item.data);
+			expect(meta).toMatchObject({ file_name: "notes.pdf", file: { live: true, size: SIZE } });
+		});
+
+		it("says too-big over the plan's live file size", async () => {
+			const host = open(true, "live");
+			expect(await host.send({ ...livePaste(10), file_size: planLimits("free").maxLiveFileSize + 1 })).toBe("too-big");
+		});
+
+		it("gives attendees connected now the file, decrypted and checked", async () => {
+			const paste = livePaste();
+			const { post, frames } = await hostSendsLive(paste);
+			const attendee = open(false, "live");
+			say({ type: "item", item: { ...post.item, at: 1 } });
+			for (const frame of frames) socket().receiveBinary(frame.slice().buffer);
+
+			await vi.waitFor(() => expect(received).toHaveLength(1));
+			const [got] = received;
+			if (!got || !isFilePaste(got) || !isFilePaste(paste)) throw new Error("expected a file paste");
+			expect(new Uint8Array(got.file_buffer)).toEqual(new Uint8Array(paste.file_buffer));
+			expect(attendee.files).toEqual([]);
+		});
+
+		it("shows progress while frames arrive", async () => {
+			const { post, frames } = await hostSendsLive(livePaste());
+			const attendee = open(false, "live");
+			say({ type: "item", item: { ...post.item, at: 1 } });
+			const [first] = frames;
+			if (first) socket().receiveBinary(first.slice().buffer);
+
+			await vi.waitFor(() => expect(attendee.files).toMatchObject([{ status: "downloading", received: 64 * 1024, live: true }]));
+		});
+
+		it("tells late joiners the file was shared live and not kept", async () => {
+			const { post } = await hostSendsLive(livePaste());
+			const attendee = open(false, "live");
+			say({ type: "items", items: [{ ...post.item, at: 1 }] });
+
+			await vi.waitFor(() => expect(attendee.files).toMatchObject([{ name: "notes.pdf", status: "missed", live: true }]));
+			expect(received).toEqual([]);
+		});
+
+		it("drops a file whose frames were tampered with", async () => {
+			const { post, frames } = await hostSendsLive(livePaste());
+			const attendee = open(false, "live");
+			say({ type: "item", item: { ...post.item, at: 1 } });
+			const bad = frames.map((f) => f.slice());
+			const second = bad[1];
+			if (second) second[40] = (second[40] ?? 0) ^ 1;
+			for (const frame of bad) socket().receiveBinary(frame.buffer);
+
+			await vi.waitFor(() => expect(attendee.files).toMatchObject([{ status: "failed" }]));
+			expect(received).toEqual([]);
+		});
+
+		it("ignores frames for files it doesn't know", async () => {
+			const attendee = open(false, "live");
+			const { frames } = await hostSendsLive(livePaste());
+			for (const frame of frames) sockets[0]?.receiveBinary(frame.slice().buffer);
 			await settle();
 
 			expect(attendee.files).toEqual([]);

@@ -12,6 +12,7 @@ import {
 	newEvent,
 	newEventConnectionState,
 	onEventClose,
+	onEventFrame,
 	onEventMessage,
 } from "./eventLogic";
 
@@ -36,7 +37,10 @@ interface SocketEventConnection extends EventConnection {
  * eventLogic.ts; this class stores the event in the Durable Object's storage
  * and adapts the rules to the WebSocket Hibernation API.
  */
-export class EventRoom extends DurableObject<Env> {
+/** File storage is optional: without the R2 binding, events share files live only. */
+type EventEnv = Env & { EVENT_FILES?: R2Bucket };
+
+export class EventRoom extends DurableObject<EventEnv> {
 	override async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		if (request.method === "POST" && url.pathname === "/create") return this.create(request);
@@ -47,7 +51,11 @@ export class EventRoom extends DurableObject<Env> {
 			return new Response("Deleted");
 		}
 		const files = FILES_PATH.exec(url.pathname);
-		if (files) return this.files(request, files);
+		if (files) {
+			const bucket = this.env.EVENT_FILES;
+			// Live-only events have no file routes.
+			return bucket ? this.files(request, files, bucket) : new Response("Not found", { status: 404 });
+		}
 		// WebSockets only on the route the Worker checks for origin and rate limit.
 		if (!EVENT_SOCKET_PATH.test(url.pathname) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 			return new Response("Not found", { status: 404 });
@@ -74,7 +82,7 @@ export class EventRoom extends DurableObject<Env> {
 	}
 
 	/** Encrypted file uploads (host only) and downloads (anyone with the link). */
-	private async files(request: Request, match: RegExpExecArray): Promise<Response> {
+	private async files(request: Request, match: RegExpExecArray, bucket: R2Bucket): Promise<Response> {
 		const [, eventId, fileId, action, partText] = match;
 		const now = Date.now();
 		const store = this.fileStore();
@@ -88,7 +96,7 @@ export class EventRoom extends DurableObject<Env> {
 			const size = typeof body?.size === "number" ? body.size : 0;
 			const check = await startFile(store, { hostToken, fileId: id, size }, now);
 			if (!check.ok) return refused(check.status);
-			const upload = await this.env.EVENT_FILES.createMultipartUpload(`events/${eventId}/${id}`);
+			const upload = await bucket.createMultipartUpload(`events/${eventId}/${id}`);
 			store.putFile(id, { size, uploadId: upload.uploadId, done: false });
 			return refused(201);
 		}
@@ -101,7 +109,7 @@ export class EventRoom extends DurableObject<Env> {
 			const part = Number(partText);
 			const check = await checkPart(store, { hostToken, fileId, part, length: body.length }, now);
 			if (!check.ok || !file?.uploadId) return refused(check.ok ? 404 : check.status);
-			const upload = this.env.EVENT_FILES.resumeMultipartUpload(objectKey, file.uploadId);
+			const upload = bucket.resumeMultipartUpload(objectKey, file.uploadId);
 			const uploaded = await upload.uploadPart(part, body);
 			this.ctx.storage.kv.put(`${PART_PREFIX}${fileId}:${String(part).padStart(5, "0")}`, uploaded.etag);
 			return refused(200);
@@ -117,7 +125,7 @@ export class EventRoom extends DurableObject<Env> {
 			}));
 			let actualSize = -1;
 			try {
-				const upload = this.env.EVENT_FILES.resumeMultipartUpload(objectKey, file.uploadId);
+				const upload = bucket.resumeMultipartUpload(objectKey, file.uploadId);
 				actualSize = (await upload.complete(parts)).size;
 			} catch {
 				// Missing or wrong parts: refused below.
@@ -125,7 +133,7 @@ export class EventRoom extends DurableObject<Env> {
 			const check = await finishFile(store, { hostToken, fileId, actualSize }, now);
 			for (const { partNumber } of parts) this.ctx.storage.kv.delete(`${PART_PREFIX}${fileId}:${String(partNumber).padStart(5, "0")}`);
 			if (!check.ok) {
-				if (actualSize >= 0) await this.env.EVENT_FILES.delete(objectKey);
+				if (actualSize >= 0) await bucket.delete(objectKey);
 				return refused(check.status);
 			}
 			return refused(200);
@@ -133,7 +141,7 @@ export class EventRoom extends DurableObject<Env> {
 
 		if (request.method === "GET" && !action) {
 			if (!downloadable(store, fileId, now)) return refused(404);
-			const object = await this.env.EVENT_FILES.get(objectKey);
+			const object = await bucket.get(objectKey);
 			if (!object) return refused(404);
 			return new Response(object.body, {
 				headers: {
@@ -174,18 +182,19 @@ export class EventRoom extends DurableObject<Env> {
 	private async clearContent(): Promise<void> {
 		const kv = this.ctx.storage.kv;
 		const eventId = kv.get<string>(EVENT_ID_KEY);
-		if (eventId) {
+		const bucket = this.env.EVENT_FILES;
+		if (eventId && bucket) {
 			for (const [key, file] of kv.list<StoredFile>({ prefix: FILE_PREFIX })) {
 				if (file.done || !file.uploadId) continue;
 				const objectKey = `events/${eventId}/${key.slice(FILE_PREFIX.length)}`;
-				await this.env.EVENT_FILES.resumeMultipartUpload(objectKey, file.uploadId)
+				await bucket.resumeMultipartUpload(objectKey, file.uploadId)
 					.abort()
 					.catch(() => {});
 			}
 			// List R2 itself too, so nothing is left even if a record is missing.
 			for (let cursor: string | undefined; ; ) {
-				const listed = await this.env.EVENT_FILES.list({ prefix: `events/${eventId}/`, cursor });
-				if (listed.objects.length) await this.env.EVENT_FILES.delete(listed.objects.map((object) => object.key));
+				const listed = await bucket.list({ prefix: `events/${eventId}/`, cursor });
+				if (listed.objects.length) await bucket.delete(listed.objects.map((object) => object.key));
 				if (!listed.truncated) break;
 				cursor = listed.cursor;
 			}
@@ -196,13 +205,12 @@ export class EventRoom extends DurableObject<Env> {
 	}
 
 	override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-		if (typeof message !== "string") {
-			ws.close(1003, "text messages only");
-			return;
-		}
 		const everyone = this.connections();
 		const sender = everyone.find((conn) => conn.ws === ws);
-		if (sender) await onEventMessage(sender, message, everyone, this.store(), Date.now());
+		if (!sender) return;
+		// Binary messages are pieces of live files; text messages are everything else.
+		if (typeof message === "string") await onEventMessage(sender, message, everyone, this.store(), Date.now());
+		else onEventFrame(sender, message, everyone, this.store(), Date.now());
 	}
 
 	override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -229,6 +237,7 @@ export class EventRoom extends DurableObject<Env> {
 			getItems: () => [...kv.list<EventItem>({ prefix: ITEM_PREFIX })].map(([, item]) => item),
 			setAlarm: (at) => void this.ctx.storage.setAlarm(at),
 			clearContent: () => this.clearContent(),
+			files: this.env.EVENT_FILES ? "stored" : "live",
 			addItem: (item) => {
 				const count = [...kv.list({ prefix: ITEM_PREFIX })].length;
 				kv.put(`${ITEM_PREFIX}${String(count).padStart(6, "0")}`, item);
@@ -253,6 +262,13 @@ function toConnection(ws: WebSocket): SocketEventConnection {
 		send(message: EventServerMessage) {
 			try {
 				ws.send(JSON.stringify(message));
+			} catch {
+				// Closing; its close handler tidies up.
+			}
+		},
+		sendBinary(frame: Uint8Array) {
+			try {
+				ws.send(frame);
 			} catch {
 				// Closing; its close handler tidies up.
 			}

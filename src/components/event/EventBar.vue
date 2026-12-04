@@ -43,6 +43,9 @@
             {{ copied ? "Copied" : "Copy" }}
           </button>
         </div>
+        <p v-if="state.files === 'live'" data-test="live-files" class="text-xs opacity-70">
+          Files are shared live only: they reach people connected when you send them, and aren't kept for later.
+        </p>
         <p data-test="host-warning" class="text-xs opacity-70">
           Keep the link in your address bar private: anyone with it can post here.
         </p>

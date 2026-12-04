@@ -8,12 +8,18 @@ const socket = () => sockets.at(-1) as FakeSocket;
 const say = (message: object) => socket().receive(JSON.stringify(message));
 
 let received: unknown[][];
+let live: boolean[];
+let frames: ArrayBuffer[];
 
 function connect(hostToken?: string) {
 	return createEventConnection({
 		url: "ws://x/ws/event/abc",
 		hostToken,
-		onItems: (items) => received.push(items),
+		onItems: (items, isLive) => {
+			received.push(items);
+			live.push(isLive);
+		},
+		onFrame: (frame) => frames.push(frame),
 		openSocket: (url) => {
 			const s = new FakeSocket(url);
 			sockets.push(s);
@@ -25,6 +31,8 @@ function connect(hostToken?: string) {
 beforeEach(() => {
 	sockets = [];
 	received = [];
+	live = [];
+	frames = [];
 	vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
@@ -148,6 +156,43 @@ describe("event connection", () => {
 
 		host.post({ id: crypto.randomUUID(), data: "x" });
 		expect(host.state.notice).toBe("");
+	});
+
+	it("tells history apart from new posts", () => {
+		connect();
+		socket().open();
+		const item = { id: crypto.randomUUID(), data: "x", at: 1 };
+		say({ type: "items", items: [item] });
+		say({ type: "item", item });
+
+		expect(live).toEqual([false, true]);
+	});
+
+	it("knows whether files are stored or only shared live", () => {
+		const connection = connect();
+		socket().open();
+		expect(connection.state.files).toBe("stored");
+		say({ type: "welcome", host: false, state: "live", expiresAt: 5, attendees: 1, files: "live" });
+		expect(connection.state.files).toBe("live");
+	});
+
+	it("receives binary frames as bytes, and lets only the host send them", () => {
+		const attendee = connect();
+		expect(socket().binaryType).toBe("arraybuffer");
+		socket().open();
+		say({ type: "welcome", host: false, state: "live", expiresAt: 5, attendees: 1, files: "live" });
+		const data = new Uint8Array([1, 2, 3]).buffer;
+		socket().receiveBinary(data);
+		expect(frames).toEqual([data]);
+		expect(attendee.sendFrame(new Uint8Array(3))).toBe(false);
+
+		const host = connect(newSecret());
+		socket().open();
+		say({ type: "welcome", host: true, state: "live", expiresAt: 5, attendees: 1, files: "live" });
+		socket().bufferedAmount = 123;
+		expect(host.sendFrame(new Uint8Array([9]))).toBe(true);
+		expect(socket().sent.at(-1)).toEqual(new Uint8Array([9]));
+		expect(host.buffered()).toBe(123);
 	});
 
 	it("closes when asked and doesn't come back", () => {

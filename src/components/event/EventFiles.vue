@@ -9,6 +9,8 @@
         <progress :value="f.received" :max="f.size || 1" class="w-24 sm:w-40 accent-[var(--btn-color)]" />
         <span class="tabular-nums w-10 text-right">{{ percent(f) }}</span>
       </template>
+      <span v-else-if="f.status === 'missed'" class="opacity-70 shrink-0">Shared live, not kept</span>
+      <span v-else-if="f.live && f.status === 'failed'" class="text-red-700 shrink-0">Didn't arrive</span>
       <button v-else data-test="download-file" type="button" class="bg-btn-color rounded-full px-3 py-1 shrink-0"
         @click="$emit('download', f.id)">
         {{ f.status === "failed" ? "Try again" : "Download" }}

@@ -24,8 +24,10 @@
 		{ "tag": "v1", "new_sqlite_classes": ["Room"] },
 		{ "tag": "v2", "new_sqlite_classes": ["EventRoom"] }
 	],
-	// Event files, encrypted in the host's browser (event mode). Keys: events/<eventId>/<fileId>.
-	"r2_buckets": [{ "binding": "EVENT_FILES", "bucket_name": "pastedeck-events" }],
+	// Event files, encrypted in the host's browser (event mode). Optional: without this binding, events share
+	// files live only (to who is connected, nothing stored). To store them, enable R2, create the bucket, and add:
+	//   "r2_buckets": [{ "binding": "EVENT_FILES", "bucket_name": "pastedeck-events" }],
+	// Keys: events/<eventId>/<fileId>. See docs/code-review.md §7.7.
 	// At most 30 room connections per minute from one IP address (worker/http.ts).
 	// At most 3 new events per minute from one IP address (the binding only counts per 10 or 60 s). Turnstile is the main gate.
 	"ratelimits": [
