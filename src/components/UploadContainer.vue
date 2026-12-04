@@ -103,14 +103,12 @@ import ImageUploader from "./uploaders/ImageUploader.vue";
 import FileUploader from "./uploaders/FileUploader.vue";
 import TextUploader from "./uploaders/TextUploader.vue";
 import CodeUploader from "./uploaders/CodeUploader.vue";
-import Loader from "../components/reusables/Loader.vue";
 export default {
   components: {
     ImageUploader,
     FileUploader,
     TextUploader,
     CodeUploader,
-    Loader,
   },
   data() {
     return {

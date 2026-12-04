@@ -14,7 +14,7 @@
       </p>
 
       <p
-        v-highlightjs="sourcecode"
+        v-highlightjs
         v-if="paste.paste_type == 'code'"
         class="font-light w-full whitespace-pre-wrap"
       >
