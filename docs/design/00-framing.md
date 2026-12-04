@@ -1,6 +1,7 @@
 # Paste Deck UI rework: product framing
 
 **Status:** reviewed (December 2026). Decisions are in [§9](#9-decisions-december-2026); statements marked [A] are still unverified.
+**Visual direction (2026-12-04):** one look on every platform, the circuit board drawn like a terminal ([§9 Q6](#9-decisions-december-2026), [guidelines](guidelines/README.md)). Platform changes layout and input only.
 **Purpose:** the base the rest of the rework builds on: the research (Phase 0), the guidelines (Phase 1) and the prototypes (Phase 2). Every component, state and visual choice in later docs should trace back to a workflow here.
 
 **How to read it:** statements marked **[F]** are facts taken from the code or `docs/code-review.md`. Statements marked **[A]** are assumptions. They need you to confirm them, watch someone use the app, or measure them before anything is built on them.
@@ -157,8 +158,8 @@ Targets are **[A]**. They'll be measured with real users and real devices in Pha
 | W5: user notices an arrival without being told | 5 of 5 |
 | W9: user can say what went wrong and what to do, for each failure | 5 of 5 per failure state |
 | W8: attendee from scan to first download, on venue-like 3G | under 15 s |
-| Perceived nativeness (blind side-by-side against a native reference) | viewers can't pick the native one reliably |
-| Smoothness | 60 fps transfer and transition animations on a budget Android phone; INP under 200 ms |
+| Board legibility: from a screenshot, say who's here, which link is relayed and where each paste is | 5 of 5 |
+| Smoothness | 60 fps on the board and in sheets on a budget Android phone; INP under 200 ms |
 
 ## 7. Implications for the rework
 
@@ -171,7 +172,7 @@ These follow from the above, are still **[A]**, and are for discussion.
 5. **Delivery is visible:** per-peer state (connecting, direct, relayed) and per-paste "arrived on …".
 6. **Styled text must stay safe.** Use a small markdown subset rendered to an allow-listed node tree, never `v-html` of peer content. Code highlighting needs a local, lazy-loaded grammar set, chosen in Phase 0 (Shiki, Prism or the current highlight.js).
 7. **Event mode is a different mode, not a room with extras.** The host needs a projector-safe "presenter" layout that never shows the host link; attendees need a read-only feed.
-8. **Platform adaptation is mostly about behaviour:** navigation and back, sheets, pickers, haptics where they exist, safe areas and keyboard. The "Signature" skin varies the look, not the workflows.
+8. **Platform adaptation is about layout and input only:** navigation and back, sheets vs dialogs, pickers, share, haptics where they exist, safe areas, target sizes and keyboard. The look is the same everywhere (§9 Q6).
 
 ## 8. Out of scope for the rework
 
@@ -189,5 +190,8 @@ These follow from the above, are still **[A]**, and are for discussion.
 - **Q3 Recipients:** a send goes to **everyone in the room by default**, and the sender can pick one device instead. Needs per-peer sending in `send.ts` and per-peer delivery state in the UI.
 - **Q4 Test devices:** iPhone, Android phone, Mac. Windows/Linux and tablets are checked by emulation only.
 - **Q5 User tests:** **not before Phase 0.** We'll start from research and test the Phase 2 prototypes with people later. The [A]s in §2, §4 and §6 stay assumptions until then.
-- **Q6 Signature skin:** the app looks **native by default** (iOS, Android or desktop). The custom "Signature" look is an **option in settings**.
+- **Q6 Look:** ~~native by default, Signature as an option~~ (superseded 2026-12-04). **One look everywhere: the circuit board** ("Orbit" concept, circuit drawing), drawn like a terminal: no rounded corners, lines at 0°/45°/90°, progress in discrete steps, no shadows, glows or gradients, nothing moving while idle. Platform skins (iOS, Android, macOS, Windows looks) and the other concepts (Table, Lanes, other drawings) are dropped. Platform still decides layout and input.
 - **Q7 Styled text:** **the sender can format text** (a small toolbar and markdown shortcuts), and the receiver sees it formatted. Rendering stays an allow-listed subset; no peer HTML (§7.6).
+- **Q8 Themes:** **black and white by default** (Mono, follows light/dark). Opt-in themes: Phosphor (dark), Amber (dark), Paper (light), Signature colour (the user's hue). Every theme fills the same surface/line/ink ladders; status colours stay in every theme.
+- **Q9 Type:** **Google Sans Flex** for reading text, **Space Grotesk** for headings, labels, numbers, state words and the drawing; code in a real monospace. Both bundled (SIL OFL), never fetched.
+- **Q10 Copy:** **labels, not explanations.** No helper sentences, hints, legends or captions; only privacy and legally required lines; at most one sentence behind a tap.

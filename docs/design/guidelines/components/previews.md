@@ -1,355 +1,286 @@
 # Previews
 
-**Workflows:** W4, W5, W8 **Issues:** #40 (code language, formatted text), #34 (sender and time in the viewer header). Engineering findings below need issues of their own (blob types, ZIP listing, `contactUrl`).
+**Workflows:** W4, W5, W8. **Issues:** #40 (code language, formatted text), #34 (sender and time in the viewer header). Engineering findings below need issues of their own (blob types, ZIP listing, `contactUrl`).
 
 ## Job
 
-Lets the receiver see the whole of any paste at full size, safely, and act on it: copy code exactly, read formatted notes, zoom into a screenshot, play a clip, open a PDF, check what's inside a ZIP before saving, or save and share a file the way the platform expects.
+Let the receiver see any paste whole, safely, and act on it: copy code exactly, read formatted notes, zoom a screenshot, play a clip, open a PDF, check a ZIP before saving, save or share a file.
 
-Covers the **full viewer** and the **inline preview per kind**. The cards that open it are in [timeline](timeline.md); the event attendee feed uses the same viewer ([events](events.md)).
+Covers the **full viewer** and the **inline preview per kind**. Cards are in [timeline](timeline.md); the event attendee feed uses the same viewer ([events](events.md)).
 
 ## Anatomy
 
-Viewer, compact:
-
 ```
 ┌──────────────────────────────────────┐
-│ [✕]   Pixel 8 · 2 min        [⋯]     │ ← toolbar: close, sender + time, menu
-│ ┌──────────────────────────────────┐ │
-│ │ TypeScript ▾  [Wrap] [123] [·→]  │ │ ← kind toolbar (code only)
-│ ├──────────────────────────────────┤ │
-│ │  1 export async function retry…  │ │
-│ │  2   let lastError: unknown;     │ │ ← content stage (scrolls)
-│ │  3   for (let i = 0; …           │ │
-│ └──────────────────────────────────┘ │
-│ [   Copy   ]              3 of 12    │ ← bottom bar: primary, position
+│ [✕]  PIXEL 8 · 2 MIN           [⋯]   │ ← toolbar: close, sender · time (label face), menu
+│──────────────────────────────────────│ ← strong rule
+│ TYPESCRIPT ▾  [WRAP] [123] [·→]      │ ← kind toolbar (only kinds with options)
+│──────────────────────────────────────│
+│  1 export async function retry…      │
+│  2   let lastError: unknown;         │ ← stage (sunken well, scrolls by itself)
+│──────────────────────────────────────│
+│ [ Copy ]                    3 OF 12  │ ← bottom bar: primary action, position
 └──────────────────────────────────────┘
 ```
 
-Viewer, expanded (desktop): centred dialog up to 90vw × 90vh (`mac`: sheet attached to the window top), with ‹ › page buttons at the sides, and the same toolbar and bottom bar. Images and video use a dark stage (`scrim` at full opacity) on every skin.
-
 | Part | Notes |
 |---|---|
-| **Toolbar** | Close (`preview.close`; leading on iOS/Android, `mac`; trailing on `windows`), "{device} · {time}" or "You → {recipient}", menu (`menu` flag, same items as the card) |
-| **Kind toolbar** | Only where the kind has view options: code, text files, CSV, JSON, formatted text (Source toggle), images (zoom) |
-| **Stage** | The content. Scrolls by itself; the page behind never scrolls (`overscroll-behavior: contain`) |
-| **Bottom bar** | The kind's primary action (same as the card) and "{n} of {total}" |
-| **Page controls** | ‹ › buttons on desktop and on hover; swipe on touch for media only |
-| **Warnings strip** | Under the toolbar: hidden characters, program file, http link, archive warnings |
+| Container | Overlay surface, 1 px `--pd-color-border-strong`, square, no shadow. Compact: full-screen. Expanded: centred, up to 90vw × 90vh, with ‹ › at the sides. Images and video sit on a black stage in every theme |
+| Toolbar | Close (`preview.close`), "{device} · {time}" or "You → {recipient}", menu (same items as the card) |
+| Kind toolbar | Toggle buttons with text labels (label face, uppercase); pressed = inverse video. Code, text files, CSV, JSON, formatted text (Source), images (zoom) |
+| Stage | `--pd-color-surface-sunken` for text and code; `overscroll-behavior: contain` |
+| Bottom bar | The kind's primary action (same as the card) and "{n} OF {total}" in tabular numbers |
+| Warnings strip | Under the toolbar, warning icon + one label (see States). No explanations |
 
 ## Content and data
 
-Same sources as [timeline](timeline.md#content-and-data): the validated `ListedPaste`, `from`/`receivedAt` (#34), `language` and `format` (#40), `file_url` made by the receiver, `formatBytes`, `fileIcon`, `linkUrl`.
+Same sources as [timeline](timeline.md#content-and-data): the validated `ListedPaste`, `from`/`receivedAt` (#34), `language` and `format` (#40), the receiver-made `file_url`, `formatBytes`, `fileIcon`, `linkUrl`.
 
-**Engineering finding: blob types must be ours, not the sender's.** `src/pastes/list.ts` builds each Blob with the sender's `file_type`. A blob URL has our origin, so if a Blob typed `text/html` or `image/svg+xml` were ever opened as a page (a new tab, an iframe, `location`), the peer's script would run as Paste Deck and could read the stored room code. Rule for Phase 2: the receiver sets the Blob type from an allow-list, `safeBlobType(name, mime)`:
+**Blob types are ours, not the sender's.** A blob URL runs with Paste Deck's origin, so the receiver types every Blob with `safeBlobType(name, mime)` (`src/pastes/blobType.ts`):
 
-| Content | Blob type used |
+| Content | Blob type |
 |---|---|
-| Raster images (png, jpeg, gif, webp, avif, bmp, heic/heif) | Their own `image/*` type |
-| SVG | `image/svg+xml`, used **only** as `<img src>`; never navigated to |
-| Video, audio | Their own `video/*` / `audio/*` type |
+| Raster images (png, jpeg, gif, webp, avif, bmp, heic/heif) | Their `image/*` type |
+| SVG | `image/svg+xml`, **only** as `<img src>`; never navigated to |
+| Video, audio | Their `video/*` / `audio/*` type |
 | PDF | `application/pdf` |
-| Everything else, including HTML, XML, JS | `application/octet-stream` (text is decoded from the bytes, never from a URL) |
+| Everything else (HTML, XML, JS…) | `application/octet-stream`; text is decoded from bytes, never from a URL |
 
-Only PDFs are ever opened in a new tab. No other blob URL is navigated to.
+Only PDFs are ever opened in a new tab.
 
-### Fixtures and how the viewer handles each
+### Fixtures
 
-| Fixture | Viewer treatment |
+| Fixture | Treatment |
 |---|---|
-| `plain-short`, `plain-otp`, `plain-address`, `plain-paragraphs` | Plain text stage; one-time code shown at `largeTitle`, grouped for reading, copied exact |
-| `plain-whitespace` | Whitespace view switched on automatically, so `·` and `→` are visible; note `preview.text.whitespace-only` |
-| `link-long`, `link-bare` | Link stage: domain, full URL with the domain bold, Open and Copy link |
-| `link-mixed`, `link-email-phone` | Plain text with each link, address and number tappable separately |
-| `code-ts`, `code-python-tabs`, `code-stacktrace`, `code-json`, `code-shell`, `code-diff` | Code stage; tabs at width 4 and visible with whitespace on; stack trace and shell as "Plain text" unless the sender set a language; diff lines marked +/− with colour **and** the glyph |
-| `code-minified` | Longest line 30 KB > 5,000: plain monospace, not highlighted, wrap switched on automatically |
-| `large-json`, `large-log` | Over the 200 KB text limit, so in rooms they only arrive as files (composer's job); as files: text-file stage, virtualised, no highlighting (over 100 KB), JSON gets "Format" |
-| `markdown-notes`, `markdown-table` | Formatted stage; table scrolls sideways on a phone; the fence becomes a code block |
-| `intl-emoji`, `intl-rtl`, `intl-cjk`, `intl-combining` | `dir="auto"` per paragraph; `line-break: auto` (CJK rules from the browser); combining marks clipped to the stage, extra line height |
-| `hostile-html` | Literal text in the plain stage. In the formatted stage, raw HTML is text, `javascript:` link is plain text, the image is shown as its literal source |
-| `hostile-bidi` | Bidi controls revealed as markers, warnings strip, "Copy without hidden characters" in the menu |
-| `hostile-unbroken` | Wraps (`overflow-wrap: anywhere`); stage never scrolls sideways |
-| `image-photo-landscape`, `image-tiny`, `image-transparent` | Image stage: fit; the 16 px icon opens at 100 % (never upscaled beyond 8× when zoomed, `image-rendering: pixelated` above 2×); checkerboard behind transparency |
-| `image-screenshot-tall` (390×8000) | Aspect below 1:3: opens at **fit width** and scrolls vertically |
-| `image-panorama` (8000×500) | Fit width; pinch or zoom to pan |
-| `image-with-script.svg` | `<img>` only: script doesn't run, remote image doesn't load (images in `<img>` are in SVG's secure static mode) |
-| `image-photo.heic` | Safari shows it; Chrome and Firefox show the "can't preview" state with Save |
-| `video-720p.mp4`, `video-portrait.mov` | Native player, letterboxed in the dark stage; portrait fills the height |
-| `tone.wav` | Audio stage with native controls |
-| `document.pdf` | Not embedded. Card and viewer show the icon card; Open in a new tab (desktop) or Save (mobile) |
-| `archive.zip` | Entry list (3 items incl. `émoji-🎉.txt`), no extraction |
-| `data.csv` | Table: first 500 rows, sticky header, "Showing 500 of 5,000 rows" (5,000 data rows plus the header) |
-| `notes.md` | Formatted stage with a Source toggle |
-| `component.vue` | Code stage, language from the extension (Vue → HTML grammar) |
-| `no-extension` | Icon card, "No file type", Save |
-| `empty.txt` | Icon card, "Empty file", Save |
-| `invoice.pdf.exe` | Program icon (not PDF), `.exe` chip, warning strip, Save |
-| `ملف عربي.txt`, `🎉 party plan 🎉.txt`, long name | Full name in the toolbar title, wrapped, inside `<bdi>`; contents as a text file |
-| `size-medium-25mb.bin` | Unknown icon card, Save |
-| `many/` | Paging walks the batch ("3 of 40") |
+| `plain-*` | Plain stage; one-time code at large title size in the label face, grouped, copied exact |
+| `plain-whitespace` | Whitespace shown automatically; strip `preview.text.whitespace-only` |
+| `link-long`, `link-bare` | Link stage: domain, full URL (domain bold), Open, Copy link |
+| `link-mixed`, `link-email-phone` | Plain text, each link/address/number tappable |
+| `code-*` | Code stage; tabs width 4; stack trace and shell "Plain text" unless set; diff lines keep `+`/`−` glyphs |
+| `code-minified` | Over thresholds: plain, wrap on |
+| `large-json`, `large-log` | Arrive as files: text-file stage, virtualised, unhighlighted over 100 KB; JSON gets Format |
+| `markdown-notes`, `markdown-table` | Formatted stage; tables scroll sideways |
+| `intl-*` | `dir="auto"` per paragraph; extra line height for combining marks |
+| `hostile-html` | Literal text; formatted: raw HTML as text, no `javascript:` links, images as literal source |
+| `hostile-bidi` | Controls revealed as markers; strip; "Copy without hidden characters" |
+| `hostile-unbroken` | Wraps; never scrolls sideways |
+| `image-*` | Fit; tiny opens at 100 %; checkerboard behind alpha; tall (< 1:3) fit width and scroll |
+| `image-with-script.svg` | `<img>` only: no script, no remote load |
+| `image-photo.heic` | Safari shows it; elsewhere `CAN'T PREVIEW` + Save |
+| `video-*`, `tone.wav` | Native controls on the black stage |
+| `document.pdf` | Icon card; Open (desktop) / Save (phones) |
+| `archive.zip` | Entry list, no extraction |
+| `data.csv` | Table, first 500 rows, sticky header |
+| `notes.md`, `component.vue` | Formatted with Source; code by extension |
+| `no-extension`, `empty.txt`, `invoice.pdf.exe` | Icon card with chip and Save; program warning for `.exe` |
+| Long, RTL, emoji names | Full name in the toolbar, wrapped, in `<bdi>` |
+| `many/` | Paging walks the batch ("3 OF 40") |
 
 ## Inline preview per kind
 
 ### Plain text
 
-- `white-space: pre-wrap`, `overflow-wrap: anywhere`, `tab-size: 4`, `dir="auto"` on the stage. Fully selectable.
-- Menu adds **Show whitespace** (spaces `·`, tabs `→`, line ends `¶`), off by default except for whitespace-only pastes.
-- Text in rooms is at most 200 KB (`MAX_CONTROL_BYTES`). Above 2,000 lines the stage renders lines virtually (only visible lines in the DOM).
-- Bidi controls are **not** revealed in plain text: right-to-left text uses RLM/LRM legitimately. They're revealed in code and file names only.
+`white-space: pre-wrap`, `overflow-wrap: anywhere`, `tab-size: 4`, `dir="auto"`, selectable. Menu: **Show whitespace** (`·` `→` `¶`). Over 2,000 lines, render virtually. Bidi controls are not revealed in plain text (RTL uses them legitimately), only in code and file names.
 
 ### Formatted text
 
-Rendered from a parsed tree to Vue elements by our own render function. **Never `v-html`, never a library's HTML output.** Unknown nodes render as their literal source text.
+Rendered from a parsed tree by our own render function. **Never `v-html`, never a library's HTML.** Unknown nodes render as literal source.
 
-| Allowed node | Renders as | Limits |
+| Allowed | Renders as | Limits |
 |---|---|---|
-| Paragraph, line break | `<p>`, `<br>` | — |
-| Heading 1–3 (4–6 become 3) | Styled `<h3>`–`<h5>` inside the viewer; sizes `title`, `headline`, `body` semibold | Never larger than `title` |
-| Strong, emphasis, strikethrough | `<strong>`, `<em>`, `<s>` | — |
-| Inline code | `<code>` on `surfaceSunken` | — |
-| Code block (fenced) | The code stage, using the fence's language if it's in our list | Same thresholds as code |
-| Blockquote | `<blockquote>` with a leading rule | Depth ≤ 3 |
-| Lists, ordered and unordered, task lists | `<ul>`/`<ol>`; task boxes as read-only icons | Depth ≤ 4; deeper becomes text |
-| Link | `<a>` only if `linkUrl(href)` (or `contactUrl`) returns a URL; `rel="noopener noreferrer" target="_blank"`. Otherwise the link text as plain text | The real domain is shown on hover/long-press and in the accessible name: "{text}, link to {domain}" |
-| Table (GFM) | `<table>` in a horizontal scroller; cells inline-only | 50 columns, 500 rows |
-| Thematic break | `<hr>` | — |
-| **Not allowed** | Raw HTML (shown as text), images (shown as their literal `![alt](url)`, nothing loads), footnotes, HTML entities beyond the standard set | — |
+| Paragraph, break | `<p>`, `<br>` | — |
+| Heading 1–3 (4–6 → 3) | `<h3>`–`<h5>` in the label face, at most title size | — |
+| Strong, emphasis, strike | `<strong>`, `<em>`, `<s>` | — |
+| Inline code | `<code>` in `--pd-font-code` on sunken | — |
+| Fenced code | The code stage | Code thresholds |
+| Blockquote | 3 px left rule in `--pd-color-border-strong` | Depth ≤ 3 |
+| Lists, task lists | `<ul>`/`<ol>`; square markers; task boxes as read-only square icons | Depth ≤ 4 |
+| Link | `<a>` only if `linkUrl`/`contactUrl` returns a URL; `noopener noreferrer`, new tab; else plain text | Name: "{text}, link to {domain}" |
+| Table (GFM) | `<table>` with 1 px rules, horizontal scroller | 50 columns, 500 rows |
+| Rule | `<hr>` 1 px `--pd-color-border` | — |
+| **Not allowed** | Raw HTML (text), images (literal `![alt](url)`, nothing loads), footnotes | — |
 
-- **Parser (open, measure in Phase 2):** `marked`'s lexer only (its tokens, not its HTML renderer), about 12 KB gzip (U), lazy-loaded with the first formatted paste. Alternative: `micromark` + `mdast-util-from-markdown` with GFM, about 30 KB gzip (U), stricter CommonMark. Either way the renderer is ours.
-- Nesting deeper than 8 levels is flattened to text before rendering (no deep recursion on hostile input).
-- **Source toggle** in the kind toolbar shows the markdown as plain text.
-- What the sender can produce is the composer's job ([composer](composer.md)); the receiver renders this subset whatever arrives.
+Parser **(open)**: `marked`'s lexer only (~12 KB gzip (U)), or `micromark` + GFM (~30 KB (U)); lazy-loaded. Nesting over 8 levels is flattened. **Source** toggle shows the markdown.
 
 ### Code
 
-**Highlighter decision: highlight.js v11**, core plus one lazily loaded chunk per language, run in a Web Worker. Drop the `vue3-highlightjs` wrapper and its directive.
+**highlight.js v11**, core plus one lazy chunk per language, in a Web Worker. Classes (`hljs-*`) map to theme tokens: in Mono and Paper, syntax is shown by weight and ink level (primary, secondary, muted for comments) rather than hue; Phosphor and Amber use their single ink at three levels; Signature colour may use its accent for keywords. Every syntax colour ≥ 4.5:1 on `--pd-color-surface-sunken`, except comments in `--pd-color-text-secondary` (still ≥ 4.5:1). Font: `--pd-font-code`.
 
-| | highlight.js v11 | Prism 1 | Shiki |
-|---|---|---|---|
-| Core size (gzip, approx. (U)) | ~8 KB | ~2 KB | ~10 KB core **plus** a regex engine: Oniguruma WASM ~230 KB, or the JS engine (smaller, some grammars unsupported) |
-| Per language (gzip, approx. (U)) | 0.5–3 KB | 0.3–2 KB | TextMate JSON grammars, ~10–60 KB each |
-| Theming | CSS classes (`hljs-*`) mapped to our tokens per skin and scheme | CSS classes | Inline styles per theme, or a CSS-variables theme |
-| Language detection | Yes (`highlightAuto`) | No | No |
-| Speed on large input | Good; synchronous, fine in a worker | Good | Slowest; best at build time |
-| Maintenance | Active | v1 in maintenance, v2 unreleased for years | Active |
-| Fidelity | Good | Good | Best (VS Code grammars) |
-
-Why highlight.js: it's already in the app, it themes through classes (so each skin's tokens drive the colours with no theme files), it's small per language, and it has detection, which the **composer** uses to suggest a language when sending (W4). Shiki's fidelity isn't worth roughly 10× the bytes on a budget phone (principle 9). Numbers to be measured against the budget in [17-accessibility-performance](../17-accessibility-performance.md).
-
-Rules:
-
-1. **Language chip** from `language` (#40), validated against our bundled list. Missing or unknown: "Plain text". **The receiver doesn't auto-detect** (detection is slow on large input and guesses wrong on short input); the chip is a menu, "Highlight as…", so the receiver can pick one.
-2. **Bundled languages** (one lazy chunk each): bash/shell, C, C++, C#, CSS, diff, Dockerfile, Go, HTML/XML (also Vue), INI/TOML, Java, JavaScript, JSON, Kotlin, Markdown, PHP, Python, Ruby, Rust, SQL, Swift, TypeScript, YAML. **(open)** final list.
-3. **Thresholds** (the one set used by the composer, the cards and the viewer; [17 §6.5](../17-accessibility-performance.md#65-large-text-and-code)): highlight only if the text is ≤ 100 KB, ≤ 5,000 lines **and** its longest line ≤ 5,000 characters. Otherwise plain monospace with `preview.code.too-long`. Highlighting always runs in the worker with a 500 ms budget; if it runs over, plain text stays. Cards highlight only their first 8 lines.
-4. **Line numbers** (`preview.line-numbers`) on by default in the viewer, in a separate gutter column with `user-select: none`, so selecting and copying never includes them. Toggle in the kind toolbar.
-5. **Wrap** (`preview.wrap`) off by default; switched on automatically when the longest line is over 1,000 characters (minified code). The choice is remembered on the device as a preference.
-6. **Whitespace:** `tab-size: 4`; **Show whitespace** toggle (`·`, `→`); trailing spaces always shown faintly (the Python fixture has them).
-7. **Copy is exact:** `text_content` byte for byte. Nothing in the pipeline converts quotes, dashes or line endings (fixture `code-shell`).
-8. **Hidden characters (Trojan Source):** U+202A–202E, U+2066–2069, U+200E, U+200F, U+061C, and zero-width U+200B, U+2060, U+FEFF (except a leading BOM) are drawn as visible markers (`⟨RLO⟩`, `⟨LRI⟩`, `⟨ZWSP⟩`) in the `warning` colour with a dotted outline, in the card and the viewer. Warnings strip: `preview.code.hidden-characters`. Copy stays exact; the menu adds "Copy without hidden characters". Fixture `hostile-bidi`.
-9. **Diff:** added/removed lines get a `success`/`danger` tinted background **and** keep their `+`/`−` glyph; colour is never the only signal.
-10. **JSON:** "Format" button when the text parses as JSON and is ≤ 5 MB (parsed in the worker); shows the pretty-printed version, copy still copies what was sent unless "Copy formatted" is chosen from the menu. A tree view is **(open)**, not in the first version.
-11. **Search (open):** above 2,000 lines the stage is virtualised, so the browser's find can't see hidden lines. An in-viewer search (⌘/Ctrl+F while the viewer is focused) is proposed for text files and logs; needs a decision on v1 scope.
+1. **Language chip** from `language` (#40), validated; unknown: "PLAIN TEXT". The receiver doesn't auto-detect; the chip is a menu "Highlight as…".
+2. **Bundled languages** **(open: final list)**: bash, C, C++, C#, CSS, diff, Dockerfile, Go, HTML/XML (also Vue), INI/TOML, Java, JavaScript, JSON, Kotlin, Markdown, PHP, Python, Ruby, Rust, SQL, Swift, TypeScript, YAML.
+3. **Thresholds** ([17 §6.5](../17-accessibility-performance.md#65-large-text-and-code)): highlight only if ≤ 100 KB, ≤ 5,000 lines and longest line ≤ 5,000 characters; else plain with `preview.code.too-long`. Worker budget 500 ms. Cards highlight only their first 8 lines.
+4. **Line numbers** on by default, separate gutter, `user-select: none`.
+5. **Wrap** off by default; on automatically when the longest line is over 1,000 characters; remembered.
+6. **Whitespace:** `tab-size: 4`; Show whitespace toggle; trailing spaces always shown faintly (muted).
+7. **Copy is exact**, byte for byte.
+8. **Hidden characters:** U+202A–202E, U+2066–2069, U+200E, U+200F, U+061C, U+200B, U+2060, U+FEFF (except a leading BOM) drawn as markers (`⟨RLO⟩`, `⟨ZWSP⟩`) with a dotted `--pd-color-warning` outline. Menu: "Copy without hidden characters".
+9. **Diff:** `+`/`−` glyphs always; added/removed lines get a 3 px left rule in success/danger. No tinted fills.
+10. **JSON:** Format when it parses and ≤ 5 MB (in the worker); Copy copies what was sent unless "Copy formatted". Tree view **(open)**.
+11. **Search (open):** over 2,000 lines the stage is virtualised; an in-viewer ⌘/Ctrl+F is proposed.
 
 ### Link
 
-- **Domain first:** `URL.hostname` of the `linkUrl` result in `type.title`, `www.` dropped. Under it the full URL in monospace, wrapped, selectable, with the hostname part in bold. Taking the hostname from the parsed URL defeats `https://bank.com@evil.example/` tricks.
-- Notes in the warnings strip: "Not secure (http)" for http; "This link has a user name before the address" when `URL.username` is set; for international domains, the browser's punycode form (`xn--…`) is shown and the Unicode form is offered on tap. **(open)** whether to show Unicode by default for single-script names.
+- Domain first: `URL.hostname` of the `linkUrl` result, `www.` dropped, in the label face. Under it the full URL in `--pd-font-code`, wrapped, hostname bold.
+- Strip labels: `NOT SECURE (HTTP)`; "User name before the address · site is {domain}" when `URL.username` is set; punycode shown, Unicode on tap **(open: Unicode by default for single-script names)**.
 - **Open** = `window.open(linkUrl(text), "_blank", "noopener,noreferrer")`. **Copy link** copies the `linkUrl` result.
-- **No fetching:** no favicon, no title, no preview image, no redirect resolution (principle 8, framing §8).
-- **`mailto:` / `tel:` decision: yes.** Email addresses and phone numbers in text are tappable through `contactUrl`, a sibling of `linkUrl` that returns only `mailto:` or `tel:` for strictly matching tokens. They hand off to the user's own apps and contact nothing. Never through `linkUrl`.
+- No fetching: no favicon, title, image or redirect resolution.
+- `mailto:` / `tel:` via `contactUrl` only, for strictly matching tokens.
 
 ### Image (incl. SVG)
 
-- **Only** `<img src="{blob URL}" decoding="async">`. Never inline SVG markup, `<object>`, `<embed>`, `<iframe>`, CSS `background-image` from a sender value, or a new tab. Same for SVG.
-- **Transparency:** a checkerboard of `surface` and `surfaceSunken` (8 px squares) behind images whose format can have alpha (png, webp, gif, avif, svg), so it works in light and dark.
-- **Fit rules:** default "fit" (contain). Aspect below 1:3 (tall screenshots): fit width and scroll. Images smaller than the stage open at 100 %, never upscaled until the user zooms.
-- **Zoom:** pinch, double-tap / double-click (fit ↔ 100 %, or 2× if fit is already ≥ 100 %), ⌘/Ctrl + scroll or trackpad pinch, `+` `−` `0` keys. Range: fit to 8× natural size. Drag pans when zoomed. Implemented with `transform` on the image and `touch-action: none` on the stage only.
-- **EXIF orientation:** applied by the browser (`image-orientation: from-image`, the default in current engines). We read dimensions from `naturalWidth/Height` after decode, which are already oriented. "Copy image" draws the decoded image, so it keeps the orientation (U, check on iOS).
-- **Very large images:** a 100 MB PNG decodes to gigabytes. Images over 4 MP get a card thumbnail at ≤ 2× its display size with `createImageBitmap(blob, { resizeWidth })` ([17 §6.6](../17-accessibility-performance.md#66-memory)); the viewer decodes full size only on open.
-- Metadata (EXIF location) isn't shown or stripped: the receiver gets the sender's file as is. Warning the *sender* is a composer question.
+- Only `<img src="{blob}" decoding="async">`. Never inline SVG, `<object>`, `<embed>`, `<iframe>`, sender-controlled `background-image`, or a new tab.
+- Transparency: 8 px checkerboard of `--pd-color-surface` and `--pd-color-surface-sunken` (square, no gradient).
+- Fit: contain; aspect below 1:3 fits width and scrolls; smaller than the stage opens at 100 %.
+- Zoom: pinch, double-tap/click (fit ↔ 100 %, or 2×), ⌘/Ctrl + scroll, `+` `−` `0`. Fit to 8×; `image-rendering: pixelated` above 2×. `transform` on the image; `touch-action: none` on the stage only. Zoom level shown as `200%`.
+- Over 4 MP: card thumbnail via `createImageBitmap(blob, { resizeWidth })`; full decode only in the viewer.
+- EXIF orientation by the browser; metadata neither shown nor stripped.
 
 ### HEIC
 
-- Try `<img>` first: Safari shows HEIC. On `error`, show `preview.image.unsupported` with **Save** primary.
-- No bundled HEIC decoder in the first version (a libheif WASM build is around 1 MB (U)). **(open)** a lazy decoder if Android or desktop receivers hit this often.
+`<img>` first; on `error`, `preview.image.unsupported` with Save. No bundled decoder **(open)**.
 
 ### Video and audio
 
-- Native elements only: `<video controls playsinline preload="metadata">` and `<audio controls preload="metadata">`, blob URL as `src`. Native controls match the platform with no work.
-- **Poster:** cards show the first frame (`#t=0.1` on the blob URL, `preload="metadata"`, muted, no controls) and the duration from `loadedmetadata`.
-- The viewer starts playing on open (the tap was the user's choice). No autoplay anywhere else; arrivals never make sound.
-- Portrait video fills the stage height; landscape fills the width; letterboxed on the dark stage.
-- **Can't play** (codec unsupported, e.g. HEVC `.mov` in Firefox): on `error`, `preview.media.unsupported` with Save.
-- Picture-in-picture and fullscreen come from the native controls; we don't add our own.
+Native `<video controls playsinline preload="metadata">` / `<audio controls preload="metadata">`. Cards show the first frame (`#t=0.1`) and duration. The viewer plays on open; no autoplay elsewhere; arrivals never make sound. On `error`: `preview.media.unsupported` with Save. Native fullscreen and PiP only.
 
 ### PDF
 
-**Decision: don't embed. Open in a new tab on desktop; Save on phones.**
-
-| Option | Why not / why |
-|---|---|
-| `<iframe>`/`<embed>` of the blob | The frame is same-origin with Paste Deck (blob URLs inherit our origin), so the page and the peer's document share an origin boundary we don't control. Support is also poor: Android Chrome can't render PDFs inline, iOS shows only the first page in a frame |
-| Bundled pdf.js | Correct and sandboxable, but several hundred KB gzip (U) plus a worker. Not worth it for one preview type |
-| **New tab, blob typed `application/pdf`** (desktop) | The browser's own PDF viewer runs outside our page (Chrome's in its own extension origin, Firefox's pdf.js with sandboxed scripting, Safari's PDFKit without scripts) (U). Our tab and list stay as they were. `noopener` |
-| **Save** (iOS, Android) | Android Chrome downloads PDFs anyway; iOS gets the share sheet with "Save to Files" and "Open in Books" |
-
-The PDF card and viewer show the icon, name and size (and page count **(open)**, which needs parsing). A first-page thumbnail would need pdf.js; not in the first version.
+**Don't embed.** New tab with the `application/pdf` blob on desktop (the browser's viewer runs outside our page), Save on phones. An iframe would share our origin; pdf.js is too heavy. Card and viewer show icon, name, size; page count **(open)**.
 
 ### CSV and JSON
 
-- **CSV / TSV (decision: table, first 500 rows):** parsed in the worker with an RFC 4180 parser (quoted fields, embedded newlines), delimiter guessed from the first line (comma, semicolon, tab). Sticky header row (toggle "First row is a header", on by default), horizontal scroll, max 50 columns, cells as plain text with `dir="auto"`. `preview.csv.truncated` Formulas (`=…`) are just text; nothing is evaluated.
-- **JSON files:** the code stage with JSON highlighting and "Format" (above). Tree view **(open)**.
-- Text files of any kind are decoded with `TextDecoder("utf-8")`; if more than 1 % of the first 4 KB decodes to U+FFFD, the file is treated as binary (icon card). Files up to 1 MB are previewed whole (virtualised above 2,000 lines); bigger ones show the first 1 MB with `preview.text.truncated` ([17 §6.5](../17-accessibility-performance.md#65-large-text-and-code)).
-- `.md` files use the formatted stage with a Source toggle; `.html`, `.svg` opened as text, and code files use the code stage by extension. HTML is never rendered.
+- **CSV/TSV:** RFC 4180 parse in the worker, delimiter guessed, first 500 rows, sticky header (toggle "HEADER ROW", on), max 50 columns, cells plain text `dir="auto"`, 1 px subtle rules between rows. Formulas are text.
+- **JSON files:** code stage + Format.
+- Text files decode as UTF-8; > 1 % U+FFFD in the first 4 KB = binary (icon card). Up to 1 MB whole (virtualised over 2,000 lines); bigger show the first 1 MB.
+- `.md` formatted with Source; code files by extension; HTML never rendered.
 
 ### Archive
 
-**Decision: list ZIP entries, never extract.**
-
-- Listing reads only the end-of-central-directory record and the central directory, which store names and sizes; nothing is decompressed, so there's no zip-bomb risk from listing. Bounds: central directory ≤ 4 MB, at most 2,000 entries read ("and {n} more"), names cut at 255 characters.
-- Shows each entry's path and uncompressed size as **claimed by the archive** (not trusted for anything but display), names in `<bdi>` with bidi controls revealed, UTF-8 names when flagged (the fixture's `émoji-🎉.txt`), CP437 otherwise.
-- Warnings strip: "Expands to {size}" when claimed total / file size > 100 (a likely zip bomb); "Contains paths that point outside the folder" for `..` or absolute paths; program files inside are counted ("Contains 2 program files").
-- No "open one entry" (that needs inflating untrusted data). **(open)** later, with a size cap.
-- 7z, rar, tar, gz and others: icon card and Save.
-- Parser is about 100 lines of our own code with tests over hostile archives. **(open)** whether this is worth it in the first version, or whether the icon card is enough.
+**List ZIP entries, never extract.** Read only the end-of-central-directory and central directory (≤ 4 MB, ≤ 2,000 entries, names cut at 255). Show path and claimed size in a dense [PList](list.md) (names in `<bdi>`, bidi revealed; UTF-8 when flagged, else CP437). Strip labels: `EXPANDS TO {size}` (ratio > 100), `PATHS OUTSIDE THE FOLDER`, `{n} PROGRAM FILES`. No opening entries **(open)**. 7z, rar, tar, gz: icon card. Parser ~100 lines of our own **(open: worth it in v1?)**.
 
 ### Unknown, no extension, double extension, programs, empty
 
-- The **last** extension decides the kind and is shown as a chip (`.exe` for `invoice.pdf.exe`). Bidi controls in the name are revealed (see [timeline truncation](timeline.md#truncation)), so `invoice‮fdp.exe` can't pose as a PDF.
-- **No extension:** `preview.file.no-type` chip, generic icon. We don't guess from the bytes in the first version.
-- **Program files** (list in [timeline](timeline.md#kinds-and-card-anatomy)): warning strip `preview.file.program`. Save isn't blocked and isn't behind a dialog: the warning is enough, and the OS adds its own.
-- **Empty file (0 bytes):** `preview.file.empty`, no preview, Save still offered.
-- All of these: icon card in the viewer with name (full, wrapped), size via `formatBytes`, kind, and Save. Unknown kinds add `preview.cant-preview`.
+- The **last** extension decides the kind and shows as a square chip (`.EXE` for `invoice.pdf.exe`); bidi controls in names revealed.
+- No extension: `NO FILE TYPE`. Program files: strip `preview.file.program`; Save not blocked. Empty: `EMPTY FILE`, Save offered.
+- All: icon card with full name, size (`formatBytes`), kind, Save; unknown kinds add `CAN'T PREVIEW`.
 
 ## Saving and sharing out
 
-Save follows the `save` flag (11-adaptation §2, PR §7). Always from a user gesture.
+Save follows the `save` flag ([11 §5](../11-adaptation.md#5-behaviour-flags)), always from a gesture.
 
 | Platform | Save does | Feedback (`status`) |
 |---|---|---|
-| iOS (incl. installed) | `navigator.share({ files: [file] })` when `canShare` allows → system sheet with "Save Image" / "Save to Files"; fallback `<a download>` | Nothing on success (the sheet is the feedback); `preview.save-failed` if the share rejects other than by cancel |
-| iOS images | Also the system long-press on the `<img>` ("Save to Photos"); `-webkit-touch-callout` is left on for images | — |
-| Android | `<a download="{safe name}" href="{blob}">` → Downloads | `timeline.download-started`: "Download started" (we can't know it finished) |
-| Desktop Chromium | `showSaveFilePicker({ suggestedName })` then write the bytes; picker cancelled = nothing happens | `timeline.saved`: "Saved {name}" |
-| Other desktop (Safari, Firefox) | `<a download>` | "Download started" |
-| Many files | See [timeline: many files](timeline.md#many-files-from-one-send) | "Saved {n} files" / "Downloads started" |
+| iOS | `navigator.share({ files })` when `canShare` → system sheet; fallback `<a download>`. Long-press on images stays on | Nothing on success; `preview.save-failed` on rejection other than cancel |
+| Android | `<a download>` → Downloads | `timeline.download-started`: "Download started" |
+| Desktop Chromium | `showSaveFilePicker({ suggestedName })`; cancel = nothing | `timeline.saved`: "Saved" |
+| Other desktop | `<a download>` | "Download started" |
+| Many files | [timeline: many files](timeline.md#many-files-from-one-send) | "Saved 4 files" |
 
-**Safe file name** for saving: strip path separators, control characters and bidi controls, trim leading dots and trailing spaces and dots, cut at 255 bytes keeping the extension. The browser sanitises again.
+**Safe name:** strip separators, control and bidi characters, leading dots, trailing spaces/dots; cut at 255 bytes keeping the extension.
 
-**Share out** ("Share…" in the menu) only where `navigator.canShare(payload)` is true; hidden otherwise (Firefox desktop, Linux):
-
-| Kind | Payload |
-|---|---|
-| Text, code, formatted | `{ text }` (the exact text; formatted sends the markdown source) |
-| Link | `{ url: linkUrl(text) }` |
-| Image, file | `{ files: [new File([bytes], safeName, { type: safeBlobType })] }` |
-
-Sharing a PDF into another app is also the iOS way to "open" it.
+**Share out** ("Share…" in the menu) only where `navigator.canShare(payload)`: text/code/formatted `{ text }`; link `{ url: linkUrl(text) }`; image/file `{ files: [File(bytes, safeName, safeBlobType)] }`.
 
 ## States
 
-| State | Trigger | What the user sees | What they can do | Copy |
+Strip and notice copy is labels only ([16-content](../16-content.md) keys).
+
+| State | Trigger | Shows | Can do | Copy |
 |---|---|---|---|---|
-| Open | Card tapped, Enter, or Play/View primary | Viewer with the paste | Primary, menu, page, close | — |
-| Loading a lazy part | Highlighter, parser or CSV worker not loaded yet | Plain monospace/plain text at once; highlighting fades in when ready (no spinner for text) | Read, copy | — |
-| Too long to colour | Over the code thresholds | Plain monospace, note in the kind toolbar | Wrap, copy | `preview.code.too-long`: "Too long to colour. Showing plain text." |
-| Hidden characters | Bidi or zero-width controls in code or a file name | Markers and warnings strip | Copy exact or without them | `preview.code.hidden-characters`: "This code contains hidden characters that change how it reads. They're marked." |
-| Whitespace only | Trimmed text empty | Whitespace shown | Copy | `preview.text.whitespace-only`: "Only spaces and line breaks" |
-| Image can't be shown | `<img>` error (HEIC, corrupt) | Icon card | Save | `preview.image.unsupported`: "This browser can't show this image. Save it to open it." |
-| Can't play | `<video>`/`<audio>` error | Icon card | Save | `preview.media.unsupported`: "Can't play this here. Save it to open it." |
-| PDF | `.pdf` | Icon card | Open (desktop), Save (mobile) | `preview.pdf.open`: "Open", `preview.pdf.hint`: "Opens in a new tab" |
-| CSV truncated | > 500 rows | Table and a line under it | Save | `preview.csv.truncated`: "Showing 500 of {count} rows. Save it to see everything." |
-| Text file truncated | > 1 MB | First 1 MB | Save | `preview.text.truncated`: "Showing the first 1 MB. Save it to see everything." |
-| Binary in a text file | > 1 % replacement characters | Icon card | Save | `preview.file.binary`: "This file isn't text, so there's nothing to show." |
-| Archive listed | `.zip` | Entry list | Save | `preview.archive.count`: "{count} items, {size} unpacked" |
-| Archive warnings | Ratio > 100, unsafe paths | Warnings strip | Save | `preview.archive.bomb`: "Expands to {size}", `preview.archive.paths`: "Contains paths that point outside the folder" |
-| Archive unreadable | Bad or over-limit directory | Icon card | Save | `preview.archive.unreadable`: "Can't list what's inside." |
-| Program file | Program extension | Warnings strip | Save | `preview.file.program`: "Program file (.{ext}). Only open it if you trust {device}." |
+| Open | Card tapped, Enter, View | Viewer | Primary, menu, page, close | — |
+| Lazy part loading | Highlighter/parser not loaded | Plain text at once; colour layer swaps in | Read, copy | — |
+| Too long to colour | Over thresholds | Plain; label in kind toolbar | Wrap, copy | `preview.code.too-long`: "Plain text · too long to colour" |
+| Hidden characters | Bidi/zero-width in code or name | Markers + strip | Copy exact or without | `preview.code.hidden-characters`: "Hidden characters" |
+| Whitespace only | Trimmed empty | Whitespace shown | Copy | `preview.text.whitespace-only`: "Only whitespace" |
+| Image can't show | `<img>` error | Icon card | Save | `preview.image.unsupported`: "Can't preview" |
+| Can't play | media error | Icon card | Save | `preview.media.unsupported`: "Can't play here" |
+| PDF | `.pdf` | Icon card | Open / Save | `preview.pdf.open`: "Open" |
+| CSV truncated | > 500 rows | Table + count | Save | `preview.csv.truncated`: "500 of 5,000 rows" |
+| Text truncated | > 1 MB | First 1 MB | Save | `preview.text.truncated`: "First 1 MB" |
+| Binary | > 1 % U+FFFD | Icon card | Save | `preview.file.binary`: "Not text" |
+| Archive listed | `.zip` | Entry list | Save | `preview.archive.count`: "{count} items · {size}" |
+| Archive warnings | Ratio > 100, unsafe paths | Strip | Save | `preview.archive.bomb`: "Expands to {size}", `preview.archive.paths`: "Paths outside the folder" |
+| Archive unreadable | Bad directory | Icon card | Save | `preview.archive.unreadable`: "Can't list contents" |
+| Program file | Program extension | Strip | Save | `preview.file.program`: "Program file · .{ext}" |
 | Empty file | 0 bytes | Icon card | Save | `preview.file.empty`: "Empty file" |
-| No extension | No dot | Icon card, chip | Save | `preview.file.no-type`: "No file type" |
-| http link | `linkUrl` gives `http:` | Strip | Open, copy | `preview.link.http`: "Not secure (http)" |
-| Link with user name | `URL.username` set | Strip | Open, copy | `preview.link.user-info`: "This link has a user name before the address. The site is {domain}." |
-| Copied / saved / failed | Actions | `status` flag, as in [timeline](timeline.md#states) | — | `app.copied`, `timeline.saved`, `preview.save-failed`: "Couldn't save. Try again." |
-| Preview failed | Worker or parser threw | Icon card | Save | `preview.failed`: "Couldn't show this preview. Save the file to open it." |
-| Pasted removed while open | Cap or Remove elsewhere | Viewer stays until closed; paging skips it | Save it | — |
-| First / last | Paging at an end | The ‹ or › control is hidden | — | — |
-| Zoomed | Zoom > fit | Paging by swipe disabled; pan enabled | Double-tap to fit | — |
-| Offline | `offline` | No change; everything here is local | All | — |
-| Reduced motion | Setting | Cross-fades instead of shared-element and slides | — | — |
+| No extension | No dot | Icon card | Save | `preview.file.no-type`: "No file type" |
+| http link | `http:` | Strip | Open, copy | `preview.link.http`: "Not secure (http)" |
+| User name in link | `URL.username` | Strip | Open, copy | `preview.link.user-info`: "Site is {domain}" |
+| Copied / saved / failed | Actions | Inline label swap (2 s) | — | `app.copied`, `timeline.saved`, `preview.save-failed`: "Couldn't save" |
+| Preview failed | Worker/parser threw | Icon card | Save | `preview.failed`: "Can't preview" |
+| Paste removed while open | Cap or Remove | Viewer stays; paging skips it | Save | — |
+| First / last | Paging at an end | ‹ or › hidden | — | — |
+| Zoomed | > fit | Swipe paging off; pan on | Double-tap to fit | — |
+| Offline | `offline` | No change (all local) | All | — |
+
+*Prototype gap:* the prototype viewer (`OrbitRoom.vue` `.viewer`) is a bare image overlay; build the anatomy above.
 
 ## Behaviour
 
-1. **Opening.** The viewer opens through the `overlay` flag at its largest size: iOS large-detent sheet for text, code and files, full-screen cover for images and video; Android full-screen dialog on compact, centred dialog on medium and up; desktop centred dialog (`mac`: window sheet). It pushes a history entry (`back` flag).
-2. **Closing.** Close button, Esc, system back / swipe, tap on the scrim (desktop), or drag down on touch (images and video at fit, and sheet content scrolled to the top). Focus returns to the card that opened it.
-3. **Paging.** ‹ › walk the timeline in its order, respecting the active filter, and within a batch when opened from a group card. Keys: ← / → and J / K. When focus is inside a horizontally scrollable code stage, ← / → scroll it; J / K still page. Swipe left/right pages only on image and video stages at fit (code and tables scroll sideways). Paging replaces the history entry rather than adding one, so back always closes.
-4. **Selection.** Text and code are selectable; long-press selection on touch isn't blocked (`-webkit-touch-callout` and `user-select` left alone on the stage).
-5. **Primary action** is the same as on the card and stays in the bottom bar within thumb reach.
-6. **Links in text** open via `linkUrl`/`contactUrl` in a new tab or app; the viewer stays open.
-7. **Workers.** Highlighting, CSV parsing, JSON formatting and ZIP listing run in one lazily created worker. Results are cached per paste id for the session and dropped with the paste.
-8. **Nothing loads from outside.** No preview of any kind makes a network request (checked in tests).
+1. **Opening:** `overlay` at full size (compact full-screen, expanded centred dialog). Pushes a history entry.
+2. **Closing:** Close, Esc, system back, scrim tap (expanded), or drag down on touch (media at fit; text scrolled to top). Focus returns to the card.
+3. **Paging:** ‹ › and ← → / J K walk the timeline order (within a batch when opened from a group card). In a horizontally scrollable code stage ← → scroll; J K still page. Swipe pages only media at fit. Paging replaces the history entry.
+4. **Selection** not blocked on the stage.
+5. **Primary action** = the card's, in the bottom bar.
+6. **Links** open via `linkUrl`/`contactUrl`; viewer stays.
+7. **Workers:** highlighting, CSV, JSON, ZIP in one lazily created worker; results cached per paste id.
+8. **Nothing loads from outside.**
 
-## Skin differences
+## Platform differences
 
-| Aspect | ios | android | desktop (mac/windows) | signature |
-|---|---|---|---|---|
-| `overlay` | Sheet (large detent) for text/files; full-screen cover for media; grabber | Full-screen dialog (compact), dialog (medium+) | Centred dialog; `mac` window sheet; Esc | As family |
-| Close position | Leading "Done"/✕ | Leading ✕ (top app bar) | `mac` leading, `windows` trailing ✕ | As family |
-| Page controls | Swipe on media; ‹ › in the bottom bar | Same | Side ‹ › buttons, keys | As family |
-| Kind toolbar | Segmented-style toggles | Connected button group | Small toggle buttons, `size.control` | Filled chips |
-| Code font and size | `type.code` 16/21 | 14/20 | 12/16 (`mac`), 13/20 (`windows`) | 14/21 |
-| Media stage | Black | Black | Black | Black with hue tint at the edges |
-| Save | Share sheet | `<a download>` | Save picker (Chromium) | As device |
+| Aspect | Compact (< 840 px) | Expanded (≥ 840 px) |
+|---|---|---|
+| Container | Full-screen overlay, safe-area padding | Centred dialog, 90vw × 90vh, strong border |
+| Paging | Swipe on media, ‹ › in the bottom bar | Side ‹ › buttons, keys |
+
+| Aspect | Touch | Pointer / keyboard |
+|---|---|---|
+| Targets | 44 px | 32 px |
+| Zoom | Pinch, double-tap | ⌘/Ctrl + scroll, `+ − 0`, double-click |
+| Save | Share sheet (iOS), Downloads (Android) | Save picker (Chromium) or download |
 
 ## Motion
 
-Moments and per-skin values are in [13-motion](../13-motion.md); M-numbers refer to its catalogue.
+From [13-motion](../13-motion.md).
 
-| Trigger | Moment | What moves | Token (summary) | Reduced motion |
+| Trigger | Moment | What changes | Token | Reduced motion |
 |---|---|---|---|---|
-| Card → viewer | M12 Card → viewer | View Transition with `view-transition-name: paste-<id>`: the card's media or text box becomes the stage; scrim fades in | ios/signature `motion.long` + `motion.spring`; android `motion.long` + `motion.easeStandard`; desktop `motion.medium` + `motion.easeEnter` | Cross-fade 150 ms |
-| Viewer → card | M12 (close) | Reverse, into the card's current position (fade if it's scrolled off) | same pairs, `motion.medium` | Cross-fade |
-| Drag down to dismiss | M12 / M13 sheet rules | Stage follows the finger (`translateY` + scale to 0.85, WAAPI); past the velocity threshold it closes, else springs back | `motion.spring` with release velocity | No follow; a short drag closes with a fade |
-| Page to next/previous | M23 Viewer paging | Horizontal slide of the stage; follows the finger on media | `motion.medium` + `motion.easeStandard`; spring on release | Cross-fade 150 ms |
-| Double-tap zoom | M24 Viewer zoom | Scale and translate to the tapped point | `motion.short` + `motion.easeStandard` | Instant |
-| Pinch / pan | — | Direct manipulation, no animation | — | Same |
-| Highlighting ready | M25 Preview enhances | Opacity of the colour layer only | `motion.short` + `motion.easeStandard` | Instant |
-| Copied, saved | M16 | per `status` flag | — | — |
+| Card → viewer, back | M12 | Viewer fades in over the scrim; no zoom or shared-element morph | `--pd-motion-medium`, ease-enter; close `--pd-motion-short` | Fade 150 ms |
+| Drag to dismiss | M12 / M13 | Stage follows the finger 1:1; past the threshold it closes, else returns | `--pd-motion-short` on release | Drag kept; release instant |
+| Paging | M23 | Stage swaps; on touch follows the finger | `--pd-motion-short` | Instant swap |
+| Zoom | M24 | Scale to the tapped point | `--pd-motion-short` | Instant |
+| Highlighting ready | M25 | Colour layer replaces plain, no layout shift | instant | Instant |
+| Copied, saved | M16 | Label swap | instant | Same |
 
 ## Accessibility
 
-- Viewer: `<dialog>` with `aria-modal="true"`, `aria-labelledby` the toolbar title ("Code from Pixel 8, 2 minutes ago"), `aria-describedby` the position ("3 of 12"). Focus moves to the stage (`tabindex="0"`, so arrow keys scroll) or, for media, to the player. Focus is trapped; Esc closes; focus returns to the card.
-- Paging announces the new paste title through the polite live region.
-- Code: the gutter is `aria-hidden`; the code is one `<pre>` region with `aria-label="Code, {language}, {n} lines"`. Hidden-character markers have `aria-label` ("hidden right-to-left override character") and the warnings strip is read first.
-- Toggles (wrap, line numbers, whitespace, Source, header row) are `aria-pressed` buttons with text labels.
-- Images: `alt` `preview.image-alt` ("Image from {device}: {name}"); zoom buttons labelled "Zoom in", "Zoom out", "Fit"; zoom level announced ("200 %").
-- Tables: real `<table>` with `<th scope="col">` when the header row is on; caption "{file name}, first 500 of {n} rows".
-- Native video and audio controls keep their own accessibility; we add `aria-label` "{file name} from {device}".
-- Formatted text keeps real heading levels inside the dialog's outline; links say where they go.
-- Hit targets per `size.target`; the bottom bar respects `safe-area-inset-bottom`.
-- Contrast: syntax colours per skin must meet 4.5:1 on `surfaceSunken` (add to `tokens.test.ts` in Phase 2).
+- `<dialog aria-modal="true">`, labelled by the toolbar title ("Code from Pixel 8, 2 minutes ago"), described by the position ("3 of 12"). Focus to the stage (`tabindex="0"`) or the player; trapped; Esc closes; returns to the card.
+- Paging announces the new title (polite).
+- Code: gutter `aria-hidden`; `<pre aria-label="Code, {language}, {n} lines">`; markers have names ("hidden right-to-left override character"); the strip is read first.
+- Kind toggles are `aria-pressed` buttons with text.
+- Images: `alt` `preview.image-alt` ("Image from {device}: {name}"); zoom buttons named; zoom level announced.
+- Tables: `<th scope="col">` with the header row on; caption "{file name}, first 500 of {n} rows".
+- Targets per `--pd-size-target`; bottom bar clears `safe-area-inset-bottom`.
+- Syntax colours ≥ 4.5:1 on sunken in every theme (add to `tokens.test.ts`).
 
 ## Acceptance checks
 
-- No preview creates `<iframe>`, `<object>`, `<embed>` or inline `<svg>` from peer content; no element in the viewer uses `innerHTML` with peer data (lint rule: no `v-html` in `src/components/preview*`).
-- Every blob URL is created with `safeBlobType`; an HTML file's blob type is `application/octet-stream`.
-- `window.open` is only ever called with a `linkUrl` result or a PDF blob URL (spy test).
-- `hostile-html` as formatted text: no `img`, `script` or `a[href^="javascript"]` in the DOM; the literal text is present.
-- `markdown-notes`: renders `h3`, `strong`, `em`, `ul > ul`, `ol`, `code`, `blockquote`, and one `a[href="https://example.com/trip"]`.
-- `markdown-table` at 320 px: table scrolls inside its container; the stage doesn't scroll sideways.
-- `hostile-bidi`: `data-test="hidden-char"` count equals the number of controls in the fixture; "Copy" writes the original text, "Copy without hidden characters" writes it with them removed.
-- `code-shell` and `code-python-tabs`: copy output is byte-identical to `text_content`.
-- `code-minified`: not highlighted (`data-test="code-plain"`), wrap on, main thread long tasks < 50 ms while opening (performance trace).
-- `code-ts` highlighted with the `typescript` chunk only; no other language chunk is requested.
-- Line numbers aren't included when the whole code is selected and copied.
-- `image-screenshot-tall` opens at fit width with vertical scroll; `image-tiny` opens at 100 %.
-- `image-with-script.svg`: no network request to `tracker.example`; no dialog appears.
-- `image-photo.heic` in Chromium: `data-test="image-unsupported"`; in WebKit: an `<img>` with non-zero natural width.
-- `video-portrait.mov` fills the stage height; `tone.wav` shows native audio controls.
-- `document.pdf`: no embed; desktop Open calls `window.open` with a `blob:` URL of type `application/pdf`.
-- `data.csv`: 500 body rows, sticky header, the truncation line shows 5,000.
-- `archive.zip`: 3 entries listed including `émoji-🎉.txt`; a crafted archive claiming 10 GB unpacked shows the "Expands to" warning; nothing is decompressed (no `DecompressionStream` call).
-- `invoice.pdf.exe`: program icon, `.exe` chip, warning strip.
-- `empty.txt`: "Empty file", Save present, no stage.
-- Esc and system back close the viewer and return focus to the opening card; paging doesn't add history entries.
-- Saving on Chromium desktop calls `showSaveFilePicker` with the sanitised name; on iOS calls `navigator.share` with one `File`.
-- Rendering every fixture in the viewer makes no request outside the app's origin (Playwright request log).
+- No `<iframe>`, `<object>`, `<embed>` or inline `<svg>` from peer content; no `v-html` with peer data.
+- Every blob URL uses `safeBlobType`; an HTML file's blob is `application/octet-stream`.
+- `window.open` only with a `linkUrl` result or a PDF blob URL.
+- `hostile-html` formatted: no `img`, `script`, `a[href^="javascript"]`; literal text present.
+- `markdown-notes` renders `h3`, `strong`, `em`, nested `ul`, `ol`, `code`, `blockquote`, one `a[href="https://example.com/trip"]`.
+- `markdown-table` at 320 px scrolls inside its container only.
+- `hostile-bidi`: `data-test="hidden-char"` count matches; both copy variants correct.
+- `code-shell`, `code-python-tabs`: copy byte-identical.
+- `code-minified`: `data-test="code-plain"`, wrap on, no main-thread task ≥ 50 ms.
+- `code-ts` loads only the `typescript` chunk; line numbers never copied.
+- `image-screenshot-tall` fit width + vertical scroll; `image-tiny` at 100 %.
+- `image-with-script.svg`: no request to `tracker.example`.
+- `image-photo.heic` in Chromium: `data-test="image-unsupported"`.
+- `document.pdf`: no embed; desktop Open calls `window.open` with an `application/pdf` blob URL.
+- `data.csv`: 500 rows, sticky header, count line "500 of 5,000 rows".
+- `archive.zip`: 3 entries incl. `émoji-🎉.txt`; 10 GB claim shows `EXPANDS TO`; no `DecompressionStream`.
+- `invoice.pdf.exe`: program icon, `.EXE` chip, strip.
+- Esc and back close and restore focus; paging adds no history entries.
+- No element in the viewer has a non-zero `border-radius`, a `box-shadow` or a gradient.
+- No request outside the origin while rendering every fixture.
