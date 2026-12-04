@@ -1,4 +1,5 @@
 import { isEventId, newEventId } from "../shared/eventIds";
+import { isKeyCheck } from "../shared/eventMessages";
 import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../shared/closeCodes";
 
 interface DurableNamespace {
@@ -172,6 +173,8 @@ async function createEvent(request: Request, env: RoomRouterEnv, deps: RouterDep
 	const { hostHash, eventId: chosenId } = fields;
 	if (typeof hostHash !== "string" || !HOST_HASH.test(hostHash)) return new Response("Bad request", { status: 400 });
 	if (chosenId !== undefined && (typeof chosenId !== "string" || !isEventId(chosenId))) return new Response("Bad request", { status: 400 });
+	const { keyCheck } = fields;
+	if (keyCheck !== undefined && !isKeyCheck(keyCheck)) return new Response("Bad request", { status: 400 });
 	if (env.TURNSTILE_SECRET) {
 		const token = fields.turnstileToken;
 		if (typeof token !== "string" || !token || token.length > 2048) return new Response("Bot check failed", { status: 403 });
@@ -182,7 +185,7 @@ async function createEvent(request: Request, env: RoomRouterEnv, deps: RouterDep
 	const named = typeof chosenId === "string";
 	const eventId = named ? chosenId : newEventId();
 	const created = await eventObject(env, eventId, named).fetch(
-		new Request("https://event.internal/create", { method: "POST", body: JSON.stringify({ eventId, hostHash, ...(named ? { named } : {}) }) }),
+		new Request("https://event.internal/create", { method: "POST", body: JSON.stringify({ eventId, hostHash, ...(named ? { named } : {}), ...(keyCheck !== undefined ? { keyCheck } : {}) }) }),
 	);
 	if (created.status === 409) return new Response("Name in use", { status: 409 });
 	if (created.status !== 201) return new Response("Could not create the event", { status: 500 });

@@ -133,6 +133,16 @@ describe("event connection", () => {
 		expect(sockets).toHaveLength(3);
 	});
 
+	it("keeps the host's storage use from the welcome and each update", () => {
+		const connection = connect(newSecret());
+		socket().open();
+		expect(connection.state.storage).toBeNull();
+		say({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0, storage: { used: 10, limit: 100 } });
+		expect(connection.state.storage).toEqual({ used: 10, limit: 100 });
+		say({ type: "storage", used: 60, limit: 100 });
+		expect(connection.state.storage).toEqual({ used: 60, limit: 100 });
+	});
+
 	it("counts reconnect attempts and can try again at once", () => {
 		const connection = connect();
 		socket().open();
@@ -318,6 +328,19 @@ describe("event connection", () => {
 
 			expect(await result).toBe(outcome);
 			expect(connection.state.notice).toBe("");
+		});
+
+		it("gives a refusal that names its post to that post, not the oldest waiting", async () => {
+			const connection = host();
+			const first = connection.post({ id: crypto.randomUUID(), data: "abc" });
+			const secondId = crypto.randomUUID();
+			const second = connection.post({ id: secondId, data: "def" });
+
+			say({ type: "error", error: "too-many-posts", id: secondId });
+			say({ type: "error", error: "event-ended" });
+
+			expect(await second).toBe("full");
+			expect(await first).toBe("ended");
 		});
 
 		it("says failed if the connection drops before the event answers", async () => {

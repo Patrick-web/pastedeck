@@ -21,6 +21,7 @@ function state(over: Partial<EventConnectionState> = {}): EventConnectionState {
 		attempt: 0,
 		endReason: null,
 		offline: false,
+		storage: null,
 		...over,
 	};
 }

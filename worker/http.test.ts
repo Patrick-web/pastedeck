@@ -226,6 +226,18 @@ describe("creating an event", () => {
 		]);
 	});
 
+	it("passes the key check on to the event, and refuses one that isn't one", async () => {
+		const { env, eventsAsked } = fakeEnv();
+		const keyCheck = "A".repeat(60);
+
+		expect((await handleRequest(createRequest({ hostHash: HOST_HASH, keyCheck }), env, deps)).status).toBe(201);
+		expect(JSON.parse(eventsAsked[0]?.body ?? "{}")).toMatchObject({ keyCheck });
+
+		expect((await handleRequest(createRequest({ hostHash: HOST_HASH, keyCheck: "<script>" }), env, deps)).status).toBe(400);
+		expect((await handleRequest(createRequest({ hostHash: HOST_HASH, keyCheck: "A".repeat(300) }), env, deps)).status).toBe(400);
+		expect(eventsAsked).toHaveLength(1);
+	});
+
 	it("refuses a named event's id that isn't an event id", async () => {
 		const { env, eventsAsked } = fakeEnv();
 

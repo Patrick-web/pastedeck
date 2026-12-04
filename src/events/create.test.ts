@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { hashToken, isSecret, newEventId } from "../../shared/eventIds";
 import { createEvent } from "./create";
 import { namedEvent } from "./nameKey";
+import { importEventKey, keyMatches } from "./crypto";
 
 describe("createEvent", () => {
 	it("keeps the key and host token in the browser and sends only the token's hash", async () => {
@@ -16,8 +17,11 @@ describe("createEvent", () => {
 		expect(isSecret(link?.hostToken ?? "")).toBe(true);
 		const [url, init] = fetch.mock.calls[0] ?? [];
 		expect(url).toBe("/api/events");
-		expect(JSON.parse(String(init?.body))).toEqual({ hostHash: await hashToken(link?.hostToken ?? "") });
+		const body = JSON.parse(String(init?.body)) as { keyCheck: string };
+		expect(body).toEqual({ hostHash: await hashToken(link?.hostToken ?? ""), keyCheck: expect.any(String) });
 		expect(String(init?.body)).not.toContain(link?.key);
+		// Attendees can tell straight away whether their link's key is the event's.
+		expect(await keyMatches(await importEventKey(link?.key ?? ""), body.keyCheck)).toBe(true);
 	});
 
 	it("sends the bot check's token when there is one", async () => {
@@ -44,7 +48,7 @@ describe("createEvent", () => {
 		expect(link).toEqual({ ...named, hostToken: expect.any(String), name });
 		expect(typeof link === "object" && isSecret(link?.hostToken ?? "")).toBe(true);
 		const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
-		expect(body).toEqual({ hostHash: expect.any(String), eventId: named.eventId });
+		expect(body).toEqual({ hostHash: expect.any(String), eventId: named.eventId, keyCheck: expect.any(String) });
 		expect(JSON.stringify(body)).not.toContain(named.key);
 		expect(JSON.stringify(body)).not.toContain("speaker1");
 	});

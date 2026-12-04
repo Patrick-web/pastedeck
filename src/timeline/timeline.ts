@@ -17,7 +17,8 @@ export interface Timeline {
 	 * `readIncomingPaste` (src/pastes/incoming.ts): never pass a raw paste here.
 	 * Returns false if a paste with that id is already listed.
 	 */
-	addReceived(paste: Paste, from: string, fromName: string): boolean;
+	/** `at`: when it was made, if a trusted source says so (an event's own clock); otherwise now. */
+	addReceived(paste: Paste, from: string, fromName: string, at?: number): boolean;
 	/**
 	 * A paste this device is sending, to "everyone" (each of `peers`) or to one
 	 * device id. Every device it goes to starts "waiting". Returns false if a
@@ -58,9 +59,9 @@ export function createTimeline({ max = 100, urls = defaultUrls, now = Date.now }
 		items: [],
 		arrivals: [],
 
-		addReceived(paste, from, fromName) {
+		addReceived(paste, from, fromName, at) {
 			if (listed(paste.id)) return false;
-			return add({ id: paste.id, paste: listPaste(paste, urls), from, fromName, at: now(), to: "everyone" });
+			return add({ id: paste.id, paste: listPaste(paste, urls), from, fromName, at: at ?? now(), to: "everyone" });
 		},
 
 		addOwn(paste, to, peers) {
