@@ -246,7 +246,7 @@ export function loadScenario(room: Room, scenario: Scenario) {
 		});
 		if (scenario === "failure") {
 			const leaving = room.devices[2];
-			if (leaving) later(2600, () => leaveDevice(room, leaving.id, true));
+			if (leaving) later(900, () => leaveDevice(room, leaving.id, true));
 		}
 	}
 }
@@ -266,16 +266,18 @@ export function joinDevice(room: Room) {
 export function leaveDevice(room: Room, deviceId: string, midSend = false) {
 	const device = room.devices.find((d) => d.id === deviceId);
 	if (!device) return;
+	let cutShort = false;
 	for (const paste of room.pastes) {
 		const d = paste.delivery?.[deviceId];
-		if (d && (d.state === "sending" || d.state === "waiting")) {
+		if (d && (d.state === "sending" || d.state === "waiting" || d.state === "sent")) {
 			d.state = "failed";
 			d.reason = `${device.name} left before it finished`;
+			cutShort = true;
 		}
 	}
 	room.devices = room.devices.filter((d) => d.id !== deviceId);
 	if (room.recipient === deviceId) room.recipient = "everyone";
-	if (midSend) notify(room, `${device.name} left before the file finished`, "Send again");
+	if (midSend && cutShort) notify(room, `${device.name} left before the file finished. It can get it if it rejoins.`);
 }
 
 export interface Draft {
@@ -329,14 +331,20 @@ export function retry(room: Room, paste: ProtoPaste) {
 	for (const [deviceId, d] of Object.entries(paste.delivery ?? {})) {
 		if (d.state !== "failed") continue;
 		const device = room.devices.find((x) => x.id === deviceId);
-		if (!device) continue;
+		if (!device) {
+			notify(room, "That device has left. Send again once it rejoins.");
+			continue;
+		}
 		d.state = "sending";
 		d.progress = 0;
 		delete d.reason;
 		every(100, () => {
 			d.progress = Math.min(1, d.progress + 0.08);
 			if (d.progress >= 1) {
-				d.state = "arrived";
+				d.state = "sent";
+				later(600, () => {
+					if (d.state === "sent") d.state = "arrived";
+				});
 				return false;
 			}
 		});
@@ -378,12 +386,16 @@ export function receive(room: Room) {
 export function dropConnection(room: Room) {
 	room.banner = "reconnecting";
 	room.reconnectIn = 4;
+	const before = new Map(room.devices.map((d) => [d.id, d.link]));
 	for (const d of room.devices) d.link = "connecting";
 	every(1000, () => {
 		room.reconnectIn--;
 		if (room.reconnectIn <= 0) {
 			room.banner = null;
-			for (const d of room.devices) d.link = "direct";
+			for (const d of room.devices) {
+				const was = before.get(d.id);
+				d.link = was && was !== "connecting" ? was : "direct";
+			}
 			return false;
 		}
 	});
@@ -431,7 +443,7 @@ export function deliverySummary(paste: ProtoPaste, room: Room): { label: string;
 		return { label: entries.length === 1 ? `Arrived on ${name(entries[0]![0])}` : entries.length === room.devices.length ? "Arrived on all devices" : `Arrived on ${arrived.length} devices`, tone: "arrived", progress: 1 };
 	}
 	if (entries.every(([, d]) => d.state === "sent" || d.state === "arrived")) return { label: "Sent", tone: "sent", progress: 1 };
-	if (arrived.length) return { label: `Arrived on ${arrived.length} of ${entries.length} · ${Math.round(progress * 100)}%`, tone: "pending", progress };
+	if (arrived.length) return { label: `Sending… ${Math.round(progress * 100)}% · ${arrived.length} of ${entries.length} have it`, tone: "pending", progress };
 	if (entries.some(([, d]) => d.state === "waiting")) return { label: "Waiting for a device to connect…", tone: "pending", progress };
 	return { label: `Sending… ${Math.round(progress * 100)}%`, tone: "pending", progress };
 }

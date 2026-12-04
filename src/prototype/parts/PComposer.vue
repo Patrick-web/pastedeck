@@ -24,11 +24,11 @@
         <textarea ref="input" v-model="text" rows="1" :placeholder="placeholder" aria-label="Paste or type"
           :class="{ mono: kind === 'code' }" @focus="focused = true" @blur="focused = false" @paste="onPaste"
           @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit" @input="grow" />
-        <div v-if="hasContent || room.devices.length > 1" class="chips">
+        <div v-if="text || (showRecipient && room.devices.length > 1)" class="chips">
           <button v-if="text" type="button" class="chip" @click="cycleKind" :aria-label="`Type: ${kindLabel}. Change`">
             <PIcon :name="kindIcon" :size="14" /> {{ kindLabel }}<template v-if="kind === 'code'"> · {{ languageLabel }}</template>
           </button>
-          <span class="chip to">To {{ recipientLabel }}</span>
+          <span v-if="showRecipient" class="chip to">To {{ recipientLabel }}</span>
         </div>
       </div>
 
@@ -52,7 +52,11 @@ const ICON: Partial<Record<PasteKind, IconName>> = { text: "text", code: "code",
 
 export default defineComponent({
   components: { PIcon },
-  props: { room: { type: Object as PropType<Room>, required: true } },
+  props: {
+    room: { type: Object as PropType<Room>, required: true },
+    /** Concepts that already show who you're sending to hide the "To …" chip. */
+    showRecipient: { type: Boolean, default: true },
+  },
   emits: ["sent"],
   data: () => ({
     text: "",
@@ -68,7 +72,7 @@ export default defineComponent({
       return this.text.trim().length > 0 || this.files.length > 0;
     },
     placeholder(): string {
-      return this.room.devices.length ? "Paste or type" : "Paste or type (waiting for another device)";
+      return "Paste or type";
     },
     recipientLabel(): string {
       return this.room.recipient === "everyone" ? "everyone" : deviceById(this.room, this.room.recipient)?.name ?? "everyone";

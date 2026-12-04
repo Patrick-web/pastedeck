@@ -114,6 +114,8 @@ export default defineComponent({
     room: { type: Object as PropType<Room>, required: true },
     grouped: { type: Boolean, default: false },
     now: { type: Number, required: true },
+    /** Show delivery for this one device only (e.g. inside a per-device column). */
+    forDevice: { type: String, default: null },
   },
   emits: ["open", "retry"],
   data: () => ({ copied: false }),
@@ -165,7 +167,8 @@ export default defineComponent({
       });
     },
     failedReason(): string | null {
-      const failed = Object.values(this.paste.delivery ?? {}).find((d) => d.state === "failed");
+      const deliveries = this.forDevice ? [this.paste.delivery?.[this.forDevice]] : Object.values(this.paste.delivery ?? {});
+      const failed = deliveries.find((d) => d?.state === "failed");
       return failed?.reason ?? null;
     },
     primary(): { label: string; icon: IconName } | null {
