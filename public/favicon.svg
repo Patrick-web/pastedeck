@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Paste Deck's icon: a lit chip on the board, wired to devices on both sides. Default theme colours (dark). Everything that matters sits inside the maskable safe zone (radius 205). -->
+  <rect width="512" height="512" fill="#0B1014"/>
+  <g fill="none" stroke="#747B81" stroke-width="12"><path d="M84 256H144M368 256H428"/><circle cx="70" cy="256" r="14"/><circle cx="442" cy="256" r="14"/></g>
+  <g fill="#747B81"><rect x="182" y="104" width="16" height="40"/><rect x="182" y="368" width="16" height="40"/><rect x="226" y="104" width="16" height="40"/><rect x="226" y="368" width="16" height="40"/><rect x="270" y="104" width="16" height="40"/><rect x="270" y="368" width="16" height="40"/><rect x="314" y="104" width="16" height="40"/><rect x="314" y="368" width="16" height="40"/></g>
+  <rect x="144" y="144" width="224" height="224" fill="#76C7FF"/>
+  <g fill="#0B1014"><rect x="166" y="166" width="26" height="26"/><rect x="190" y="242" width="132" height="18"/><rect x="190" y="276" width="132" height="18"/><rect x="190" y="310" width="80" height="18"/></g>
+</svg>

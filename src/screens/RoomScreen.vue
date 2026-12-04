@@ -71,10 +71,12 @@
           </div>
 
           <div class="composer-wrap">
+            <InstallNudge v-if="showNudge" class="nudge-slot" :method="installer.state.method" :busy="installer.state.busy"
+              @install="installFromNudge" @dismiss="dismissInstall" />
             <StatusToast :text="notice" data-test="room-notice" />
             <!-- One composer for both layouts, so the draft survives a resize or a reconnect -->
             <Composer v-if="showComposer" class="composer-slot" :send="sendPaste" :blocked="blocked" :status="composerStatus"
-              :status-action="composerAction" @status-action="pick('everyone')" @sent="onSent" />
+              :status-action="composerAction" :prefill="shared" @status-action="pick('everyone')" @sent="onSent" @prefilled="$emit('shared-taken')" />
           </div>
         </div>
       </div>
@@ -91,6 +93,16 @@
         <MountHoles />
         <button ref="addClose" type="button" class="icon-btn close" aria-label="Close" @click="closeAdd"><PIcon name="x" :size="20" /></button>
         <Pairing :code="code" small :others="devices.length" />
+      </div>
+    </div>
+
+    <!-- Safari: how to add Paste Deck to the Home Screen or the Dock -->
+    <div v-if="showInstall" class="scrim" @click.self="closeInstall">
+      <div v-trap-focus class="dialog install-dialog pd-cut" role="dialog" aria-modal="true" aria-labelledby="install-title" data-test="install-dialog">
+        <MountHoles />
+        <button ref="installClose" type="button" class="icon-btn close" aria-label="Close" @click="closeInstall"><PIcon name="x" :size="20" /></button>
+        <h2 id="install-title" class="install-title">{{ installer.state.method === "mac" ? "Add to Dock" : "Add to Home Screen" }}</h2>
+        <InstallSteps :method="installer.state.method === 'mac' ? 'mac' : 'ios'" :room-link="roomLink" />
       </div>
     </div>
 
@@ -141,7 +153,7 @@
 import { defineComponent, type PropType } from "vue";
 import { canResend } from "../ui/delivery";
 import { trapFocus } from "../ui/trapFocus";
-import { phraseWords } from "../../shared/phrase";
+import { phraseLink, phraseWords } from "../../shared/phrase";
 import PIcon from "../ui/PIcon.vue";
 import PasteCard from "../ui/PasteCard.vue";
 import Composer from "../ui/Composer.vue";
@@ -153,6 +165,11 @@ import Led, { type LedState } from "../ui/board/Led.vue";
 import MountHoles from "../ui/board/MountHoles.vue";
 import StatusToast from "../ui/board/StatusToast.vue";
 import StatusStrip from "../ui/StatusStrip.vue";
+import InstallNudge from "../pwa/InstallNudge.vue";
+import InstallSteps from "../pwa/InstallSteps.vue";
+import { appInstaller } from "../pwa/installer";
+import { dismissNudge, readNudge, shouldNudge } from "../pwa/install";
+import type { Shared } from "../pwa/share";
 import { pad } from "../ui/board/readout";
 import { relativeTime } from "../ui/delivery";
 import { devicesOf, statusLine, type StageDevice } from "./room/roomModel";
@@ -177,16 +194,18 @@ function toPaste(p: ListedPaste): Paste {
 
 export default defineComponent({
   directives: { trapFocus },
-  components: { BoardMeter, Composer, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusStrip, StatusToast },
+  components: { BoardMeter, Composer, InstallNudge, InstallSteps, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusStrip, StatusToast },
   props: {
     code: { type: String, required: true },
     session: { type: Object as PropType<RoomSession>, required: true },
     timeline: { type: Object as PropType<Timeline>, required: true },
     deviceName: { type: String, required: true },
     canPost: { type: Boolean, default: true },
+    /** Text and files shared from another app, for the composer. */
+    shared: { type: Object as PropType<Shared | null>, default: null },
   },
-  emits: ["leave", "settings"],
-  setup: () => ({ RAIL_INNER }),
+  emits: ["leave", "settings", "shared-taken"],
+  setup: () => ({ RAIL_INNER, installer: appInstaller() }),
   data: () => ({
     width: 0,
     height: 0,
@@ -202,6 +221,10 @@ export default defineComponent({
     /** The picked device's name, kept in case it leaves. */
     recipientName: "",
     notice: "",
+    /** Suggest installing (after the first paste), unless turned down lately or installed. */
+    nudgeAllowed: shouldNudge(readNudge(), Date.now()),
+    /** The Safari steps dialog. */
+    showInstall: false,
     /** Phone: the small menu with Settings and Leave room. */
     menuOpen: false,
     timers: [] as Array<ReturnType<typeof setTimeout>>,
@@ -227,6 +250,12 @@ export default defineComponent({
     },
     count(): number {
       return this.timeline.items.length;
+    },
+    showNudge(): boolean {
+      return this.count > 0 && this.nudgeAllowed && this.installer.state.method !== "none";
+    },
+    roomLink(): string {
+      return phraseLink(location.origin, this.code);
     },
     /** Empty room: the pairing card takes the feed's place until a device joins or a paste lands. */
     pairing(): boolean {
@@ -306,6 +335,12 @@ export default defineComponent({
     },
   },
   watch: {
+    "installer.state.outcome"(outcome: string | null) {
+      if (outcome === "installed") {
+        this.nudgeAllowed = false;
+        this.say("Installed. Open Paste Deck from your home screen or apps.");
+      } else if (outcome === "failed") this.say("Couldn't install. Try from the browser's menu.");
+    },
     count() {
       if (this.atBottom) this.$nextTick(() => this.toEnd());
     },
@@ -353,6 +388,7 @@ export default defineComponent({
     onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
       if (this.viewing) this.viewing = null;
+      else if (this.showInstall) this.closeInstall();
       else if (this.showBoard) this.closeBoard();
       else if (this.showAdd) this.closeAdd();
       else if (this.menuOpen) {
@@ -386,6 +422,23 @@ export default defineComponent({
     closeAdd() {
       this.showAdd = false;
       this.restore("[data-test=add-device]");
+    },
+    /** Straight from the click: the browser's install dialog needs it. */
+    async installFromNudge() {
+      const result = await this.installer.install();
+      if (result === "steps") {
+        this.remember();
+        this.showInstall = true;
+        this.$nextTick(() => (this.$refs.installClose as HTMLElement | undefined)?.focus());
+      } else if (result === "dismissed") this.dismissInstall();
+    },
+    dismissInstall() {
+      dismissNudge();
+      this.nudgeAllowed = false;
+    },
+    closeInstall() {
+      this.showInstall = false;
+      this.restore("[data-test=composer-text]");
     },
     openBoard() {
       this.remember();
@@ -805,6 +858,21 @@ export default defineComponent({
   width: 100%;
   background: var(--pd-color-surface-overlay);
   border: 1px solid var(--pd-color-border-strong);
+}
+.install-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 20px 20px;
+}
+.install-title {
+  margin: 0;
+  padding-right: 40px;
+  font-family: var(--pd-font-display);
+  font-size: 18px;
+}
+.nudge-slot {
+  margin: 0 var(--pd-size-margin, 16px) 8px;
 }
 .dialog .close {
   position: absolute;

@@ -30,6 +30,12 @@ export interface RoomRouterEnv {
 	REPORT_EMAIL?: string;
 	/** Bearer token for the takedown endpoint (wrangler secret). Without it, there is no takedown endpoint. */
 	ADMIN_TOKEN?: string;
+	/**
+	 * The app's one address (https://pastedeck.pages.dev). Pages asked for on the workers.dev
+	 * address are sent there, so everyone installs the same app. Rooms and the API still answer
+	 * on workers.dev, for pages already open there.
+	 */
+	CANONICAL_ORIGIN?: string;
 }
 
 export interface RouterDeps {
@@ -95,7 +101,12 @@ const EVENT_FILE_ROUTES: ReadonlyArray<[string, RegExp]> = [
 export async function handleRequest(request: Request, env: RoomRouterEnv, deps: RouterDeps = defaultDeps): Promise<Response> {
 	const url = new URL(request.url);
 	const isApi = url.pathname.startsWith("/api/");
-	if (!isApi && !url.pathname.startsWith("/ws/")) return env.ASSETS.fetch(request);
+	if (!isApi && !url.pathname.startsWith("/ws/")) {
+		if (env.CANONICAL_ORIGIN && url.hostname.endsWith(".workers.dev")) {
+			return Response.redirect(`${env.CANONICAL_ORIGIN}${url.pathname}${url.search}`, 301);
+		}
+		return env.ASSETS.fetch(request);
+	}
 
 	// Browsers don't apply CORS to WebSockets, and the API is only for this app, so check the page's origin.
 	// Pages this Worker serves itself are always allowed; ALLOWED_ORIGINS adds others (the Vite dev server).

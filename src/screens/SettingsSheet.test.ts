@@ -4,6 +4,7 @@ import SettingsSheet from "./SettingsSheet.vue";
 import { themeSettings } from "../design/applyTheme";
 import { DEFAULT_THEME } from "../design/theme";
 import { guessDeviceName } from "../room/device";
+import { appInstaller } from "../pwa/installer";
 
 const GUESS = guessDeviceName(navigator.userAgent);
 
@@ -133,5 +134,31 @@ describe("SettingsSheet", () => {
 		expect(localStorage.length).toBe(0);
 		expect(wrapper.emitted("device-name")).toEqual([[GUESS]]);
 		expect(wrapper.emitted("last-room")).toEqual([[null]]);
+	});
+});
+
+describe("SettingsSheet: installing", () => {
+	afterEach(() => {
+		appInstaller().state.method = "none";
+		appInstaller().state.standalone = false;
+	});
+
+	it("has no App section where the browser can't install", () => {
+		expect(setup().find("[data-test=install-row]").exists()).toBe(false);
+	});
+
+	it("shows Safari's steps from the Add to Home Screen row", async () => {
+		appInstaller().state.method = "ios";
+		const wrapper = setup();
+		const row = wrapper.find("[data-test=install-row]");
+		expect(row.text()).toContain("Add to Home Screen");
+		await row.trigger("click");
+		await flushPromises();
+		expect(wrapper.find("[data-test=install-steps]").exists()).toBe(true);
+	});
+
+	it("says it is installed inside the app", () => {
+		appInstaller().state.standalone = true;
+		expect(setup().find("[data-test=installed-row]").text()).toContain("Installed");
 	});
 });

@@ -1,22 +1,52 @@
 {
+  "id": "/",
   "name": "Paste Deck",
   "short_name": "Paste Deck",
-  "description": "Send text, code, images and files straight between your devices.",
+  "description": "Send text, code, images and files straight between your devices. Pastes go device to device, encrypted, and nothing is stored. Join a room by its words or a QR code.",
   "start_url": "/",
   "scope": "/",
+  "display": "standalone",
+  "background_color": "#0B1014",
+  "theme_color": "#0B1014",
+  "categories": ["productivity", "utilities"],
   "icons": [
-    {
-      "src": "/android-chrome-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "/android-chrome-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-monochrome.png", "sizes": "512x512", "type": "image/png", "purpose": "monochrome" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
-  "theme_color": "#F2E1E1",
-  "background_color": "#F2E1E1",
-  "display": "standalone"
+  "screenshots": [
+    { "src": "/screenshots/phone-room.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "A room: pastes from your other devices" },
+    { "src": "/screenshots/phone-start.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Start: a new room, or join one by its words" },
+    { "src": "/screenshots/desktop-room.png", "sizes": "1200x750", "type": "image/png", "form_factor": "wide", "label": "A room on a laptop, with the board of devices" }
+  ],
+  "shortcuts": [
+    { "name": "New room", "url": "/?do=new-room", "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Host an event", "url": "/?do=host-event", "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [{ "name": "files", "accept": ["*/*"] }]
+    }
+  },
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "image/*": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".avif"],
+        "application/pdf": [".pdf"],
+        "text/plain": [".txt", ".md", ".csv", ".log", ".json"],
+        "application/zip": [".zip"]
+      }
+    }
+  ]
 }

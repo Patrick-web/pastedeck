@@ -1,6 +1,15 @@
 import { reactive, watchEffect } from "vue";
 import { loadThemeSettings, resolveScheme, saveThemeSettings, themeVariables, type ThemeSettings } from "./theme";
 
+/** The page colour index.html paints first (key "pd-paint"). */
+function savePaint(bg: string): void {
+	try {
+		localStorage.setItem("pd-paint", bg);
+	} catch {
+		/* private mode: the first paint uses the system's light/dark */
+	}
+}
+
 /** The theme setting, shared by the app and the settings sheet. Saved on every change. */
 export const themeSettings: ThemeSettings = reactive(loadThemeSettings());
 
@@ -23,7 +32,11 @@ export function applyTheme(root: HTMLElement = document.documentElement): void {
 		for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
 		root.dataset.scheme = resolveScheme(settings, env.systemDark);
 		root.dataset.theme = settings.theme;
-		document.querySelector('meta[name="theme-color"]')?.setAttribute("content", vars["--pd-color-bg"] ?? "#000000");
+		const bg = vars["--pd-color-bg"] ?? "#000000";
+		document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
+		// index.html paints this colour before the app loads, so the installed app doesn't flash.
+		root.style.background = bg;
+		savePaint(bg);
 		saveThemeSettings(settings);
 	});
 }

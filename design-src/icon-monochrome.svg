@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Android themed icons: the icon's shape only, on transparent; the system picks the colour. -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="12"><path d="M84 256H144M368 256H428"/><circle cx="70" cy="256" r="14"/><circle cx="442" cy="256" r="14"/></g>
+  <g fill="#FFFFFF"><rect x="182" y="104" width="16" height="40"/><rect x="182" y="368" width="16" height="40"/><rect x="226" y="104" width="16" height="40"/><rect x="226" y="368" width="16" height="40"/><rect x="270" y="104" width="16" height="40"/><rect x="270" y="368" width="16" height="40"/><rect x="314" y="104" width="16" height="40"/><rect x="314" y="368" width="16" height="40"/></g>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M144 144h224v224H144zM166 166v26h26v-26zM190 242v18h132v-18zM190 276v18h132v-18zM190 310v18h80v-18z"/>
+</svg>

@@ -1,21 +1,37 @@
 <template>
   <div class="app">
-    <RoomPicker v-if="!roomCode && !event && !openingEvent" :host-error="hostError" :hosting="hosting" :last-room="lastRoom" @join="joinRoom"
+    <RoomPicker v-if="!roomCode && !event && !openingEvent" :host-error="hostError" :hosting="hosting" :last-room="lastRoom"
+      :start-with="launchStart" :note="shareNote" @join="joinRoom"
       @host-event="hostEvent" @join-event="joinEvent" @settings="showSettings = true" />
     <EventScreen v-else-if="event" :link="event.link" :session="event.session" :timeline="timeline" :origin="origin"
       :report-email="reportEmail" @leave="leaveRoom" @settings="showSettings = true" />
     <RoomScreen v-else-if="session && roomCode" :code="roomCode" :session="session" :timeline="timeline"
-      :device-name="deviceName" :can-post="canPost" @leave="leaveRoom" @settings="showSettings = true" />
+      :device-name="deviceName" :can-post="canPost" :shared="shared" @leave="leaveRoom" @settings="showSettings = true"
+      @shared-taken="sharedTaken" />
     <SettingsSheet v-if="showSettings" @close="showSettings = false" @device-name="deviceName = $event" @last-room="lastRoom = $event" />
+    <UpdateNotice v-if="updates?.state.ready" @reload="updates.apply()" />
   </div>
 </template>
 
 <script lang="ts">
+/** File Handling and Launch Handler (desktop Chromium); not in TypeScript's DOM types yet. */
+interface LaunchParams {
+  targetURL?: string;
+  files?: ReadonlyArray<{ getFile(): Promise<File> }>;
+}
+interface LaunchQueue {
+  setConsumer(consumer: (params: LaunchParams) => void): void;
+}
+
 import { defineComponent, markRaw } from "vue";
 import RoomPicker from "./screens/start/RoomPicker.vue";
 import RoomScreen from "./screens/RoomScreen.vue";
 import EventScreen from "./screens/EventScreen.vue";
 import SettingsSheet from "./screens/SettingsSheet.vue";
+import UpdateNotice from "./pwa/UpdateNotice.vue";
+import { appUpdates } from "./pwa/updates";
+import { readLaunch, withoutLaunch } from "./pwa/launch";
+import { SHARE_CACHE, takeShare, type Shared } from "./pwa/share";
 import { readLastRoom, saveLastRoom } from "./screens/start/lastRoom";
 import { loadPublicConfig } from "./events/config";
 import { turnstileToken } from "./events/turnstile";
@@ -33,7 +49,8 @@ import { roomFromHash, roomSocketUrl } from "./room/location";
 import { phraseLink } from "../shared/phrase";
 
 export default defineComponent({
-  components: { RoomPicker, RoomScreen, EventScreen, SettingsSheet },
+  components: { RoomPicker, RoomScreen, EventScreen, SettingsSheet, UpdateNotice },
+  setup: () => ({ updates: appUpdates() }),
   provide() {
     // Anything that sends goes through whichever room or event is open now.
     return { [PASTE_CHANNEL]: () => this.event?.session ?? this.session ?? undefined };
@@ -57,6 +74,12 @@ export default defineComponent({
       /** This room's server has welcomed us at least once. */
       roomJoined: false,
       lastRoom: readLastRoom(),
+      /** Opened from a home-screen shortcut: what to start naming. */
+      launchStart: null as "room" | "event" | null,
+      /** Text and files shared from another app, waiting for a room's composer. */
+      shared: null as Shared | null,
+      /** A line on the start screen about a share. */
+      shareNote: "",
     };
   },
   computed: {
@@ -181,6 +204,47 @@ export default defineComponent({
       this.lastRoom = code;
       void this.connectRoom(code);
     },
+    /**
+     * What the app was opened for: a home-screen shortcut, a share from another app (from
+     * the service worker), or files opened with Paste Deck (launchQueue, desktop Chromium).
+     */
+    readLaunch() {
+      const launch = readLaunch(location.search);
+      if (launch.start || launch.share) history.replaceState(history.state, "", withoutLaunch(location.pathname, location.search, location.hash));
+      this.launchStart = location.hash ? null : launch.start;
+      if (launch.share === "failed") this.shareNote = "Couldn't take what was shared. Try sharing again.";
+      else if (launch.share) void this.receiveShare(launch.share);
+      // Nothing shared this time: make sure nothing from an earlier share is left on the device.
+      else if (typeof caches !== "undefined") void caches.delete(SHARE_CACHE).catch(() => false);
+      const queue = (window as { launchQueue?: LaunchQueue }).launchQueue;
+      queue?.setConsumer((params) => void this.onLaunch(params));
+    },
+    async receiveShare(id: string) {
+      const shared = typeof caches !== "undefined" ? await takeShare(caches, id) : null;
+      if (!shared || (!shared.text && !shared.files.length)) {
+        this.shareNote = "Nothing came through. Try sharing again.";
+        return;
+      }
+      this.acceptShare(shared);
+    },
+    async onLaunch(params: LaunchParams) {
+      const files = await Promise.all((params.files ?? []).map((handle) => handle.getFile().catch(() => null)));
+      const found = files.filter((f): f is File => f !== null);
+      if (found.length) this.acceptShare({ text: "", files: found });
+      const share = params.targetURL ? readLaunch(new URL(params.targetURL).search).share : null;
+      if (share && share !== "failed") void this.receiveShare(share);
+    },
+    /** Into the open room's composer; else back into the last room; else ask for a room. */
+    acceptShare(shared: Shared) {
+      this.shared = this.shared ? { text: [this.shared.text, shared.text].filter(Boolean).join("\n"), files: [...this.shared.files, ...shared.files] } : shared;
+      if (this.roomCode || this.event) return;
+      if (this.lastRoom) this.joinRoom(this.lastRoom);
+      else this.shareNote = "Pick a room to send what you shared.";
+    },
+    sharedTaken() {
+      this.shared = null;
+      this.shareNote = "";
+    },
     /** Open the room's connection. Its URL carries a hash of the name, which takes a moment to work out. */
     async connectRoom(code: string) {
       const url = await roomSocketUrl(location, code);
@@ -203,6 +267,10 @@ export default defineComponent({
       });
       this.session = markRaw(session);
     },
+  },
+  created() {
+    // Before the start screen mounts, so a shortcut opens it ready to name a room.
+    this.readLaunch();
   },
   mounted() {
     window.addEventListener("hashchange", this.openRoomFromLink);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { isRoomCode } from "../../../shared/roomCode";
 import RoomPicker from "./RoomPicker.vue";
 
@@ -206,5 +206,22 @@ describe("RoomPicker", () => {
 	it("links the acceptable-use rules next to hosting an event", () => {
 		const link = mount(RoomPicker).find("[data-test=acceptable-use]");
 		expect(link.attributes("href")).toBe("/acceptable-use.html");
+	});
+});
+
+describe("RoomPicker: opened from a shortcut or a share", () => {
+	it("starts naming a new room or event straight away", async () => {
+		const room = mount(RoomPicker, { props: { startWith: "room" } });
+		await flushPromises();
+		expect(room.find("[data-test=new-name-form]").exists()).toBe(true);
+		expect(room.find("[data-test=name-go]").text()).toBe("Open");
+		const event = mount(RoomPicker, { props: { startWith: "event" } });
+		await flushPromises();
+		expect(event.find("[data-test=name-go]").text()).toBe("Host");
+	});
+
+	it("says where something shared will go", () => {
+		const wrapper = mount(RoomPicker, { props: { note: "Pick a room to send what you shared." } });
+		expect(wrapper.find("[data-test=start-note]").text()).toBe("Pick a room to send what you shared.");
 	});
 });

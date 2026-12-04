@@ -71,6 +71,37 @@ function wsRequest(path: string, headers: Record<string, string> = {}) {
 	});
 }
 
+describe("one address for the app", () => {
+	it("sends pages on the workers.dev address to the main address, keeping the path and query", async () => {
+		const { env } = fakeEnv();
+		env.CANONICAL_ORIGIN = "https://pastedeck.pages.dev";
+		const response = await handleRequest(new Request("https://pastedeck.someone.workers.dev/acceptable-use.html?x=1"), env, socketDeps);
+		expect(response.status).toBe(301);
+		expect(response.headers.get("Location")).toBe("https://pastedeck.pages.dev/acceptable-use.html?x=1");
+	});
+
+	it("still serves rooms and the API on the workers.dev address, for pages already open there", async () => {
+		const { env, roomsAsked } = fakeEnv("https://pastedeck.someone.workers.dev");
+		env.CANONICAL_ORIGIN = "https://pastedeck.pages.dev";
+		const ws = new Request(`https://pastedeck.someone.workers.dev/ws/${CODE}`, {
+			headers: { Upgrade: "websocket", Origin: "https://pastedeck.someone.workers.dev" },
+		});
+		expect((await handleRequest(ws, env, socketDeps)).status).toBe(200);
+		expect(roomsAsked).toHaveLength(1);
+		const config = await handleRequest(new Request("https://pastedeck.someone.workers.dev/api/config"), env, socketDeps);
+		expect(config.status).toBe(200);
+	});
+
+	it("serves pages itself on any other address, or with no main address set", async () => {
+		const { env } = fakeEnv();
+		env.CANONICAL_ORIGIN = "https://pastedeck.pages.dev";
+		expect(await (await handleRequest(new Request("http://localhost:8787/"), env, socketDeps)).text()).toBe("static asset");
+		expect(await (await handleRequest(new Request("https://pastedeck.pages.dev/"), env, socketDeps)).text()).toBe("static asset");
+		delete env.CANONICAL_ORIGIN;
+		expect(await (await handleRequest(new Request("https://pastedeck.someone.workers.dev/"), env, socketDeps)).text()).toBe("static asset");
+	});
+});
+
 describe("handleRequest", () => {
 	it("sends a WebSocket for a room to that room's Durable Object", async () => {
 		const { env, roomsAsked } = fakeEnv();

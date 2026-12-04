@@ -1,0 +1,12 @@
+// The service worker (src/pwa/sw.ts) and what it imports: worker types, not the DOM's.
+{
+  "extends": "@vue/tsconfig/tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.sw.tsbuildinfo",
+    "lib": ["ES2024", "WebWorker"],
+    "types": [],
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src/pwa/sw.ts", "src/pwa/share.ts", "src/pwa/swRoutes.ts"]
+}

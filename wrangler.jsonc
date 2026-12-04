@@ -10,8 +10,9 @@
 		"directory": "./dist",
 		"binding": "ASSETS",
 		"not_found_handling": "single-page-application",
-		// Only room/event connections and the API run Worker code; everything else is served as a static file.
-		"run_worker_first": ["/ws/*", "/api/*"]
+		// The Worker runs first for every request: rooms, events and the API, and the redirect of pages
+		// on workers.dev to the main address (CANONICAL_ORIGIN). Other pages are served from dist/.
+		"run_worker_first": true
 	},
 	"durable_objects": {
 		"bindings": [
@@ -39,8 +40,10 @@
 		"ALLOWED_ORIGINS": "http://localhost:5173",
 		// Turnstile site key (public). The secret is TURNSTILE_SECRET (wrangler secret put); without it,
 		// events can only be created on localhost. ADMIN_TOKEN (secret) enables the takedown endpoint.
-		// Widget "pastedeck-events" (domains: the workers.dev host and localhost).
-		"TURNSTILE_SITE_KEY": "0x4AAAAAAGfj17IdO9Y7EbDr"
+		// Widget "pastedeck-events" (domains: pastedeck.pages.dev, the workers.dev host and localhost).
+		"TURNSTILE_SITE_KEY": "0x4AAAAAAGfj17IdO9Y7EbDr",
+		// The app's one address: pages on workers.dev are redirected here (rooms and the API still answer).
+		"CANONICAL_ORIGIN": "https://pastedeck.pages.dev"
 		// REPORT_EMAIL (where "Report this event" emails go) is a secret, to keep the address out of the repo.
 		// Without it there is no report link.
 	}
