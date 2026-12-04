@@ -5,7 +5,7 @@
         <div class="title">
           <span class="eyebrow">Room</span>
           <h1 class="words" :title="words">{{ words }}</h1>
-          <span class="status">{{ statusLine }}</span>
+          <span class="status"><Led v-if="details.status" :state="roomLed" />{{ statusLine }}</span>
         </div>
         <button v-if="!alone" type="button" class="icon-btn" :aria-expanded="showKey" aria-label="What the picture means"
           @click.stop="showKey = !showKey"><span class="q">?</span></button>
@@ -14,7 +14,7 @@
 
       <div v-if="room.banner" class="banner" role="status">
         <PIcon name="wifiOff" :size="18" />
-        <span>Offline · retry in {{ room.reconnectIn }} s</span>
+        <span>Offline · retry in {{ details.type ? clock(room.reconnectIn) : `${room.reconnectIn} s` }}</span>
         <button type="button" class="link-btn">Try now</button>
       </div>
 
@@ -51,6 +51,7 @@
 
         <!-- Compact: the timeline is a sheet over the orbit -->
         <section v-if="!expanded && !(alone && !room.pastes.length)" class="sheet" :class="{ dragging: dragY !== null }" :style="sheetStyle" aria-label="Timeline">
+          <MountHoles v-if="details.panes" />
           <div class="handle" role="button" tabindex="0" :aria-expanded="shown !== 'peek'"
             :aria-label="`Timeline, ${room.pastes.length} pastes. ${shown === 'full' ? 'Show the room' : 'Show more'}`"
             @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"
@@ -58,12 +59,15 @@
             <span class="grabber" aria-hidden="true"></span>
             <span class="sheet-head">
               <b>Timeline</b>
-              <span class="sheet-count">{{ room.pastes.length }}</span>
+              <span class="sheet-count">{{ count }}</span>
               <span class="latest">{{ latestLine }}</span>
             </span>
           </div>
           <div ref="list" class="list">
-            <p v-if="!room.pastes.length" class="empty-list">Nothing yet</p>
+            <template v-if="!room.pastes.length">
+              <EmptyBoard v-if="details.status" label="No pastes yet" />
+              <p v-else class="empty-list">Nothing yet</p>
+            </template>
             <div v-for="(p, i) in newestFirst" :key="p.id" :data-paste="p.id" class="item" :class="{ lit: lit === p.id }">
               <PCard :paste="p" :room="room" :now="now" :grouped="isGrouped(newestFirst, i)" :class="{ mine: p.from === 'me' }"
                 @open="viewing = $event" @retry="retry(room, $event)" />
@@ -78,10 +82,13 @@
     <!-- Expanded: timeline beside the orbit -->
     <section v-if="expanded" class="timeline-col" aria-label="Timeline">
       <header class="tl-head">
-        <b>Timeline</b><span class="sheet-count">{{ room.pastes.length }}</span>
+        <b>Timeline</b><span class="sheet-count">{{ count }}</span>
       </header>
       <div ref="list" class="list" @scroll="onScroll">
-        <p v-if="!room.pastes.length" class="empty-list">Nothing yet</p>
+        <template v-if="!room.pastes.length">
+              <EmptyBoard v-if="details.status" label="No pastes yet" />
+              <p v-else class="empty-list">Nothing yet</p>
+            </template>
         <div v-for="(p, i) in room.pastes" :key="p.id" :data-paste="p.id" class="item" :class="{ lit: lit === p.id }">
           <PCard :paste="p" :room="room" :now="now" :grouped="isGrouped(room.pastes, i)" :class="{ mine: p.from === 'me' }"
             @open="viewing = $event" @retry="retry(room, $event)" />
@@ -91,7 +98,7 @@
     </section>
 
     <Transition name="toast">
-      <div v-if="room.notice" :key="room.notice.id" class="notice" role="status">
+      <div v-if="room.notice" :key="room.notice.id" class="notice" role="status" :style="details.status ? dock : undefined">
         <PIcon name="alert" :size="18" />
         <span>{{ room.notice.text }}</span>
         <button v-if="room.notice.action" type="button" class="link-btn" @click="noticeAction">{{ room.notice.action }}</button>
@@ -101,6 +108,7 @@
     <Transition name="fade">
       <div v-if="showAdd" class="scrim" @click.self="showAdd = false">
         <div class="add-card" role="dialog" aria-label="Add a device">
+          <MountHoles v-if="details.panes" />
           <button type="button" class="icon-btn close" aria-label="Close" @click="showAdd = false"><PIcon name="x" :size="20" /></button>
           <PPairing :code="room.code" small />
         </div>
@@ -122,6 +130,11 @@ import PComposer from "../parts/PComposer.vue";
 import PIcon from "../parts/PIcon.vue";
 import PPairing from "../parts/PPairing.vue";
 import CircuitRoom from "./orbit/circuit/RoomStage.vue";
+import EmptyBoard from "./orbit/board/EmptyBoard.vue";
+import Led, { type LedState } from "./orbit/board/Led.vue";
+import MountHoles from "./orbit/board/MountHoles.vue";
+import { clock, pad } from "./orbit/board/readout";
+import { details } from "../details";
 import { deviceById, dismissNotice, relativeTime, retry, setRecipient, type Device, type ProtoPaste, type Room } from "../mock";
 
 type Detent = "peek" | "mid" | "full";
@@ -130,8 +143,9 @@ const PEEK = 68;
 const RAIL = 64;
 
 export default defineComponent({
-  components: { CircuitRoom, PAvatar, PCard, PComposer, PIcon, PPairing },
+  components: { CircuitRoom, EmptyBoard, Led, MountHoles, PAvatar, PCard, PComposer, PIcon, PPairing },
   props: { room: { type: Object as PropType<Room>, required: true } },
+  setup: () => ({ details }),
   data: () => ({
     width: 0,
     wrapW: 0,
@@ -147,6 +161,8 @@ export default defineComponent({
     atBottom: true,
     timer: 0 as ReturnType<typeof setInterval> | 0,
     observer: null as ResizeObserver | null,
+    /** Where the status-line toast (25) docks: above the composer, or along the room's bottom. */
+    dock: {} as Record<string, string>,
   }),
   computed: {
     expanded(): boolean {
@@ -164,11 +180,21 @@ export default defineComponent({
       if (!n) return "Just you so far";
       const relayed = this.room.devices.filter((d) => d.link === "relayed").length;
       const connecting = this.room.devices.filter((d) => d.link === "connecting").length;
-      const parts = [`${n + 1} devices`];
-      if (relayed) parts.push(`${relayed} relayed`);
-      if (connecting) parts.push(`${connecting} connecting`);
+      const num = (k: number) => (details.type ? pad(k) : String(k));
+      const parts = [`${num(n + 1)} devices`];
+      if (relayed) parts.push(`${num(relayed)} relayed`);
+      if (connecting) parts.push(`${num(connecting)} connecting`);
       if (n >= 7) parts.push("room full");
       return parts.join(" · ");
+    },
+    roomLed(): LedState {
+      if (this.room.banner) return "offline";
+      if (this.room.devices.some((d) => d.link === "connecting")) return "connecting";
+      if (this.room.devices.some((d) => d.link === "relayed")) return "relay";
+      return "live";
+    },
+    count(): string {
+      return details.type ? pad(this.room.pastes.length) : String(this.room.pastes.length);
     },
     newestFirst(): ProtoPaste[] {
       return [...this.room.pastes].reverse();
@@ -214,6 +240,9 @@ export default defineComponent({
     },
   },
   watch: {
+    "room.notice"() {
+      this.$nextTick(this.measureDock);
+    },
     "room.pastes.length"() {
       if (this.expanded && this.atBottom) this.$nextTick(() => this.toEnd("smooth"));
       if (!this.expanded) this.$nextTick(() => (this.$refs.list as HTMLElement | undefined)?.scrollTo({ top: 0, behavior: "smooth" }));
@@ -247,6 +276,13 @@ export default defineComponent({
   },
   methods: {
     retry,
+    clock,
+    measureDock() {
+      const root = this.$refs.root as HTMLElement | undefined;
+      if (!root) return;
+      if (this.expanded) this.dock = { right: `${root.querySelector<HTMLElement>(".timeline-col")?.offsetWidth ?? 0}px` };
+      else this.dock = { bottom: `${root.querySelector<HTMLElement>(".sky-col > .composer-slot")?.offsetHeight ?? 0}px` };
+    },
     setRecipient,
     observe() {
       this.observer?.disconnect();

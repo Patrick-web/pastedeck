@@ -1,3 +1,4 @@
+@import "./board/board.css";
 /*
  * PROTOTYPE: Orbit's hierarchy rules (see terminal.ts for the ladders).
  * Applied over the Orbit screens so separation comes from the theme, not from shadows or glows:
