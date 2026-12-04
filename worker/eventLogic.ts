@@ -76,6 +76,15 @@ export function newEvent(hostHash: string, now: number, plan: PlanName = "free")
 	};
 }
 
+/**
+ * Whether a new event may take this id. A named event's id comes from its name,
+ * so the name is free again once the old event has expired (its content is
+ * deleted then; only the small "expired" record is left).
+ */
+export function idFree(meta: EventMeta | undefined): boolean {
+	return !meta || meta.state === "expired";
+}
+
 export function newEventConnectionState(now: number): EventConnectionState {
 	return { joined: false, host: false, rate: newRateState(now) };
 }

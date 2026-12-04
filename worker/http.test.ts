@@ -10,7 +10,8 @@ const socketDeps: RouterDeps = {
 };
 const closeCode = (response: Response) => Number(response.headers.get("X-Close-Code"));
 
-const CODE = "abandon-ability-able-about";
+/** A room id: the hash of a room's name (phraseId), never the name itself. */
+const CODE = "q83vEjRWeJCrze8SNFZ4kA";
 
 function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173", limit = Infinity, eventLimit = Infinity) {
 	const eventLimiterKeys: string[] = [];
@@ -119,10 +120,10 @@ describe("handleRequest", () => {
 		expect(roomsAsked).toEqual([CODE]);
 	});
 
-	it("refuses room codes that aren't four words from the list", async () => {
+	it("refuses room paths that aren't a room id (a name, or anything else)", async () => {
 		const { env, roomsAsked } = fakeEnv();
 
-		for (const path of ["/ws/abc", "/ws/Abandon-ability-able-about", `/ws/${CODE}/x`, "/ws/"]) {
+		for (const path of ["/ws/abc", "/ws/abandon-ability-able-about", `/ws/${CODE}x`, `/ws/${CODE}/x`, "/ws/"]) {
 			expect((await handleRequest(wsRequest(path), env)).status).toBe(400);
 		}
 		expect(roomsAsked).toEqual([]);
@@ -209,6 +210,36 @@ describe("creating an event", () => {
 		expect(eventsAsked).toEqual([
 			{ id: eventId, method: "POST", path: "/create", body: JSON.stringify({ eventId, hostHash: HOST_HASH }), upgrade: null },
 		]);
+	});
+
+	it("creates a named event under the id the browser asks for (the hash of its name)", async () => {
+		const { env, eventsAsked } = fakeEnv();
+		const eventId = newEventId();
+
+		const response = await handleRequest(createRequest({ hostHash: HOST_HASH, eventId }), env, deps);
+
+		expect(response.status).toBe(201);
+		expect(await response.json()).toEqual({ eventId });
+		expect(eventsAsked).toEqual([
+			{ id: eventId, method: "POST", path: "/create", body: JSON.stringify({ eventId, hostHash: HOST_HASH }), upgrade: null },
+		]);
+	});
+
+	it("refuses a named event's id that isn't an event id", async () => {
+		const { env, eventsAsked } = fakeEnv();
+
+		expect((await handleRequest(createRequest({ hostHash: HOST_HASH, eventId: "../etc" }), env, deps)).status).toBe(400);
+		expect((await handleRequest(createRequest({ hostHash: HOST_HASH, eventId: 7 }), env, deps)).status).toBe(400);
+		expect(eventsAsked).toEqual([]);
+	});
+
+	it("answers 409 when a live event already has that name", async () => {
+		const { env } = fakeEnv();
+		env.EVENTS = { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("Event exists", { status: 409 }) }) };
+
+		const response = await handleRequest(createRequest({ hostHash: HOST_HASH, eventId: newEventId() }), env, deps);
+
+		expect(response.status).toBe(409);
 	});
 
 	it("refuses other sites, other methods and bad bodies", async () => {

@@ -10,6 +10,7 @@ import {
 	type EventMeta,
 	type EventStore,
 	expireEvent,
+	idFree,
 	newEvent,
 	newEventConnectionState,
 	onEventClose,
@@ -71,12 +72,23 @@ export class EventRoom extends DurableObject<EventEnv> {
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	/** Called once, by the Worker, with a fresh random id. */
+	/**
+	 * Called by the Worker with a fresh random id, or a named event's id (the hash
+	 * of its name). A name is free again once its event has expired: the expired
+	 * record is then cleared and the new event starts from nothing.
+	 */
 	private async create(request: Request): Promise<Response> {
 		const { eventId, hostHash } = (await request.json()) as { eventId?: unknown; hostHash?: unknown };
 		if (typeof hostHash !== "string" || !HOST_HASH.test(hostHash)) return new Response("Bad request", { status: 400 });
 		if (typeof eventId !== "string" || !isEventId(eventId)) return new Response("Bad request", { status: 400 });
-		if (this.store().getMeta()) return new Response("Event exists", { status: 409 });
+		const old = this.store().getMeta();
+		if (!idFree(old)) return new Response("Event exists", { status: 409 });
+		if (old) {
+			await this.clearContent();
+			await this.ctx.storage.deleteAll();
+			this.liveRate = undefined;
+			this.liveBytes = undefined;
+		}
 		const meta = newEvent(hostHash, Date.now());
 		this.ctx.storage.kv.put(EVENT_ID_KEY, eventId);
 		this.store().putMeta(meta);

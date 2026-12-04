@@ -1,5 +1,4 @@
 import { isEventId, newEventId } from "../shared/eventIds";
-import { isRoomCode } from "../shared/roomCode";
 import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../shared/closeCodes";
 
 interface DurableNamespace {
@@ -81,7 +80,8 @@ const EVENT_FILE_ROUTES: ReadonlyArray<[string, RegExp]> = [
  * - `POST /api/events` creates an event;
  * - `/api/events/<id>/files/...` uploads and downloads that event's encrypted files;
  * - `/ws/event/<id>` opens a WebSocket to that event's Durable Object;
- * - `/ws/<room-code>` opens a WebSocket to that room's Durable Object;
+ * - `/ws/<room-id>` opens a WebSocket to that room's Durable Object (the id is a hash of the
+ *   room's name, `phraseId`, so the server never sees the name);
  * - everything else is the app's static files.
  */
 export async function handleRequest(request: Request, env: RoomRouterEnv, deps: RouterDeps = defaultDeps): Promise<Response> {
@@ -113,9 +113,10 @@ export async function handleRequest(request: Request, env: RoomRouterEnv, deps: 
 	}
 
 	const eventId = EVENT_PATH.exec(url.pathname)?.[1];
-	const code = eventId === undefined ? ROOM_PATH.exec(url.pathname)?.[1] : undefined;
-	if (eventId !== undefined ? !isEventId(eventId) : !code || !isRoomCode(code)) {
-		return new Response(eventId !== undefined ? "Unknown event" : "Unknown room code", { status: 400 });
+	const roomId = eventId === undefined ? ROOM_PATH.exec(url.pathname)?.[1] : undefined;
+	// A room id has the same shape as an event id: 16 bytes as base64url.
+	if (eventId !== undefined ? !isEventId(eventId) : !roomId || !isEventId(roomId)) {
+		return new Response(eventId !== undefined ? "Unknown event" : "Unknown room", { status: 400 });
 	}
 	const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 	if (!originOk) return isWebSocket ? deps.refuseSocket(CLOSE_NOT_ALLOWED, "not allowed from this site") : new Response("Forbidden", { status: 403 });
@@ -128,15 +129,17 @@ export async function handleRequest(request: Request, env: RoomRouterEnv, deps: 
 		if (!success) return deps.refuseSocket(CLOSE_TOO_MANY, "too many connections; try again in a minute");
 	}
 
-	// The same code or id always reaches the same Durable Object, wherever the device is.
+	// The same id always reaches the same Durable Object, wherever the device is.
 	const namespace = eventId !== undefined ? env.EVENTS : env.ROOMS;
-	const target = namespace.get(namespace.idFromName((eventId ?? code) as string) as never);
+	const target = namespace.get(namespace.idFromName((eventId ?? roomId) as string) as never);
 	return target.fetch(request);
 }
 
 /**
- * POST /api/events {hostHash}: make a new event and return its id. The
+ * POST /api/events {hostHash, eventId?}: make a new event and return its id. The
  * browser keeps the key and the host token; the event only gets the token's hash.
+ * A named event brings its own id (the hash of its name, shared/phrase.ts); if a
+ * live event already has it, the answer is 409. Without one, the id is random.
  */
 async function createEvent(request: Request, env: RoomRouterEnv, deps: RouterDeps): Promise<Response> {
 	if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -153,19 +156,22 @@ async function createEvent(request: Request, env: RoomRouterEnv, deps: RouterDep
 	} catch {
 		body = null;
 	}
-	const hostHash = typeof body === "object" && body !== null ? (body as Record<string, unknown>).hostHash : undefined;
+	const fields = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+	const { hostHash, eventId: chosenId } = fields;
 	if (typeof hostHash !== "string" || !HOST_HASH.test(hostHash)) return new Response("Bad request", { status: 400 });
+	if (chosenId !== undefined && (typeof chosenId !== "string" || !isEventId(chosenId))) return new Response("Bad request", { status: 400 });
 	if (env.TURNSTILE_SECRET) {
-		const token = (body as Record<string, unknown>).turnstileToken;
+		const token = fields.turnstileToken;
 		if (typeof token !== "string" || !token || token.length > 2048) return new Response("Bot check failed", { status: 403 });
 		if (!(await deps.verifyTurnstile(token, env.TURNSTILE_SECRET, ip))) return new Response("Bot check failed", { status: 403 });
 	}
 
-	const eventId = newEventId();
+	const eventId = typeof chosenId === "string" ? chosenId : newEventId();
 	const event = env.EVENTS.get(env.EVENTS.idFromName(eventId) as never);
 	const created = await event.fetch(
 		new Request("https://event.internal/create", { method: "POST", body: JSON.stringify({ eventId, hostHash }) }),
 	);
+	if (created.status === 409) return new Response("Name in use", { status: 409 });
 	if (created.status !== 201) return new Response("Could not create the event", { status: 500 });
 	return Response.json({ eventId }, { status: 201 });
 }

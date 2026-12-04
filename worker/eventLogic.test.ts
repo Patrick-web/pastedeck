@@ -9,6 +9,7 @@ import {
 	LIVE_RATE,
 	expireEvent,
 	MAX_HISTORY_CHUNK,
+	idFree,
 	newEvent,
 	newEventConnectionState,
 	onEventClose,
@@ -90,6 +91,17 @@ describe("newEvent", () => {
 		const meta = newEvent("hash", 1000);
 		expect(meta).toMatchObject({ hostHash: "hash", plan: "free", state: "live", createdAt: 1000, endedAt: null });
 		expect(meta.expiresAt).toBe(1000 + planLimits("free").maxEventLifetime);
+	});
+});
+
+describe("idFree", () => {
+	it("frees an event's id (a named event's name) only once nothing is left but the expired record", () => {
+		const live = newEvent("hash", 1000);
+
+		expect(idFree(undefined)).toBe(true);
+		expect(idFree(live)).toBe(false);
+		expect(idFree({ ...live, state: "ended", endedAt: 2000 })).toBe(false);
+		expect(idFree({ ...live, state: "expired" })).toBe(true);
 	});
 });
 
