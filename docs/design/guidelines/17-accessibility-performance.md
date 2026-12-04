@@ -1,6 +1,6 @@
 # Accessibility and performance
 
-**Status:** Phase 1 draft, December 2026.
+**Status:** Phase 1 draft, December 2026; updated 2026-12-04 for the single circuit-board look.
 **Read with:** [principles](10-principles.md) 7 ("everyone can use it") and 9 ("fast on a cheap phone"), [adaptation](11-adaptation.md), [tokens](12-tokens.md), [motion](13-motion.md). Research is cited as (PR §n), (inventory §n), (analogues §n).
 
 Every component spec has an **Accessibility** section and **Acceptance checks** ([template](components/README.md#template)). This doc sets the rules those sections follow, the budgets, and how both are checked.
@@ -9,26 +9,26 @@ Every component spec has an **Accessibility** section and **Acceptance checks** 
 
 ## 1. Rules
 
-The bar is **WCAG 2.2 AA** in every skin, scheme and contrast mode. The criteria that matter most for Paste Deck, and how we meet them:
+The bar is **WCAG 2.2 AA** in every theme, scheme and contrast mode. The criteria that matter most for Paste Deck, and how we meet them:
 
 | WCAG 2.2 | What it means here | How |
 |---|---|---|
-| 1.1.1 Non-text content | QR codes, avatars, file icons, the Signature table | QR: `alt` `pairing.qr-label` "QR code for this room" and the four words next to it as text. Avatars: the device name is the name; the hue is decorative. The table's drawing is `aria-hidden` over a real list ([15 §3.9](15-visualisation.md#39-accessibility-of-the-table)) |
+| 1.1.1 Non-text content | QR codes, avatars, file icons, the board | QR: `alt` `pairing.qr-label` "QR code for this room" and the four words next to it as text. Avatars: the device name is the name; the hue is decorative. The board's drawing is `aria-hidden` under a real radiogroup ([15 §5](15-visualisation.md#5-accessibility)) |
 | 1.3.1 Info and relationships | Landmarks and structure | `header` (room), `nav` or `aside` (device list), `main` (timeline), a `form` named `send.composer-label` "Send" (composer). Each paste is an `article` named by type, sender and time |
 | 1.3.4 Orientation | Phones in landscape, tablets | Never lock orientation |
 | 1.4.1 Use of colour | Connection, delivery, failures | State is always colour **and** icon or text (§5) |
-| 1.4.3 / 1.4.11 Contrast | Text 4.5:1, UI parts 3:1 | Tested on the real tokens in `src/design/tokens.test.ts`, 63 combinations ([12 §3](12-tokens.md#3-colour)). Text over images and blur needs a solid backing (§3) |
+| 1.4.3 / 1.4.11 Contrast | Text 4.5:1, UI parts 3:1 | Tested on the real tokens in `src/design/tokens.test.ts`: every theme × scheme × contrast, and Signature colour at 12 hues ([12 §4](12-tokens.md#4-values-per-theme)). Text over images needs a solid backing (§3) |
 | 1.4.4 Resize text / 1.4.10 Reflow | 200 % text, 320 px wide | §3. Only code blocks may scroll sideways (2-D content is an allowed exception), and they offer wrap |
 | 1.4.12 Text spacing | User style sheets | No fixed heights on text containers |
-| 1.4.13 Content on hover or focus | Tooltips on avatars and the ⓘ relay note | Dismissable with Esc, hoverable, persistent until dismissed; never the only place information lives |
+| 1.4.13 Content on hover or focus | The relay note behind the via, tooltips | Dismissable with Esc, hoverable, persistent until dismissed; never the only place information lives |
 | 2.1.1 / 2.1.2 Keyboard, no trap | Everything works from the keyboard | [11 §4](11-adaptation.md#4-input) shortcuts; overlays trap focus only while open (`<dialog>`) and Esc leaves |
 | 2.1.4 Character key shortcuts | The presenter keys **P** (present) and **F** (full screen) ([events](components/events.md)) | Single-key shortcuts only while the presenter view has focus, and listed in its help |
 | 2.2.1 Timing adjustable | Snackbars, "Copied" labels | Nothing important lives only in a timed message: every snackbar action (Retry, Undo) also exists on the paste itself. Snackbars with an action stay ≥ 10 s and pause while hovered or focused |
-| 2.2.2 Pause, stop, hide | Anything moving on its own | Nothing moves on its own for more than 5 s ([13 §1](13-motion.md#1-principles) rule 4; M4, M5, M8). Progress fill is updating information, not decoration |
+| 2.2.2 Pause, stop, hide | Anything moving on its own | Nothing moves while idle and nothing loops ([13 §1](13-motion.md#1-principles) rules 3–4). Lit steps are updating information, not decoration |
 | 2.4.3 Focus order | Header → devices → timeline → composer | DOM order matches visual order in every layout; the composer is last on phones and after the timeline on desktop |
-| 2.4.7 Focus visible | Per skin `focusRing` ([11 §2](11-adaptation.md#2-behaviour-flags)) | `:focus-visible`, `focus` token at ≥ 3:1 |
+| 2.4.7 Focus visible | One focus style everywhere | `:focus-visible`: 2 px outline in `--pd-color-focus` (primary ink, ≥ 3:1), offset 2 px; 3 px offset 3 px on board seats; inset on list rows |
 | 2.4.11 Focus not obscured (minimum) | Sticky top bar, composer, banners, the on-screen keyboard | `scroll-padding-top` = top bar + banner height; `scroll-padding-bottom` = composer + safe area + keyboard inset (from `visualViewport`). Snackbars never cover the focused element |
-| 2.5.7 Dragging movements | Sheets, drop-on-device, viewer paging and pan | Each has a single-pointer alternative: close button and resize button for sheets, recipient picker for drop-to-send, next/previous and zoom buttons in the viewer. The accent is 12 named swatches (tap, or arrow keys in a radio group), never a slider |
+| 2.5.7 Dragging movements | Sheets, drop-on-device, viewer paging and pan | Each has a single-pointer alternative: close button and resize button for sheets, recipient picker for drop-to-send, next/previous and zoom buttons in the viewer. The Signature colour is 12 named swatches (tap, or arrow keys in a radio group), never a slider |
 | 2.5.8 Target size (minimum) | 24 × 24 px at least | Our platform targets are bigger (§2). Small glyphs (ⓘ, ×) get padding to reach the target |
 | 3.3.1 Error identification | Bad room code, too big, failed send | Text that names the problem and the fix ([principle 3](10-principles.md#3-say-whats-true)), linked to the field with `aria-describedby` |
 | 3.3.7 Redundant entry | Room code | The last room is remembered for Rejoin (framing §9 Q1) |
@@ -42,15 +42,13 @@ The bar is **WCAG 2.2 AA** in every skin, scheme and contrast mode. The criteria
 
 ### 2.1 Targets
 
-| Skin | Minimum target | With `pointer: coarse` |
+| Pointer | Minimum target | Controls |
 |---|---|---|
-| `ios` | 44 × 44 pt | 44 |
-| `android` | 48 × 48 dp | 48 |
-| `mac` | 28 px controls; 24 px minimum hit area for inline glyphs | 44 |
-| `windows` | 32 px controls; 24 px minimum | 44 |
-| `signature` | 44 px | 44 |
+| Coarse (touch) | 44 × 44 px | 44 px high |
+| Fine (mouse, trackpad) | 32 × 32 px; 24 px minimum hit area for inline glyphs | 36 px high |
+| Board seats, the via, the sheet handle, rail tiles, viewer close | 44 × 44 px always | — |
 
-From `size.target` ([12 §5](12-tokens.md#5-space-shape-size)). Adjacent targets keep at least 8 px apart on touch. The hit area may be larger than the visible control (padding or a `::before`), never smaller.
+From `--pd-size-target` and `--pd-size-control` ([12 §7](12-tokens.md#7-space-and-size)); the pointer is read with `(pointer: coarse)` and can change at runtime. Adjacent targets keep at least 8 px apart on touch. The hit area may be larger than the visible control (padding or a `::before`), never smaller.
 
 ### 2.2 Focus management
 
@@ -65,7 +63,7 @@ From `size.target` ([12 §5](12-tokens.md#5-space-shape-size)). Adjacent targets
 | Snackbar or banner appears | Never moves. Snackbar actions are reachable by Tab after the composer; F6 / Ctrl+F6 cycles regions on desktop **(open)** | — |
 | Error on a field (bad code) | Stays in the field; the message is linked with `aria-describedby` and announced assertively | — |
 
-Background content behind a modal is `inert` (native with `showModal()`). Overlays push a history entry so system back closes them ([11 §2](11-adaptation.md#2-behaviour-flags) `back`).
+Background content behind a modal is `inert` (native with `showModal()`). Overlays push a history entry so system back closes them ([11 §5](11-adaptation.md#5-behaviour-flags) `back`).
 
 ---
 
@@ -77,22 +75,21 @@ Background content behind a modal is `inert` (native with `showModal()`). Overla
 
 | Platform | How | Root at default |
 |---|---|---|
-| iOS / iPadOS (`ios` skin) | `html { font: -apple-system-body; }`, so the root follows Dynamic Type | 17 px. Token sizes are converted with **÷ 17** on this skin, so body = 1 rem |
+| iOS / iPadOS | `html { font: -apple-system-body; }` with the font family overridden, so the root follows Dynamic Type | 17 px. Token sizes are converted with **÷ 17** on iOS, so body (16 px) = 0.941 rem |
 | Android, desktop Chromium | `<meta name="text-scale" content="scale">`; root stays `100%` | 16 px (÷ 16). Don't also use `env(preferred-text-scale)` (double scaling) |
 | macOS Safari, Firefox | Browser font size and zoom | 16 px |
 
 Rules:
 - Every text size, line height and text-bearing container is in `rem`/`em`. Icons next to text scale with it (`1em`-based); avatars and hit targets don't shrink below their token size.
 - Never disable zoom (`maximum-scale`, `user-scalable=no`).
-- Inputs on iOS are ≥ 16 px so Safari doesn't zoom on focus (the `ios` body is 17 px; check other skins on iPad).
+- Inputs are ≥ 16 px so iOS Safari doesn't zoom on focus.
 - Bars use `min-height`, not `height`, and wrap.
 
 **Large-text layout changes** (at a root of ≥ 150 % of default):
 
 | Part | Change |
 |---|---|
-| Presence row | Becomes a single "3 devices" button that opens the device list in a sheet |
-| Signature table | Replaced by the native presence row in Signature tokens ([15 §3.6](15-visualisation.md#36-reduced-motion-and-low-end-devices)) |
+| Room board | Packages grow to fit their words; on compact the rail replaces the board ([15 §5](15-visualisation.md#5-accessibility)) |
 | Composer buttons | Icon-only with accessible names; the text field gets the full width on its own row |
 | Cards | Actions wrap below the content instead of beside it |
 | Code | Line numbers hidden by default; wrap on |
@@ -101,23 +98,22 @@ Rules:
 
 ### 3.2 Transparency
 
-- Blur is only on bars ([13 §9](13-motion.md#9-performance-rules) P4), and bars are ≥ 85 % opaque, so text on them passes contrast **without** the blur. That matters because Safari doesn't support `prefers-reduced-transparency` (PR §5).
-- `prefers-reduced-transparency: reduce` (Chromium) and low-end mode: bars become solid `surfaceRaised`.
+- There is no blur or translucency anywhere: every surface is solid ([principle 5](10-principles.md#5-a-terminal-not-a-toy)), so `prefers-reduced-transparency` needs no special handling.
 - Text never sits directly on a photo or a blurred photo; captions over images get a solid scrim.
 
 ### 3.3 Contrast
 
-- `prefers-contrast: more` switches to each skin's increased-contrast set (tested, [12 §3](12-tokens.md#3-colour)).
+- `prefers-contrast: more` raises secondary ink and lines one step in every theme (tested, [12 §4](12-tokens.md#4-values-per-theme)).
 - **Forced colours** (Windows High Contrast, `forced-colors: active`):
   - Use system colours (`Canvas`, `CanvasText`, `LinkText`, `Highlight`, `ButtonText`, `GrayText`).
-  - Draw rings, focus and separators with `border` or `outline`, never `box-shadow` (it's removed in forced colours).
-  - Progress fills use `forced-color-adjust: none` with `Highlight` on `Canvas`, so they stay visible.
+  - Draw focus and separators with `border` or `outline`, never `box-shadow` (it's removed in forced colours).
+  - Lit steps, meter cells and LEDs use `forced-color-adjust: none` with `Highlight` on `Canvas`, so they stay visible; inverse (selected) uses `Highlight` / `HighlightText`.
   - Icons are SVG with `currentColor`.
   - Avatars become `Canvas` with a `CanvasText` border; their initial stays readable.
 
 ### 3.4 Motion
 
-`prefers-reduced-motion: reduce` swaps every moment for its reduced version ([13 §8](13-motion.md#8-reduced-motion)). Progress is always kept. Nothing important is conveyed only by motion.
+`prefers-reduced-motion: reduce` swaps every moment for its reduced version ([13 §6](13-motion.md#6-reduced-motion)). Lit steps and state words are always kept. Nothing important is conveyed only by motion.
 
 ---
 
@@ -150,7 +146,7 @@ Rules:
 | Event: new post (attendee) | polite | `event.attendee.new-post` "New post: {type}" | Yes |
 | Event ended / expired | polite / assertive | `event.attendee.ended` "Ended" followed by `event.attendee.expiry-ended` "Everything here is deleted {relative}, {date}" / `event.attendee.expired` | No |
 
-**Never announced:** progress percentages (the progress bar has `aria-valuetext`, e.g. "3.2 of 10 MB", for users who go and look), the attendee count, typing state, the connecting ring, and anything the user just did that's visible at the focus (the Send button saying "Sending…").
+**Never announced:** progress percentages (the meter has `aria-valuetext`, e.g. "3.2 of 10 MB", for users who go and look), the attendee count, typing state, the connecting state, and anything the user just did that's visible at the focus (the Send button saying "Sending…").
 
 ### 4.3 Rate limiting and batching
 
@@ -170,16 +166,16 @@ Every state is shown in at least two ways, and one of them is text or an icon.
 
 | State | Colour | Plus |
 |---|---|---|
-| Connecting | `textSecondary` ring | Dashed ring shape and "Connecting…" |
-| Direct / relayed | Neutral (`border`) for both | Word, and the relay glyph for relayed. Relayed is **not** warning-coloured ([15 §2.4](15-visualisation.md#24-direct-and-relayed-said-honestly)) |
-| Sending / receiving | `accent` arc | Arc direction (clockwise out, counter-clockwise in), arrow badge for incoming, percentage in the chip |
-| Arrived | `success` | Check icon and "Arrived on …" |
-| Failed / unreachable | `danger` | Warning icon and a sentence saying why |
-| Warning (event near expiry, room nearly full) | `warning` icon | Text in `text` colour next to the icon, never warning-coloured text ([12 §3](12-tokens.md#3-colour)) |
-| Selected recipient | `accent` | Check mark and `aria-pressed` / `aria-checked` |
-| Device identity | Avatar hue | Name and device-kind badge. Two devices of the same kind are told apart by name, not hue |
+| Connecting | none | Dashed package border, dotted ratsnest line and CONNECTING |
+| Direct / relayed | Neutral for both | The via with RELAY on the trace, and RELAYED on the package. Relayed is **not** warning-coloured ([15 §3.3](15-visualisation.md#33-traces)) |
+| Sending / receiving | `accent` lit steps | Steps light from the chip out or from the device in; solid vs hollow marker; SENDING 40% / RECEIVING 40% |
+| Arrived | `success` (ink in Mono) | Check on the marker and ARRIVED |
+| Failed / unreachable | `danger` | Alert icon, FAILED or CAN'T CONNECT, and a one-line reason on the card |
+| Warning (event near expiry, room nearly full) | `warning` icon | Text in `text` colour next to the icon, never warning-coloured text ([12 §4](12-tokens.md#4-values-per-theme)) |
+| Selected recipient | inverse video | "→ {NAME}" on the chip and `aria-checked` |
+| Device identity | none | Name and device-kind icon; D1–D8 silkscreen |
 
-Check every screen in greyscale (DevTools "Emulate vision deficiencies → Achromatopsia") as part of Phase 2 review.
+Mono is greyscale already; check every screen in greyscale in the other themes too (DevTools "Emulate vision deficiencies → Achromatopsia") as part of Phase 2 review.
 
 ---
 
@@ -209,13 +205,12 @@ Sizes are **gzip**, summed from the Vite manifest. "Initial" = the entry chunk p
 
 | Budget | Limit | Baseline | Notes |
 |---|---|---|---|
-| Initial JS | **≤ 100 KB** (warn at 90) | 354.9 KB | Vue, app shell, all skins' tokens, room connection, mesh, transfer, room-code list |
-| Initial CSS | ≤ 20 KB | 6.2 KB | Tailwind purged; skin CSS for all skins is fine at this size |
-| `index.html` with the inline skin script | ≤ 4 KB | 0.5 KB | The pre-paint script that sets `data-skin` ([12 §2](12-tokens.md#2-using-them)) |
+| Initial JS | **≤ 100 KB** (warn at 90) | 354.9 KB | Vue, app shell, theme tokens, room connection, mesh, transfer, room-code list |
+| Initial CSS | ≤ 20 KB | 6.2 KB | Tailwind purged |
+| `index.html` with the inline theme script | ≤ 4 KB | 0.5 KB | The pre-paint script that sets `data-theme` and `data-scheme` ([12 §2](12-tokens.md#2-themes)) |
 | Third-party origins at runtime | **0** (Turnstile only while hosting) | 2 | Enforced by the build check (§7.1) |
-| Fonts, native skins | **0 bytes** | Roboto from Google | System stacks only ([12 §4](12-tokens.md#4-type)) |
-| Fonts, Signature | 1 `woff2` ≤ 60 KB, Latin subset, variable; loaded only when Signature is on, `font-display: swap`, preloaded only then | — | Bricolage Grotesque proposal ([12 §4](12-tokens.md#4-type)) |
-| Icons | Inline SVG components, only the ones used; file-type icons ≤ 10 KB in total | 146 KB PNG | [12 §6](12-tokens.md#6-icons) |
+| Fonts | 2 `woff2`, Latin subsets, variable: Google Sans Flex and Space Grotesk, each ≤ 60 KB; bundled, `font-display: swap`, both preloaded | Roboto from Google | Never fetched from another site ([12 §6](12-tokens.md#6-type)). **(open)** measure the real subset sizes; trim axes if over |
+| Icons | Inline SVG components, only the ones used; file-type icons ≤ 10 KB in total | 146 KB PNG | [12 §8](12-tokens.md#8-icons) |
 | Everything, all chunks (excluding optional decoders marked below) | ≤ 400 KB | 355 KB | Stops lazy chunks from growing unnoticed |
 
 **Lazy chunks** (each loaded on first need, never in the initial bundle):
@@ -223,7 +218,7 @@ Sizes are **gzip**, summed from the Vite manifest. "Initial" = the entry chunk p
 | Chunk | Loaded when | Limit (gzip) |
 |---|---|---|
 | Room QR encoder (`qrcode`) | Pairing view or Add sheet; prefetched in idle time when the room is empty | ≤ 12 KB |
-| QR scanner (decoder) | User taps Scan **and** `BarcodeDetector` is missing ([11 §2](11-adaptation.md#2-behaviour-flags) `scan`) | ≤ 50 KB **(open: pick a JS decoder that fits; WASM decoders are larger)** |
+| QR scanner (decoder) | User taps Scan **and** `BarcodeDetector` is missing ([11 §5](11-adaptation.md#5-behaviour-flags) `scan`) | ≤ 50 KB **(open: pick a JS decoder that fits; WASM decoders are larger)** |
 | Highlighting core | First code paste is rendered | ≤ 25 KB |
 | Each grammar | First paste in that language | ≤ 8 KB each; none preloaded |
 | Formatted-text renderer (allow-listed markdown subset) | First formatted paste | ≤ 12 KB |
@@ -234,7 +229,6 @@ Sizes are **gzip**, summed from the Vite manifest. "Initial" = the entry chunk p
 | Event host (Turnstile loader, encryption, upload) | Host an event | ≤ 25 KB |
 | Event attendee (decryption, download) | Event link opened | ≤ 15 KB, so an attendee's first load is ≤ 115 KB |
 | Settings | Settings opened | ≤ 10 KB |
-| Signature table | Signature skin on | ≤ 20 KB |
 
 ### 6.3 Runtime budgets
 
@@ -259,7 +253,7 @@ Reference device: **a budget Android phone** (framing §6): 4 GB RAM, a 2022–2
 | Lists that exist | Room timeline: 100 pastes (`MAX_KEPT_PASTES`). Event feed: up to 500 posts once the cap is fixed for events (inventory §7.12) |
 | Default | Every item gets `content-visibility: auto` with `contain-intrinsic-size: auto <estimated height>`. Images `loading="lazy"`, `decoding="async"`, with width and height |
 | Virtualise | Only if a list exceeds **200 items** **and** a trace shows scroll frames over budget on the reference device. Virtualisation breaks find-in-page, the VoiceOver rotor and scroll anchoring, so it's the last resort |
-| History batches | Render in one pass; no per-item animation ([13 §7](13-motion.md#7-staggering)) |
+| History batches | Render in one pass; no per-item animation ([13 §4](13-motion.md#4-catalogue), bursts) |
 
 ### 6.5 Large text and code
 
@@ -308,9 +302,9 @@ iOS Safari's per-tab memory limit isn't published **(U)**; test 100 MB receives 
 
 ### 7.3 DevTools traces (per motion or transfer change)
 
-- Chrome DevTools Performance panel, **4× CPU slowdown** (6× for low-end mode), screenshots on.
+- Chrome DevTools Performance panel, **4× CPU slowdown** (6× for the low-end check), screenshots on.
 - Scripts: device joins (M1, M3), send three files (M7, M8), receive a 50 MB file (M10), open and close the viewer (M12), drag a sheet and fling it (M13), scroll a 100-paste timeline, receive 10 pastes in one second.
-- Pass: dropped frames ≤ 5 % in the Frames track; no Layout or Recalculate Style over 1 ms inside an animation's frames (proves no layout animation, [13 §9](13-motion.md#9-performance-rules) P2); no long task over 50 ms; INP from the Interactions track under budget.
+- Pass: dropped frames ≤ 5 % in the Frames track; no Layout or Recalculate Style over 1 ms inside an animation's frames (proves no layout animation, [13 §7](13-motion.md#7-performance) P2); no long task over 50 ms; INP from the Interactions track under budget.
 
 ### 7.4 Real devices
 
@@ -328,7 +322,7 @@ There's no analytics or real-user monitoring: nothing about users leaves the dev
 |---|---|---|
 | Contrast of every token pair | `src/design/tokens.test.ts` | Every `bun run check` |
 | Roles, names, ARIA misuse | axe-core in Vitest component tests (jsdom can't compute contrast, so that rule is off there) | Every `bun run check` |
-| Whole pages per skin | axe-core in Playwright against the running app with `?skin=ios|android|mac|windows|signature`, light and dark | Per PR that touches UI |
+| Whole pages per theme | axe-core in Playwright against the running app with `?theme=mono|phosphor|amber|paper|hue`, light and dark where the theme allows | Per PR that touches UI |
 | Keyboard only | Manual: every workflow without a pointer | Per PR that touches UI |
 | Zoom, text size | 200 % and 400 % browser zoom; iOS AX5; Android font 200 % | Per release |
 | Emulations | DevTools Rendering: `prefers-reduced-motion`, `prefers-reduced-transparency`, `prefers-contrast`, `forced-colors`, vision deficiencies | Per release |

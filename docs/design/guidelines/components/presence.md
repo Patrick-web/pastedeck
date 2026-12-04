@@ -1,197 +1,169 @@
 # Presence
 
-**Workflows:** W2, W6; also W1, W3, W9. **Issues:** #35 (stable device identity), #36 (direct vs relayed, can't connect), #33 (send to one device), #32 (per-device delivery, shown on the avatar by transfer.md). Device kind and renaming need small signalling additions, listed under [Content and data](#content-and-data).
+**Workflows:** W2, W6; also W1, W3, W9. **Issues:** #35 (stable device identity), #36 (direct vs relayed, can't connect), #33 (send to one device), #32 (per-device delivery, drawn on the trace by transfer.md). Device kind and renaming need small signalling additions (see [Content and data](#content-and-data)).
 
 ## Job
 
-Shows who is in the room, whether each device can be reached right now and how, who you are to the others, and lets you send to everyone (the default) or to one device.
+Shows who is in the room, whether each device can be reached and how, who you are, and lets you send to everyone (the default) or to one device. On the board, presence and recipient picking are the same control: the chip and the packages form one radiogroup.
 
 ## Anatomy
 
-**Avatar** (all sizes):
+Presence is drawn by the room board ([15 §3](../15-visualisation.md#3-the-room-board)); this spec owns what each part means and how it behaves.
+
+**Board** (both layouts; compact uses the dense variant):
 
 ```
-   ╭───╮
-   │ T │ ① initial on a colour from the device's stable id
-   ╰──▣╯ ② device-kind badge (phone, tablet, computer)
-  ◜    ◝ ③ ring: connection state, or transfer progress (transfer.md)
- Teal Mac  ④ name (shown in medium/expanded, and under avatars in the picker)
- Relayed   ⑤ status word (only when it says something: Connecting…, Relayed, Can't reach)
+ D1                          D2
+┌──────────────┐            ┌──────────────┐
+│ ▯ TEAL MAC   │────────────│ ▯ PIXEL 8    │   ② package: icon + NAME (uppercase, label face)
+│ SENDING 40%  │      ┌─────┤ RELAYED      │   ③ state word (only when it says something)
+└──────────────┘      │     └──────────────┘
+          ═══════ ┌───┴───┐                     ④ trace (0/45/90°), lit in steps
+                  │■ YOU  │  U1                 ① your chip: pin-1 square, "YOU", "→ ALL" / "→ TEAL MAC"
+                  │ → ALL │                     
+                  └───────┘
 ```
 
-**Presence row** (compact; in the room header, shell.md):
+| # | Part | Meaning |
+|---|---|---|
+| ① | Your chip (U1) | You. Also the **Everyone** radio: inverse video when Everyone is the recipient; outlined otherwise. Line 2 says the recipient: `send.recipient-everyone` "→ ALL" or `send.recipient-one` "→ {DEVICE}" (shortened to 6 chars dense / 9 regular with "…") |
+| ② | Package (D1–D8) | One other device. Reference designator D{n} in join order above it (silkscreen, `text-muted`). Square, 1.5 px `border-strong`, `surface` fill, kind icon + name shortened to fit |
+| ③ | State word | Uppercase, `--pd-font-label`, tabular numbers: CONNECTING, CAN'T CONNECT, RELAYED, plus transfer words from transfer.md (WAITING, SENDING 40%, SENT, ARRIVED, FAILED, RECEIVING 40%) and LEFT / LEFT EARLY |
+| ④ | Trace | Connection: solid = direct, dashed after the via = relayed, dotted ratsnest = connecting, none = can't connect |
+| ⑤ | Via (RELAY) | Square pad with a lock on a relayed trace; tap opens a one-sentence popover (below) |
 
-```
- [● Everyone] (A) (T) (G) (+)      ⑥ Everyone chip (selected by default)
-                                   ⑦ one avatar per other device, oldest first
-                                   ⑧ (+) opens the room QR (pairing.md)
-```
+**Rail** (compact, timeline sheet at full stop): 64 px strip of square 44 px tiles across the top: Everyone (people icon), then one tile per device with its square avatar (kind icon or initial on the device's hue swatch, drawn locally). Selected tile = inverse video. Same radiogroup semantics as the board.
 
-When one device is picked:
+**Prototype gap:** the rail uses `PAvatar` (round avatar with a progress ring). Replace with square tiles: selection is inverse video, transfer state is a 4-segment stepped bar under the tile, connecting is a dashed tile border, can't connect a `danger` border.
 
-```
- [ Everyone ] (A) ((T)) (G)        ⑨ picked avatar has a selection ring and the composer
- To: Teal Mac only ✕                   shows "To: Teal Mac only" (composer.md)
-```
-
-Collapsed header: stacked avatars (max 3) + "+2", tap to expand.
-
-**Device sidebar** (expanded):
-
-```
- Devices · 3 of 8
- ┌────────────────────────────┐
- │ (A) You                    │ ⑩ your own row: "You are known as Amber iPhone"
- │     Amber iPhone  Change   │    with Change
- ├────────────────────────────┤
- │ ● Everyone            ✓    │ ⑥ default target, also a drop target
- │ (T) Teal Mac               │ ⑦ each device: avatar, name, kind, status;
- │     Direct                 │    row is a drop target and a button
- │ (G) Green Pixel            │
- │     Relayed                │
- │ (R) Rose iPad              │
- │     Can't reach · Why?     │ ⑪ reason link opens the troubleshoot overlay
- └────────────────────────────┘
-```
-
-**Device details** (`overlay`, from a device's `menu`): name, kind, connection (Direct/Relayed/…), since when, and "Send only to Teal Mac".
+**Device details** (sheet on compact, popover on expanded; from a device's menu): a dense [PList](list.md) of name, kind, link (Direct / Relayed / Connecting), joined at, and a row button "Send only to {device}".
 
 ## Content and data
 
 | Value | Source |
 |---|---|
-| Device id | Stable per device, kept in `localStorage` `pd.deviceId`, sent on join, unique per room (#35). Today: a new id per socket (inventory §2.2 peer comes back with a new id) |
-| Avatar colour | `hash(deviceId) % 360`, quantised to 12 hues (every 30°) so the colour can be named; drawn locally (`src/room/avatar.ts`). Never loaded from anywhere |
-| Initial | First grapheme of the name (`Intl.Segmenter`, exists) |
-| Device kind | `phone`, `tablet`, `computer`, from the UA (`src/room/device.ts` rules) on the sender's side. **Needs a `kind` field in `join` and `PeerInfo`** (`shared/signaling.ts`), validated against the three values. Add to #35 **(open)** |
-| Default name | `peer.default-name`, generated once per device: `{colour word} {kind word}` where the colour is the avatar's named hue and the kind word is today's guess: "Teal Mac", "Amber iPhone", "Green Android", "Rose iPad", "Indigo Windows PC". Colour words: the swatch names `settings.hue.*` (Red, Orange, Amber, Lime, Green, Teal, Cyan, Blue, Indigo, Violet, Pink, Rose). Stored in `pd.deviceName` |
-| Custom name | Settings or "Change" (settings.md); 1–40 characters, trimmed (`MAX_NAME_LENGTH`). **Needs a `rename` signalling message** so others see it without rejoining **(open)**, part of #35 |
-| Name clashes | Two devices with the same name in one room: each viewer adds " 2", " 3" to later joiners, locally only |
-| In the room / link open | `room.state.peers`, `mesh.state.connected` (`src/room/session.ts`) |
-| Direct / relayed | `getStats()` selected candidate pair: `relay` on either side = relayed (#36) |
-| Retrying, attempt count, can't connect | Mesh retry state (#36): "can't connect" after 3 failed attempts (~30 s) **(open: number)**; reason `no-relay` when the room's `welcome` had no TURN servers (inventory §2.1 STUN only), else `blocked` |
-| Recipient | App state: `"everyone"` or a device id (#33); passed to the composer and to `send` |
+| Device id | Stable per device, `localStorage` `pd.deviceId`, sent on join, unique per room (#35). Today a new id per socket |
+| Avatar hue | `hash(deviceId) % 360`, quantised to 12 swatches; drawn locally (`src/room/avatar.ts`) |
+| Initial | First grapheme of the name (`Intl.Segmenter`) |
+| Device kind | `phone`, `tablet`, `laptop`, `desktop` from the UA (`src/room/device.ts`). **Needs a `kind` field in `join` and `PeerInfo`** (`shared/signaling.ts`), validated **(open)**, part of #35 |
+| Default name | `{colour word} {kind word}` ("Teal Mac", "Amber iPhone"), colour words = `settings.hue.*`. Stored in `pd.deviceName` |
+| Custom name | Settings or Rename (settings.md); 1–40 characters. **Needs a `rename` message** **(open)**, part of #35 |
+| Name clashes | Later joiners get " 2", " 3", locally only |
+| Link state | `room.state.peers`, `mesh.state.connected` (`src/room/session.ts`) |
+| Direct / relayed | `getStats()` selected pair: `relay` on either side = relayed (#36) |
+| Can't connect | Mesh retry state (#36): after 3 failed attempts (~30 s) **(open: number)**; reason `no-relay` when `welcome` had no TURN servers, else `blocked` |
+| Recipient | `"everyone"` or a device id (#33) |
+| Board order | Join order, at most 8; seat positions from the slot table in 15 §3 (`RoomStage.vue` `SLOTS`) |
 | Room capacity | 8 (`worker/roomLogic.ts:5`) |
 
-Check against: 8 devices at 320 px (row scrolls horizontally, Everyone stays pinned); a 40-character name; names with emoji (`intl-emoji`: initial must be the whole emoji cluster), Arabic (`intl-rtl`: name direction `dir="auto"`), combining marks (`intl-combining`); two iPhones in one room; the hostile bidi fixture as a name (bidi controls stripped or shown, never reorder the row).
+Check against: 8 devices at 320 px (dense board, names shortened); a 40-character name; emoji, Arabic (`dir="auto"`), combining marks; two iPhones; the bidi fixture as a name (controls stripped).
 
 ## States
 
 ### Per device
 
-| State | Trigger | What the user sees | What they can do | Copy |
-|---|---|---|---|---|
-| Connecting (first attempt) | Peer listed, link not open (inventory §2.2 in room, link not open) | Avatar at 60 % opacity with a rotating dashed ring (M5); status word | Pick it (sends will wait for it, composer.md); details | `peer.connecting`: "Connecting…" |
-| Connecting, slow | One attempt running for 15 s (M5; the ring already stopped rotating at 5 s) | Static ring; status word changes; "Why?" link | Why?; wait | `peer.slow`: "Still connecting…" Link `peer.help`: "Why?" |
-| Direct | Data channel open and `getStats` says host/srflx (#36) | Avatar, no ring, no status word in compact; "Direct" in sidebar and details | Pick; drop on it; details | `peer.direct`: "Direct" |
-| Relayed | Open, but through TURN (#36) | Same as direct plus a small relay mark; status word in sidebar | Same | `peer.relayed`: "Relayed". Details: `peer.relayed-detail`: "Connected through a relay because a direct connection wasn't possible on this network. Still private: it's encrypted end to end." |
-| Open, type unknown | Open but stats not read yet, or the browser doesn't report it | Treated as connected; no Direct/Relayed word (never claim "Direct" without proof, principle 3) | Same | `peer.connected`: "Connected" |
-| Retrying | Link failed and the mesh is retrying (inventory §2.2 link failed, retrying) | Ring changes to a dashed ring; status word with attempt | Wait; details | `peer.retrying`: "Trying again ({attempt} of 3)…" |
-| Link closed, reopening | Data channel closed, other device re-offered (inventory §2.2) | Brief connecting ring; no status word unless it lasts > 3 s | — | `peer.connecting` |
-| Can't reach | 3 attempts failed (#36) | Avatar dimmed with a warning badge; status word; excluded from Everyone sends (and the composer says so) | Why? (troubleshoot overlay); Try again | `peer.cant-connect`: "Can't reach {device}". Reason `peer.no-relay`: "Your networks don't allow a direct connection, and no relay is available right now." / `peer.blocked`: "Couldn't reach {device}. One of the networks may be blocking it." Button `app.try-again`: "Try again" |
-| Last seen (our socket down) | Shell `reconnecting` (inventory §2.2 all links dropped) | Avatars stay, greyed, no ring; status word; they're not sendable | Wait (shell banner) | `peer.last-seen`: "Waiting for the room…" |
-| Reconnecting (theirs) | Their socket dropped; same id comes back within a 15 s grace (#35) **(open: server or client grace)** | Avatar stays with a connecting ring instead of leaving and rejoining | — | `peer.reconnecting`: "Reconnecting…" |
-| Left | `peer-left` and no return within the grace | Avatar leaves the row; announcement; if it was the picked recipient, see below | — | `peer.left`: "{device} left" |
-| Joined | `peer-joined` | Avatar lands (pairing.md has the first-join moment); announcement | — | `peer.joined`: "{device} joined" |
-| Receiving from you / sending to you | Transfer in flight | Ring becomes progress (owned by [transfer](transfer.md)) | — | `transfer.*` |
+| State | Trigger | Package | Trace | State word | Copy (SR name gets the long form) |
+|---|---|---|---|---|---|
+| Connecting | Peer listed, link not open | Dashed border | Dotted ratsnest, 1 px | CONNECTING | `peer.connecting` |
+| Connecting, slow | One attempt running 15 s | Dashed | Ratsnest | CONNECTING; the device menu gains Why? | `peer.help` "Why?" |
+| Direct | Open, stats say host/srflx (#36) | Solid | Solid 2 px, `border` | none | `peer.direct` "Direct" (details only) |
+| Relayed | Open through TURN (#36) | Solid | Solid to the via, dashed after it; via with lock | RELAYED | `peer.relayed` |
+| Open, type unknown | Stats not read yet | Solid | Solid | none (never claim Direct without proof) | `peer.connected` "Connected" (details only) |
+| Retrying | Link failed, mesh retrying | Dashed | Ratsnest | CONNECTING | `peer.retrying` (details) "Try {attempt} of 3" |
+| Can't connect | 3 attempts failed (#36) | `danger` border | None | CAN'T CONNECT in `danger` | `peer.cant-connect` "Can't connect"; reasons in details: `peer.no-relay` "No relay available", `peer.blocked` "Network blocks it"; `app.try-again` "Try again" |
+| Last seen (our socket down) | Shell `reconnecting` | Whole board at 0.45 opacity, not selectable | — | — | `peer.last-seen` (SR) "Waiting for the room" |
+| Reconnecting (theirs) | Same id back within a 15 s grace (#35) **(open: server or client grace)** | Dashed, keeps its seat | Ratsnest | CONNECTING | — |
+| Left | `peer-left`, no return in the grace | Dotted border, ghosted for ~2.6 s, then removed (fade in 3 steps) | Dimmed | LEFT, or LEFT EARLY in `danger` if a send to it failed | `peer.left` (SR) "{device} left" |
+| Joined | `peer-joined` | Blinks inverse once (2 steps) | Drawn | — | `peer.joined` (SR) "{device} joined" |
+| Transfer to/from it | In flight | Unchanged | Lit in steps (transfer.md) | Transfer words | `transfer.*` |
 
 ### Recipient
 
 | State | Trigger | What the user sees | What they can do | Copy |
 |---|---|---|---|---|
-| Everyone (default) | Room opened | Everyone chip/row selected; composer says nothing extra (or "To everyone" on desktop) | Pick a device | `send.recipient-everyone`: "Everyone" |
-| Everyone, some unreachable | Some devices connecting or can't connect | Everyone still selected; composer notes who'll miss it (composer.md) | — | `send.recipient-everyone-except`: "Everyone except {device} (can't connect)" |
-| One device picked | Tap/click an avatar or row; drop on it (one-off) | Selection ring on that device; composer shows "To: Teal Mac only ✕" | Tap it again, tap Everyone, ✕, or Esc to go back | `send.recipient-one`: "To: {device} only" |
-| Picked device left | The picked device leaves | Selection becomes "nobody": the send button is disabled with a reason, not silently widened to everyone, because something meant for one device shouldn't go to the whole room on a quick ⌘V ⌘Enter. composer.md follows the same rule | Tap "Send to everyone instead" (one tap), or pick another device | `send.recipient-gone`: "{device} left. Send to everyone instead?" Button `send.recipient-use-everyone`: "Send to everyone instead" |
-| Picked device can't connect | It moves to can't connect | Send stays enabled but will wait/fail per transfer.md; status shows on the avatar | Pick another | — |
-| Only one other device | Exactly 2 devices | Picking is still possible but pointless: the Everyone chip reads as the device name | — | `send.recipient-sole`: "{device}" (Everyone chip label when only one other device) |
+| Everyone (default) | Room opened | Your chip inverse, "→ ALL"; all packages normal | Pick a device | `send.recipient-everyone` "→ ALL" |
+| Everyone, some unreachable | Devices connecting or can't connect | Same; those packages show their words; composer notes who'll miss it (composer.md) | — | — |
+| One device picked | Tap its package or rail tile | That package inverse; others at 0.5 opacity (traces of idle ones at 0.35); chip outlined with "→ {DEVICE}" | Tap it again, tap your chip, or Esc → Everyone | `send.recipient-one` "→ {DEVICE}" |
+| Picked device left | It leaves | Chip keeps "→ {DEVICE}"; Send disabled (composer.md); never widened to everyone silently | Tap your chip (Everyone) or another device | `send.recipient-gone` "{device} left" + `send.recipient-use-everyone` "Send to everyone" |
+| Only one other device | 2 devices | Picking still works | — | — |
 
 ### Room-level
 
-| State | Trigger | What the user sees | What they can do | Copy |
-|---|---|---|---|---|
-| Alone | No other device | No presence row on compact (the pairing view is the main area); sidebar shows only You and an "Add a device" row | Show QR | `peer.add-device`: "Add a device" |
-| Count | Sidebar header, collapsed header | "3 of 8" in the sidebar; "+2" on stacks | — | `peer.count`: "Devices · {count} of {max}" |
-| Room full | 8 devices | (+) hidden; sidebar line; the 9th device gets shell `room.full` | — | `peer.full`: "Room full: {max} devices, the most a room can hold." |
-| No relay in this room | `welcome.iceServers` had no TURN (inventory §2.1, §7.5) | Nothing until a device fails to connect; then its reason says so | — | `peer.no-relay` |
-| Overflow (compact) | More avatars than fit | Row scrolls horizontally; Everyone chip stays pinned at the start | Scroll | — |
-| Your own identity | Always | Sidebar row ⑩ (expanded); in compact, the room menu shows it and Settings edits it | Change | `peer.you-are`: "You are known as {device} in rooms." Own row label `peer.this-device`: "You". Button `peer.change`: "Change" |
-| Reduced motion | `prefers-reduced-motion` | Rings don't spin (static dashed ring + text); join/leave fade | — | — |
+| State | Trigger | What the user sees | Copy |
+|---|---|---|---|
+| Alone | No other device | Your chip and the pairing card in its socket (pairing.md) | — |
+| Count | Always | In the header status line (shell.md) | `room.status` "{n} devices · …" |
+| Room full | 8 devices | "room full" in the status line; Add a device hidden | `peer.full` "Room full · {max} devices" |
+| Offline | Shell offline | Board at 0.45 opacity | — |
+| Your identity | Always | Your chip; your name in the details sheet and Settings | `peer.this-device` "You"; `peer.rename` "Rename" |
 
-### Troubleshoot overlay ("Why?")
+### Relay popover and Why?
 
-Symptom → what to try, LocalSend style (analogues A12). One `overlay` with:
-
-| Symptom | Copy |
-|---|---|
-| No relay available | `peer.fix-no-relay`: "Try putting both devices on the same Wi-Fi, or turn Wi-Fi off on the phone to use mobile data." |
-| Blocked network | `peer.fix-blocked`: "Work and school networks sometimes block direct connections. Try another network, or a phone hotspot." |
-| VPN | `peer.fix-vpn`: "If either device uses a VPN, try turning it off for a moment." |
+- **Via tap** opens a popover (`surface-overlay`, 1.5 px `border-strong`, square, max 240 px) next to the via with one sentence and OK: `peer.relayed-detail` "No direct route on this network; still end-to-end encrypted." A click anywhere else closes it.
+- **Why?** (can't connect) opens a sheet/dialog with a dense PList of symptom → fix, one line each: `peer.fix-no-relay` "Same Wi-Fi, or mobile data on the phone"; `peer.fix-blocked` "Try another network or a hotspot"; `peer.fix-vpn` "Turn the VPN off for a moment".
 
 ## Behaviour
 
-1. **Order:** Everyone first, then devices in join order (stable; a device that reconnects within the grace keeps its place). You are never in the compact row (you can't send to yourself); in the sidebar you're the top row.
-2. **Pick a recipient:** tap/click an avatar or row → only that device. Again on the same one, Everyone, the ✕ in the composer, or Esc → back to Everyone. The choice **sticks** for the session (it doesn't reset after each send, so "just for you" can be several sends) and is shown in the composer every time, so it's never invisible.
-3. **Details:** the `menu` on an avatar or row (long-press, right-click, "⋯") offers: Send only to {name}, Details, and for your own row, Change name.
-4. **Drop on a device (desktop and tablets):** while dragging, each row (or the overlay's chips on compact, shell.md) is a drop target. A drop sends to that device **once**; it doesn't change the sticky recipient. Unreachable devices refuse the drop (`dropEffect = "none"`) and show their status word.
-5. **Can't reach:** the device is excluded from Everyone sends; the composer tells the sender (composer.md). Try again restarts the mesh's attempts for that device only.
-6. **Rename:** Change opens an inline field (sidebar) or Settings → Device name. Enter saves, Esc cancels, empty restores the generated name. The others see the new name at once (needs `rename`, **(open)**).
-7. **Join/leave announcements:** each join and leave is announced in the polite region and shown with the `status` flag (iOS/mac: a line in the presence area for 3 s; Android: snackbar; Windows: inline). Several within 2 s are merged (`peer.joined-many`: "{devices} joined"; 17 §4.3). **(open)** whether the timeline also gets a quiet system row ("Teal Mac joined · 10:42"); that's for timeline.md to decide.
-8. **Sounds and haptics** for joins: none. Only arrivals and delivery get them (settings.md), so a busy room isn't noisy.
+1. **Order:** join order, stable (a device back within the grace keeps its seat). You are always the chip in the middle, never a package.
+2. **Pick:** tap a package or tile → only that device. The same one again, your chip, or Esc → Everyone. The choice sticks for the session and always shows on your chip.
+3. **Menu:** long-press, right-click or Shift+F10 on a package opens: Send only to {device}, Details, Why? (when it can't connect), Try again (when it can't connect). On your chip: Rename.
+4. **Drop on a package (pointer):** sends to that device once; doesn't change the sticky recipient. Unreachable packages refuse the drop.
+5. **Can't connect:** excluded from Everyone sends; Try again restarts the mesh's attempts for that device only.
+6. **Rename:** opens a small dialog with one field; Enter saves, Esc cancels, empty restores the generated name.
+7. **Joins and leaves** are announced politely; several within 2 s merge (`peer.joined-many` "{devices} joined"). No toasts: the board shows it.
+8. **Tapping a moving marker** on a trace scrolls the timeline to that paste and outlines its card for 1.6 s (timeline.md).
+9. No sounds or haptics for joins.
 
-## Skin differences
+## Platform differences
 
-| Aspect | ios | android | desktop (mac/windows) | signature |
-|---|---|---|---|---|
-| Avatar size | 40 in the row, 32 in the sidebar | 40 / 40 (Material list avatar) | 28 (`mac`), 32 (`windows`) in the sidebar; 24 in the title bar stack | 44, seats around the table (15-visualisation) |
-| Everyone control | Capsule chip | Filter chip with check | Sidebar row with check | The table centre |
-| Picked state | Accent ring 2 px + check badge | Filled tonal chip / ring 3 px | Row selected (`accent` background on `mac`, accent bar on `windows`) | Seat lifts and glows in the hue |
-| Status word | `type.caption`, `textSecondary` | `type.caption` | `type.caption`; full sentence in a tooltip too | Under the seat |
-| Rings | `progress` flag: thin ring | `progress`: Expressive wavy ring while connecting/transferring | Thin ProgressRing | Hue-tinted ring |
-| Device menu | `menu`: pull-down / long-press | `menu`: long-press / ⋮ | Right-click, Shift+F10, ⋯ on hover/focus | follows family |
-| Join/leave notice | `status`: inline line | `status`: snackbar | `status`: inline | Seat appears/empties |
-| Haptic on pick | — | `vibrate(10)` **(open)** | — | follows family |
+| Aspect | Compact (< 840 px) | Expanded (≥ 840 px) |
+|---|---|---|
+| Board | Dense: chip 76 px, packages 74–112 × 44 px, 13 px trace steps, no via word | Regular: chip 84–108 px, packages up to 140 × 50 px, 16 px steps, "RELAY" next to the via |
+| Tall boards | Height > 1.15 × width: slots rotate (columns become rows) | — |
+| Rail | At the timeline's full stop | Never |
+| Details, Why? | Sheet | Popover / dialog |
+
+| Aspect | Touch | Pointer |
+|---|---|---|
+| Targets | Packages, chip and tiles are ≥ 44 px always; the via has a 44 px hit area around its 22 px pad | Same; hover darkens a package border to `text` |
+| Menu | Long-press (≈ 500 ms, cancelled by movement) | Right-click, Shift+F10 |
+| Haptic on pick | Android `vibrate(10)` **(open)** | — |
 
 ## Motion
 
-Moments are defined in [13-motion](../13-motion.md); seats and the table in [15-visualisation](../15-visualisation.md).
-
 | Moment | Property | Token | Reduced motion |
 |---|---|---|---|
-| Device joins (M1) | Avatar `scale` 0.6 → 1 + `opacity`; neighbours FLIP; name fades in after | `motion.spring` (ios, android, signature); `motion.medium` + `motion.easeEnter` (desktop) | Fade 150 ms, neighbours jump |
-| Device leaves (M2) | `opacity → 0`, `scale → 0.8`; a running transfer ring turns failed first; neighbours close the gap | `motion.short` + `motion.easeExit`; gap `motion.medium` + `motion.easeStandard` | Fade 150 ms |
-| Our socket drops (M2) | Whole row dims to last-seen at once | `motion.short`, opacity | Same |
-| Connecting (M5) | Dashed ring rotates, one turn per 2 s, avatar at 60 % opacity; stops after 5 s of one attempt (WCAG 2.2.2) | linear 2 s | Static dashed ring |
-| Direct/relayed change | Badge crossfade | `motion.short` + `motion.easeStandard` | Instant |
-| Pick a device | Selection ring in; composer label crossfades (M16 inline) | `motion.spring` / `motion.short` | Instant |
-| Drop target under the pointer (M21) | Accent outline + highlight, no scale | `motion.short` | Same |
-| Header collapse to the stack (M22) | scroll-linked | — | 100 ms fade |
+| Device joins (M1) | Package blinks inverse once (2 steps); trace drawn at once | `steps(2)`, 360 ms | Appears, no blink |
+| Device leaves (M2) | Dotted border; after ~2.1 s fades out in 3 steps | `steps(3)`, 300 ms | Removed after the same delay, no fade |
+| Our socket drops (M2) | Whole board dims at once | Instant | Same |
+| Connecting (M5) | Nothing moves: dashed border + ratsnest + word | — | Same |
+| Pick a device | Inverse swap; others dim | `--pd-motion-short` opacity | Instant |
+| Arrival lands (M11) | Your chip blinks once (outline, 2 steps) | `steps(2)` | None |
 
 ## Accessibility
 
-- Presence row: `role="radiogroup"` with `aria-label="Send to"`; Everyone and each device are `role="radio"` with `aria-checked`. Arrow keys move, Space/Enter picks. (It's a single choice, so radios fit better than toggle buttons.)
-- Each device's accessible name includes name, kind and state: "Teal Mac, computer, relayed". Status changes are not announced one by one; only join, leave and can't connect are (polite; can't connect is polite too, it's not urgent).
-- Device sidebar: `<ul aria-label="Devices in this room">`; the Everyone row is part of the same radiogroup.
-- Colour is never the only identifier: every avatar has the name next to it in sidebar, menus and announcements; in compact the name is in the accessible name and shown on long-press/hover.
-- Avatar foreground/background pairs pass 4.5:1 for the initial at all 12 hues in both schemes (add to `tokens.test.ts`).
-- Drop on a device has a keyboard/touch equivalent: "Send only to …" in the device's menu.
-- Targets: avatars use `size.target` even when the drawn circle is smaller.
-- Names render with `dir="auto"` and bidi control characters stripped from display (principle 8).
+- The board's SVG is `aria-hidden`. Over it, the chip and packages are real buttons in a `role="radiogroup"` `aria-label="Send to"`, each `role="radio"` with `aria-checked`. Arrow keys move, Space/Enter picks. The rail is the same radiogroup.
+- Chip name: "Everyone: send to all {n} devices. This is you, {name}."
+- Package name: "{device}, {kind}, {link}{, state}", e.g. "Pixel 8, phone, relayed, still encrypted end to end, sending 40%". Gone packages are `aria-hidden` and `tabindex="-1"`.
+- Via: a button "{device} is relayed. What does that mean?" with `aria-expanded`; the popover is `role="dialog"`.
+- Moving markers are `aria-hidden` (the package name carries the state).
+- Only join, leave and can't connect are announced (polite). Percentages are never announced.
+- Shape and text always back up colour: dashed = connecting, dotted = left, `danger` border + word = can't connect.
+- Names render with `dir="auto"`, bidi controls stripped.
 
 ## Acceptance checks
 
-- `data-test="presence-everyone"` is checked when a room opens.
-- Clicking `data-test="peer"` for Teal Mac sets the recipient to its id and the composer shows `send.recipient-one`; clicking it again returns to Everyone; Esc does too.
-- Recipient stays the same after a successful send.
-- When the picked device leaves, the send button is disabled and shows `send.recipient-gone`; it never sends to everyone without a tap.
-- A device whose link is open but not yet measured shows neither "Direct" nor "Relayed".
-- A relayed connection (fake stats with a `relay` candidate) shows `peer.relayed`.
-- After 3 failed attempts the avatar shows `peer.cant-connect` and `data-test="peer-why"`; with `iceServers: null` the reason is `peer.no-relay`.
-- During shell `reconnecting`, avatars stay mounted with `data-state="last-seen"`.
-- With #35, a device that reconnects within the grace keeps its colour, name and position.
-- Two devices named "Mac" are shown as "Mac" and "Mac 2".
-- An emoji name's avatar initial is the full emoji cluster.
-- Drop on a device row calls the composer with that device as a one-off recipient and leaves the sticky recipient unchanged.
-- At 8 devices the (+) button is gone and `peer.full` is shown in the sidebar.
-- Join and leave are announced once each in the polite live region; two joins within 2 s produce one merged announcement.
-- Reduced motion: no rotating rings.
+- `data-test="presence-everyone"` (the chip) has `aria-checked="true"` when a room opens.
+- Clicking `data-test="peer"` for Teal Mac sets the recipient; the chip reads "→ TEAL MAC"; clicking it again or Esc returns to Everyone.
+- Recipient stays the same after a send.
+- When the picked device leaves, Send is disabled with `send.recipient-gone`; nothing goes to everyone without a tap.
+- An open but unmeasured link shows no state word and no via.
+- Fake stats with a `relay` candidate show RELAYED and a via; tapping the via shows exactly `peer.relayed-detail` and OK.
+- After 3 failed attempts the package shows CAN'T CONNECT and has no trace; with `iceServers: null` the details give `peer.no-relay`.
+- During shell `reconnecting`, packages stay mounted with `data-state="last-seen"`.
+- A device that leaves shows LEFT, then its package is gone within 3 s.
+- Two devices named "Mac" show "MAC" and "MAC 2".
+- Every package and the chip have a hit area ≥ 44 × 44 px at every board size.
+- No element in the board has `border-radius` > 0.
+- Two joins within 2 s produce one merged announcement.
+- Reduced motion: no blink and no fade animations on join, leave or arrival.

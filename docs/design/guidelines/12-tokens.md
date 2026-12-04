@@ -1,104 +1,268 @@
 # Design tokens
 
-**Status:** Phase 1 draft, December 2026.
-**Source of truth:** `src/design/tokens.ts`. This doc explains it; when they disagree, the code wins and this doc gets fixed.
+**Status:** Phase 1, revised 2026-12-04.
+**Source of truth:** the prototype's `src/prototype/concepts/orbit/terminal.ts` (themes and ladders) and `hierarchy.css` (how the ladders are applied), on top of the Signature base in `src/design/tokens.ts`. §11 says how to collapse `tokens.ts` to the set below. Once that's done, `tokens.ts` is the source of truth and this doc follows it.
 
 ## 1. Tiers
 
 | Tier | What | Where |
 |---|---|---|
-| **Primitive** | Raw values: hex colours, font stacks, the 4 px grid, platform curves and springs | Constants in `tokens.ts` (`IOS`, `ANDROID`, `MAC`, `WINDOWS`, `signatureColors()`, `STATIC`) |
-| **Semantic** | Roles components use: `bg`, `surface`, `text`, `accent`, `danger`, `type.body`, `radius.card`, `size.target`, `motion.spring`… | The `SkinTokens` type. Every skin fills every role; TypeScript enforces it |
-| **Skin** | The values one skin gives the roles, for a scheme (light/dark), contrast (normal/more), pointer (fine/coarse) and, for Signature, a hue | `skinTokens(skin, options)` |
+| **Theme** | Raw values for one theme: the five ladders (surface, line, ink, accent, status) | `THEMES` in `tokens.ts` (from `terminal.ts`) |
+| **Semantic** | Roles components use: `bg`, `surfaceOverlay`, `borderStrong`, `textMuted`, `type.body`, `size.target`, `motion.step`… | The `Tokens` type; every theme fills every role |
+| **CSS** | The roles as custom properties: `--pd-color-*`, `--pd-font-*`, `--pd-type-*`, `--pd-size-*`, `--pd-motion-*` | `cssVariables(tokens)`, written on the app root |
 
-Components never use primitives or check the skin name. They use semantic roles as CSS custom properties (`--pd-color-surface`, `--pd-type-body-size`, `--pd-radius-card`…) from `cssVariables(tokens)`, plus the behaviour flags in [11-adaptation §2](11-adaptation.md#2-behaviour-flags).
+Components only use the CSS variables. They never use raw hex values, never check the theme, and never set `border-radius`, `box-shadow`, gradients or `filter`.
 
-**Decision:** tokens are a typed TypeScript module, not DTCG JSON built with Style Dictionary as first planned. It's one less dependency, TypeScript checks that every skin fills every role, the contrast test runs on the real values, and Signature colours are computed from the hue at runtime (which static JSON can't do). If a design tool needs DTCG later, it can be generated from this module.
+## 2. Themes
 
-## 2. Using them
+One theme is active at a time. It's a setting ([settings](components/settings.md)); the default is **Mono**.
 
-- An inline script in `index.html` sets `data-skin`, `data-scheme` and the Signature hue on `<html>` before first paint (no flash of the wrong skin). The app then writes `cssVariables(skinTokens(...))` onto `:root` and updates them when the scheme, contrast, pointer or hue changes.
-- Tailwind maps its colour and radius names to the variables (`bg-surface` → `var(--pd-color-surface)`), replacing today's `bg-app-bg`, `bg-base-color`… The old names go away in the rework.
-- Text sizes are written in `rem` derived from the token px, with the root following the OS text size (`-apple-system-body` on iOS, `<meta name="text-scale" content="scale">` elsewhere; [platform reference §1.3](../research/02-platform-reference.md#13-following-the-os-text-size)).
+| Theme | Id | Scheme | Character |
+|---|---|---|---|
+| **Mono** (default) | `mono` | Follows light/dark | Black and white. Ink is the accent; success is ink too, so only danger and warning carry colour |
+| **Phosphor** | `phosphor` | Dark only | Green phosphor terminal |
+| **Amber** | `amber` | Dark only | Amber terminal |
+| **Paper** | `paper` | Light only | Warm off-white paper, near-black ink |
+| **Signature colour** | `hue` | Follows light/dark | The user's hue (12 named swatches, 0–330° in 30° steps) fitted onto the same ladders |
 
-## 3. Colour
+- For themes that follow the scheme, light/dark follows `prefers-color-scheme` unless the user picks Light or Dark. Fixed-scheme themes ignore that setting (the setting shows the fixed scheme, disabled).
+- `data-theme` and `data-scheme` are set on `<html>` by an inline script before first paint, so there's no flash.
+- **Status colours stay in every theme**, so errors still read as errors.
 
-Roles (all in `ColorSet`):
+## 3. Ladders
 
-| Role | Use | Requirement (tested) |
+Every theme fills the same ladders, so hierarchy reads the same in all of them.
+
+| Ladder | Step | CSS variable | Use |
+|---|---|---|---|
+| **surface** | base | `--pd-color-bg` | The page, level 0. Regions sit on it and are told apart by rules, not fills |
+| | raised | `--pd-color-surface` | Level 1: cards, packages on the board |
+| | overlay | `--pd-color-surface-overlay` | Level 2: sheets, menus, popovers, dialogs. Always with a strong line |
+| | sunken | `--pd-color-surface-sunken` | Wells: fields, code, the pairing well, empty meter cells, row hover |
+| | inverse | `--pd-color-surface-inverse` | Selected or lit: the ink as a fill (inverse video) |
+| **line** | subtle | `--pd-color-border-subtle` | Between items of one list, inside a card, the board's grid dots |
+| | default | `--pd-color-border` | Around cards and fields: one thing against the next; idle traces |
+| | strong | `--pd-color-border-strong` | Between regions (board │ timeline, header │ body) and around overlays; chip legs |
+| **ink** | primary | `--pd-color-text` | Body text, titles, the chip outline |
+| | secondary | `--pd-color-text-secondary` | Times, sizes, status lines. Still ≥ 4.5:1 on every surface |
+| | muted | `--pd-color-text-muted` | Decoration and disabled only (silkscreen labels, grabber). Never for text a user must read |
+| | on inverse | `--pd-color-on-inverse` | Text and icons on the inverse surface |
+| **accent** | | `--pd-color-accent`, `--pd-color-on-accent` | Lit trace steps, the paste marker, primary button fill. In Mono, Phosphor, Amber and Paper it equals the primary ink |
+| **status** | | `--pd-color-success`, `--pd-color-warning`, `--pd-color-danger`, `--pd-color-on-danger` | ARRIVED; warning icons and fills; FAILED, CAN'T CONNECT, REFUSED, destructive buttons |
+| other | | `--pd-color-focus`, `--pd-color-scrim` | Focus rings (= primary ink); behind modal overlays |
+
+### Hierarchy rules
+
+From `hierarchy.css`. They replace shadows, glows and tints.
+
+| Thing | Surface | Line |
 |---|---|---|
-| `bg` | Window/page background | — |
-| `surface`, `surfaceRaised`, `surfaceSunken` | Cards and composer; menus and sheets; fields, code blocks, the pairing well | — |
-| `text`, `textSecondary` | Body; timestamps, sizes, hints | ≥ 4.5:1 on all four surfaces |
-| `accentText`, `danger`, `success` | Links and accent text; errors; "Arrived" | ≥ 4.5:1 on `bg` and `surface` |
-| `accent` + `onAccent`, `danger` + `onDanger` | Filled buttons | label ≥ 4.5:1 |
-| `focus`, `accent`, `warning` | Focus rings, selected indicators, warning icons | ≥ 3:1 on `bg` (non-text) |
-| `border`, `scrim` | Separators; behind overlays | decorative |
+| Regions (sidebar │ timeline, header │ body, panel │ stage) | base | **strong** rule between them, not a fill |
+| Cards | raised | default border, 1 px |
+| Your own cards and posts | raised | default border plus a **3 px left rule in `--pd-color-text`** instead of a tint |
+| Items in one list | — | **subtle** rule between items only ([list](components/list.md)) |
+| Overlays: sheets, dialogs, menus, popovers, the relay explanation, the Add-device card | overlay | **strong** border, 1 px; sheets only on top. No shadow |
+| Sheet header | overlay | subtle rule under it |
+| Wells: fields, link fields, banners | sunken | default border; text fields use **strong** (see §4 note) |
+| Selected (Everyone chip, a picked package, a selected list row) | inverse | — |
+| Toasts and notices | inverse | strong border |
+| Primary button | accent fill, on-accent text | — |
+| Secondary button | transparent | default border, text in primary ink |
+| Destructive button | danger fill, on-danger text | — |
+| A card the board points to (`lit`) | — | 2 px outline in primary ink, offset 2 px |
 
-`src/design/tokens.test.ts` checks all 63 combinations: 4 native skins × light/dark × normal/more contrast, plus Signature at 12 hues × light/dark × normal/more contrast.
+## 4. Values per theme
 
-**Decisions made while testing:**
-- **Apple's system blue (`#0088FF`) gives white button labels only 3.5:1.** iOS and macOS filled buttons use Apple's own increased-contrast blue, `#1E6EF4` (4.57:1). Tints and links keep a system-like blue that passes on the background.
-- **iOS secondary text** is solid `#5E5E63`, not Apple's 60 % `secondaryLabel`, which is about 3:1 on grouped backgrounds.
-- **macOS focus ring** is `#0071E3` in light mode (`#0088FF` is 2.98:1 on the window background).
-- **Android** uses the Material 3 baseline scheme. A web page can't read Material You colours ([PR §5](../research/02-platform-reference.md#5-colour-and-materials)). When the user picks an accent hue, Phase 2 generates Material tonal roles from it.
-- **Signature** keeps today's identity: colours come from the user's hue (default 0, today's pink), generated in OKLCH so lightness is even across hues, then nudged until they pass. Warnings never carry text by colour alone: warning text uses `text` next to a warning icon.
+Copied from `terminal.ts`. Contrast ratios were measured against the worst of base, raised, overlay and sunken.
 
-## 4. Type
-
-Nine roles per skin: `largeTitle`, `title`, `headline`, `body`, `callout`, `subhead`, `footnote`, `caption`, `code`.
-
-| Role | iOS | Android | macOS | Windows | Signature |
+| Role | Mono dark | Mono light | Phosphor | Amber | Paper |
 |---|---|---|---|---|---|
-| largeTitle | 34/41 bold | 28/36 | 26/32 bold | 28/36 semibold | 36/40 heavy, display font |
-| title | 22/28 semibold | 22/28 | 17/22 semibold | 20/28 semibold | 24/30 display font |
-| headline | 17/22 semibold | 16/24 medium | 13/16 bold | 14/20 semibold | 17/22 semibold |
-| body | **17/22** | **16/24** | **13/16** | **14/20** | **16/24** |
-| footnote / caption | 13/18, 12/16 | 12/16, 11/16 | 10/13, 10/13 | 12/16, 12/16 | 13/18, 12/16 |
-| code | 16/21 (Safari zooms into fields under 16 px) | 14/20 | 12/16 | 13/20 | 14/21 |
+| surface base | `#000000` | `#ffffff` | `#020a04` | `#0d0700` | `#f4f1ea` |
+| surface raised | `#0c0c0c` | `#ffffff` | `#06140a` | `#160c02` | `#fbf9f4` |
+| surface overlay | `#161616` | `#ffffff` | `#0b1f10` | `#211305` | `#ffffff` |
+| surface sunken | `#000000` | `#f0f0f0` | `#000000` | `#000000` | `#e9e5db` |
+| surface inverse | `#f2f2f2` | `#000000` | `#5cff8a` | `#ffb000` | `#1a1814` |
+| line subtle | `#262626` | `#e3e3e3` | `#1b5a2a` | `#5a3a0a` | `#ddd8cc` |
+| line default | `#4d4d4d` | `#a8a8a8` | `#2a8a43` | `#8c5a10` | `#a39d8f` |
+| line strong | `#8c8c8c` | `#000000` | `#4fd673` | `#d18a14` | `#1a1814` |
+| ink primary | `#f2f2f2` | `#000000` | `#5cff8a` | `#ffb000` | `#1a1814` |
+| ink secondary | `#a6a6a6` | `#575757` | `#3bbf5f` | `#c98c12` | `#5a554b` |
+| ink muted | `#5c5c5c` | `#9e9e9e` | `#1f6b33` | `#6e450b` | `#a39d8f` |
+| on inverse | `#000000` | `#ffffff` | `#020a04` | `#0d0700` | `#f4f1ea` |
+| accent / on accent | `#f2f2f2` / `#000000` | `#000000` / `#ffffff` | `#5cff8a` / `#020a04` | `#ffb000` / `#0d0700` | `#1a1814` / `#f4f1ea` |
+| success | `#f2f2f2` | `#000000` | `#5cff8a` | `#ffb000` | `#1a1814` |
+| warning | `#e6c34a` | `#8a6400` | `#e6d84a` | `#ffd966` | `#8a6400` |
+| danger / on danger | `#ff5f56` / `#000000` | `#c4170f` / `#ffffff` | `#ff6b5c` / `#020a04` | `#ff5c4d` / `#0d0700` | `#b3261e` / `#ffffff` |
+| scrim | `rgba(0,0,0,.72)` | `rgba(0,0,0,.4)` | `rgba(0,0,0,.75)` | `rgba(0,0,0,.75)` | `rgba(26,24,20,.4)` |
+| focus | = ink primary | = ink primary | = ink primary | = ink primary | = ink primary |
+| **Measured:** secondary | 7.4:1 | 6.3:1 | 7.2:1 | 6.2:1 | 5.9:1 |
+| danger | 6.1:1 | 5.3:1 | 6.2:1 | 5.9:1 | 5.2:1 |
+| line default on base | 2.5:1 | 2.4:1 | 4.6:1 | 3.4:1 | 2.4:1 |
+| line strong on base | 6.3:1 | 21:1 | 10.7:1 | 7.0:1 | 15.7:1 |
 
-Size/line in px at default text size. **Any editable field on iOS uses at least 16 px**, or Safari zooms the page when it gets focus. Fonts are always system stacks (SF via `-apple-system`, Roboto, Segoe UI Variable, `ui-monospace`/Cascadia/Roboto Mono). Nothing is fetched.
+**Signature colour** is computed from the hue (`signatureColors(hue, scheme, more)` in `tokens.ts`) and fitted onto the ladders exactly as `fromColors()` in `terminal.ts` does:
 
-**Signature display font (proposal):** Bricolage Grotesque, variable, OFL. Bundled as a Latin subset (`woff2`, ~40–60 KB) and used only for `largeTitle`, `title` and the room's four words. Body text stays on the system font for speed and legibility. To confirm in Phase 2 against the bundle budget ([17-accessibility-performance](17-accessibility-performance.md)).
+| Ladder step | From the hue palette |
+|---|---|
+| base, raised, overlay, sunken | `bg`, `surface`, `surfaceRaised`, `surfaceSunken` |
+| inverse / on inverse | `accent` / `onAccent` |
+| line subtle | `color-mix(in oklab, border 55%, bg)` |
+| line default | `border` |
+| line strong | `textSecondary` (dark), `text` (light) |
+| ink primary, secondary | `text`, `textSecondary` |
+| ink muted | `color-mix(in oklab, textSecondary 55%, bg)` |
+| accent, status, scrim | unchanged |
 
-## 5. Space, shape, size
+**Notes and decisions:**
+- **Line default is under 3:1 on base in Mono and Paper.** That's fine for card borders and dividers (decorative), but a text field's boundary must reach 3:1 (WCAG 1.4.11). So **text fields and checkboxes use `border-strong`**; cards keep `border`.
+- **Warning** is for icons and fills only. Paper's warning is 4.3:1, so warning *text* uses primary ink next to a warning icon.
+- **`prefers-contrast: more`:** secondary ink becomes primary, line default becomes line strong, line subtle becomes line default. Muted stays decorative.
+- **Success is ink** in the four fixed themes, so ARRIVED reads by word and the settle step, not by green.
+- `tokens.test.ts` checks every theme × scheme × contrast: primary and secondary ≥ 4.5:1 on all four surfaces; on-inverse, on-accent and on-danger ≥ 4.5:1; danger ≥ 4.5:1 on base and raised; focus, line strong and accent ≥ 3:1 on base; and the Signature theme at all 12 hues.
 
-- **Grid:** 4 px everywhere. Common steps: 4, 8, 12, 16, 20, 24, 32, 48.
+## 5. Shape
 
-| | iOS | Android | macOS | Windows | Signature |
-|---|---|---|---|---|---|
-| Hit target | 44 | 48 | 28 (44 coarse) | 32 (44 coarse) | 44 |
-| Control height | 44 | 40 | 28 | 32 | 48 |
-| Top bar | 44 | 64 | 52 | 32 (title bar) | 56 |
-| Screen margin | 16 | 16 | 20 | 16 | 16 |
-| Radius: control / field / card / sheet | 12 / 10 / 18 / 28 | 20 (full) / 4 / 16 / 28 | 6 / 6 / 10 / 12 | 4 / 4 / 8 / 8 | 14 / 12 / 22 / 32 |
+| Token | Value |
+|---|---|
+| Corner radius | **0, everywhere.** No `--pd-radius-*` variables. A global rule sets `border-radius: 0` on every element and pseudo-element in the app; components never set one |
+| Border widths | 1 px for cards, fields, overlays and list rules; 1.5 px for packages on the board; 2 px for the chip, the focus outline and the locker; 3 px for the "own" left rule and the focus ring on board seats |
+| Line angles | 0°, 45°, 90° only (traces, buses, icons drawn for the board) |
+| Line caps and joins | `butt` caps, `miter` joins on every SVG stroke |
+| Shadows, glows, gradients, blur | None. `box-shadow` only as an inset hairline trick where a second border is needed (the via pad) |
 
-Corners follow the platform: iOS keeps inner radii concentric with their container (inner = outer − padding); Android buttons are fully round; Windows stays at 4/8.
+## 6. Type
 
-**Elevation** (Phase 2 values): iOS and macOS separate layers with material and a hairline, not shadows; Android uses tonal surfaces (`surfaceRaised`) and a small shadow only on menus and FABs; Windows uses its flyout shadow; Signature uses soft coloured shadows tinted with the hue.
+**Faces.** Both bundled with `@fontsource-variable` (Latin subsets, `woff2`), SIL Open Font License; never fetched from another site.
 
-## 6. Icons
+| Variable | Face | For |
+|---|---|---|
+| `--pd-font-ui` | `"Google Sans Flex Variable", system-ui, sans-serif` | Reading text: paste text, card bodies, dialog bodies, field input |
+| `--pd-font-label` | `"Space Grotesk Variable", system-ui, sans-serif` | Headings, labels, buttons, numbers, state words, list overlines and values, the whole drawing |
+| `--pd-font-code` | `ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", monospace` | Code blocks, inline code, one-time codes. Space Grotesk is not monospace, so code never uses the label face |
 
-No icon fonts or sprites from other sites. SF Symbols can't be used outside Apple's platforms (licence), so:
+**Numbers:** `font-variant-numeric: tabular-nums` on anything that changes while you look at it (percentages, counts, sizes in progress, timers, the kept-post count).
 
-| Skins | Set | Licence | Style |
+**Scale** (size/line in px at default text size; written in `rem` so it follows the OS text size):
+
+| Role | Size / line | Weight | Tracking | Face |
+|---|---|---|---|---|
+| `largeTitle` | 36 / 40 | 750 | −0.5 px | label |
+| `title` | 24 / 30 | 650 | −0.2 px | label |
+| `headline` | 17 / 22 | 600 | 0 | label |
+| `body` | 16 / 24 | 400 | 0 | ui |
+| `callout` | 15 / 22 | 400 | 0 | ui |
+| `subhead` | 14 / 20 | 600 | 0 | label |
+| `footnote` | 13 / 18 | 400 | 0 | ui |
+| `caption` | 12 / 16 | 500 | 0 | label |
+| `code` | 14 / 21 | 400 | 0 | code |
+
+- **State words and overlines:** label face, uppercase, caption size, `letter-spacing: 0.06em`.
+- **Inside the drawing** sizes are fixed px scaled with the board, not type roles: silkscreen 9 px (0.06em, muted), package name 11.5 px bold (10.5 dense), package state 10 px (0.04em), chip "YOU" 15 px weight 800 (0.1em; 13 dense). The event board scales from one base size: 11 px, 9.5 px in the strip, `clamp(12px, 3% of height, 30px)` on the projector.
+- Editable fields are at least 16 px (iOS Safari zooms smaller fields on focus).
+
+## 7. Space and size
+
+| Token | CSS | Value |
+|---|---|---|
+| Grid | `--pd-space` | 4 px. Common steps 4, 8, 12, 16, 20, 24, 32, 48 |
+| Hit target | `--pd-size-target` | 44 px with a coarse pointer, 32 px with a fine pointer. Board seats, the via, the sheet handle, rail tiles: 44 px always |
+| Control height | `--pd-size-control` | 44 px coarse, 36 px fine |
+| Top bar | `--pd-size-bar` | 56 px (plus the top safe area) |
+| Screen margin | `--pd-size-margin` | 16 px |
+
+## 8. Icons
+
+Lucide (ISC), bundled per icon as SVG components, **2 px stroke, square caps, miter joins**, 16/18/20/22 px. The prototype's set is `src/prototype/parts/icons.ts`. File-type icons from `src/utils/fileIcon.ts` are redrawn in the same style. Icons on the board (device kinds, the lock on the via, the paste marker) are 10–12 px.
+
+## 9. Motion
+
+| Token | CSS | Value | For |
 |---|---|---|---|
-| iOS, macOS, Windows | Lucide | ISC | 1.75 px stroke (iOS/mac), 1.5 (Windows) |
-| Android | Material Symbols Rounded | Apache 2.0 | weight 400, fill on selected |
-| Signature | Lucide | ISC | 2.25 px stroke, rounded caps |
+| short | `--pd-motion-short` | 180 ms | State changes on one control, crossfades of a label or number |
+| medium | `--pd-motion-medium` | 320 ms | Something enters (menu, toast, dialog, list item) |
+| long | `--pd-motion-long` | 520 ms | Sheet stops, the board tucking into the rail |
+| step | `--pd-motion-step` | 70 ms | One step of a stepped animation on the board |
+| easeStandard | `--pd-motion-ease-standard` | `cubic-bezier(0.2, 0, 0, 1)` | Moves within the screen |
+| easeEnter | `--pd-motion-ease-enter` | `cubic-bezier(0.05, 0.7, 0.1, 1)` | Entrances |
+| easeExit | `--pd-motion-ease-exit` | `cubic-bezier(0.3, 0, 0.8, 0.15)` | Exits |
 
-Only the icons used are bundled (imported as SVG components), and the file-type icons from `src/utils/fileIcon.ts` are redrawn in each set.
+No springs and no overshoot. The drawing uses `steps()` timing, never a curve. When and how: [13-motion](13-motion.md).
 
-## 7. Motion
+## 10. Using them
 
-Each skin has `short` / `medium` / `long` durations, three easings (`easeStandard`, `easeEnter`, `easeExit`) and one spring (`stiffness`, `damping`, mass 1).
+- The app writes `cssVariables(tokens(...))` onto its root and rewrites them when the theme, scheme, contrast, pointer or hue changes.
+- Tailwind maps its colour names to the variables (`bg-surface` → `var(--pd-color-surface)`, `border-strong` → `var(--pd-color-border-strong)`…), replacing today's `bg-app-bg`, `bg-base-color`. Tailwind's `rounded-*` and `shadow-*` utilities are disabled in the config.
+- Theme switches are instant; no crossfade of the whole page.
 
-| | short / medium / long (ms) | Enter easing | Spring k / c |
-|---|---|---|---|
-| iOS | 200 / 350 / 500 | `cubic-bezier(0, 0, 0.2, 1)` | 158 / 21.4 (SwiftUI `.snappy`) |
-| Android | 150 / 300 / 500 | `cubic-bezier(0.05, 0.7, 0.1, 1)` (emphasized decelerate) | 380 / 31.2 (Expressive default spatial) |
-| macOS | 150 / 250 / 350 | `cubic-bezier(0, 0, 0.2, 1)` | 158 / 25.1 (`.smooth`) |
-| Windows | 83 / 167 / 250 | `cubic-bezier(0, 0, 0, 1)` | 400 / 40 (critically damped) |
-| Signature | 180 / 320 / 520 | `cubic-bezier(0.05, 0.7, 0.1, 1)` | 300 / 24.2 (ratio 0.7: a visible, short bounce) |
+## 11. Collapsing `tokens.ts`
 
-How and when each is used, and the reduced-motion set, are in [13-motion](13-motion.md).
+`src/design/tokens.ts` still has the five skins (`ios`, `android`, `mac`, `windows`, `signature`). The app uses **only the Signature base plus the terminal themes**. Collapse it to:
+
+```ts
+export const THEMES = ["mono", "phosphor", "amber", "paper", "hue"] as const;
+export type ThemeId = (typeof THEMES)[number];
+
+export interface ColorSet {
+  bg: string; surface: string; surfaceOverlay: string; surfaceSunken: string;
+  surfaceInverse: string; onInverse: string;
+  borderSubtle: string; border: string; borderStrong: string;
+  text: string; textSecondary: string; textMuted: string;
+  accent: string; onAccent: string; focus: string;
+  success: string; warning: string; danger: string; onDanger: string;
+  scrim: string;
+}
+
+export interface Tokens {
+  theme: ThemeId;
+  scheme: "light" | "dark";
+  colors: ColorSet;
+  font: { ui: string; label: string; code: string };
+  type: Record<TypeRole, TypeStyle>;      // the scale in §6
+  space: 4;
+  size: { target: number; control: number; bar: number; margin: number };
+  motion: { short: number; medium: number; long: number; step: number;
+            easeStandard: string; easeEnter: string; easeExit: string };
+}
+
+export interface TokenOptions {
+  theme?: ThemeId;            // default "mono"
+  scheme?: "light" | "dark";  // ignored by fixed-scheme themes
+  hue?: number;               // for "hue"
+  contrastMore?: boolean;
+  pointer?: "fine" | "coarse";
+}
+
+export function tokens(options?: TokenOptions): Tokens;
+export function cssVariables(tokens: Tokens): Record<string, string>;
+```
+
+| Remove | Replace with |
+|---|---|
+| `SKINS`, `SkinName`, `skin` field, `skinTokens()` | `THEMES`, `ThemeId`, `tokens()` |
+| `IOS`, `ANDROID`, `MAC`, `WINDOWS` palettes and their `STATIC` entries | The four fixed themes from `terminal.ts` (`MONO_DARK`, `MONO_LIGHT`, `PHOSPHOR`, `AMBER`, `PAPER`) |
+| `signatureColors()` used directly | Kept, but only through the `fromColors()` mapping in §4 |
+| `ColorSet.surfaceRaised` (`--pd-color-surface-raised`) | `surfaceOverlay` (`--pd-color-surface-overlay`) |
+| `ColorSet.accentText` | `text` (links are underlined primary ink) |
+| `hierarchyVars()` in `terminal.ts` | Part of `ColorSet`: `surfaceInverse`, `onInverse`, `borderSubtle`, `borderStrong`, `textMuted` |
+| `font.display`, `font.mono` | `font.label`, `font.code` (the prototype maps both `display` and `mono` to Space Grotesk; code then overrides to monospace in `hierarchy.css`) |
+| `radius` and `--pd-radius-*` | Nothing; global `border-radius: 0` |
+| `motion.spring`, `--pd-motion-spring-*` | Nothing; add `motion.step` |
+| `COARSE_SIZE` only for desktop skins | Pointer-based sizes for everyone (§7) |
+| `tokens.test.ts` loops over skins | Loops over themes × schemes × contrast, plus 12 hues for `hue` (§4) |
+
+The resulting CSS variables:
+
+```
+--pd-color-bg              --pd-color-surface          --pd-color-surface-overlay
+--pd-color-surface-sunken  --pd-color-surface-inverse  --pd-color-on-inverse
+--pd-color-border-subtle   --pd-color-border           --pd-color-border-strong
+--pd-color-text            --pd-color-text-secondary   --pd-color-text-muted
+--pd-color-accent          --pd-color-on-accent        --pd-color-focus
+--pd-color-success         --pd-color-warning          --pd-color-danger
+--pd-color-on-danger       --pd-color-scrim
+--pd-font-ui  --pd-font-label  --pd-font-code
+--pd-type-<role>-size|line|weight|tracking   (largeTitle … code, kebab-case)
+--pd-space  --pd-size-target  --pd-size-control  --pd-size-bar  --pd-size-margin
+--pd-motion-short  --pd-motion-medium  --pd-motion-long  --pd-motion-step
+--pd-motion-ease-standard  --pd-motion-ease-enter  --pd-motion-ease-exit
+```

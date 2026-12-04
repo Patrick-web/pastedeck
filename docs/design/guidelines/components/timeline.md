@@ -1,264 +1,243 @@
 # Timeline
 
-**Workflows:** W1, W3, W4, W5, W6, W9 **Issues:** #34 (sender and time), #40 (code language, formatted text), #27 (list cap, list kept across rooms), #32 (delivery state on your own pastes), #33 (recipient), #35 (stable sender identity). New issue needed: **batch id** for "many files from one send" (see [Many files](#many-files-from-one-send)).
+**Workflows:** W1, W3, W4, W5, W6, W9. **Issues:** #34 (sender and time), #40 (code language, formatted text), #27 (list cap, list kept across rooms), #32 (delivery state on your own pastes), #33 (recipient), #35 (stable sender identity). New issue needed: **batch id** for many files from one send (see [Many files](#many-files-from-one-send)).
 
 ## Job
 
-Shows every paste in the room, who sent it and when, and puts the one next step for each (Copy, Open, View, Save, Play) where the thumb or pointer already is. It replaces today's card grid (`App.vue:31-36`) and type filter (`PasteTypeSwitcher.vue`).
+Shows every paste in the room, who sent it and when, and puts the one next step for each (Copy, Open, View, Save, Play) on the card. Replaces today's card grid (`App.vue:31-36`) and type filter (`PasteTypeSwitcher.vue`).
 
-Scope: room timeline only. The event attendee feed (newest first, files downloaded on demand) reuses these cards but its order, expiry line and download states are owned by [events](events.md). The empty room is the pairing view, owned by [pairing](pairing.md). Progress and delivery are owned by [transfer](transfer.md). Full-size viewing and per-kind preview rules are in [previews](previews.md).
+Scope: room timeline. The event feeds reuse the cards; their order, expiry and download states are [events](events.md). The empty room is [pairing](pairing.md). Progress and delivery are [transfer](transfer.md). Full-size viewing is [previews](previews.md). Prototype: the sheet and column in `OrbitRoom.vue`, cards in `PCard.vue`.
 
 ## Anatomy
 
-Compact (phone), newest at the bottom next to the composer (11-adaptation §3):
+**Compact:** a bottom sheet over the board ([shell](shell.md)), **newest first** (the newest is nearest the handle):
 
 ```
-┌──────────────────────────────────────┐
-│  Only pastes sent while this device   │ ← session note (top of list)
-│  is here show up. Nothing is stored.  │
-│                                       │
-│ ── 14:02 ──────────────────────────── │ ← time separator (gap ≥ 15 min)
-│                                       │
-│ (●) Pixel 8 · 2 min                   │ ← group header: avatar, name, time
-│ ┌───────────────────────────────────┐ │
-│ │ example.com                        │ │ ← card body (per kind)
-│ │ /products/outdoor/…/tent-green?…   │ │
-│ │                    [Open]  [⋯]     │ │ ← primary action + menu
-│ └───────────────────────────────────┘ │
-│ ┌───────────────────────────────────┐ │ ← next card, same sender, no header
-│ │ 483 920                 [Copy] [⋯] │ │
-│ └───────────────────────────────────┘ │
-│                                       │
-│ You → Everyone · Just now             │ ← your own paste
-│ ┌───────────────────────────────────┐ │
-│ │ ▣ invoice.pdf · 1.2 MB  [Open] [⋯] │ │
-│ │ Arrived on 2 of 3 ›                │ │ ← delivery line (transfer.md)
-│ └───────────────────────────────────┘ │
-│            ┌──────────────────────┐   │
-│            │ New: MacBook sent… ↓ │   │ ← new-arrivals pill (scrolled up)
-│            └──────────────────────┘   │
-├──────────────────────────────────────┤
-│ Composer                              │
-└──────────────────────────────────────┘
+╞══════════════════════════════════════╡ ← sheet: surface-overlay, 1 px border-strong top
+│               ▔▔▔▔                   │   grabber (text-muted)
+│ Timeline [12]  You sent a link · 2 min│   head: title, count box, latest line
+├──────────────────────────────────────┤ ← subtle rule
+│ ┃┌──────────────────────────────────┐│
+│ ┃│ You → Everyone           Just now ││ ← own card: 3 px left rule in text colour
+│ ┃│ ▤ invoice.pdf · 1.2 MB            ││
+│ ┃│ ▮▮▮▮▮▮▮▮▯▯▯▯▯▯▯▯▯▯▯▯ SENDING 40%   ││ ← delivery (transfer.md)
+│ ┃└──────────────────────────────────┘│
+│ ┌──────────────────────────────────┐ │
+│ │ ▣ Pixel 8                   2 min │ │ ← group header: square avatar, name, time
+│ │ example.com                       │ │
+│ │ /products/…/tent-green            │ │
+│ │                   [↗ Open]  [⋯]   │ │ ← primary + more
+│ └──────────────────────────────────┘ │
+│ ┌──────────────────────────────────┐ │ ← same sender, < 5 min: no header
+│ │ 483 920              [⧉ Copy] [⋯] │ │
+│ └──────────────────────────────────┘ │
 ```
 
-Expanded (≥ 840 px): same column, max content width 720 px, centred in the timeline pane; the menu button also appears on hover and focus; images and videos can be up to 480 px tall.
+**Expanded:** the right column, **oldest first, pinned to the end** (next to the composer), head "Timeline [12]" on `bg` with a subtle rule under it; max card width 720 px.
 
-Parts:
-
-| Part | Notes |
+| Part | Look |
 |---|---|
-| **Session note** | Always first in the list. Says plainly that late joiners don't see earlier pastes (analogues O5) |
-| **Time separator** | Centred clock time when two neighbouring pastes are ≥ 15 min apart |
-| **Group header** | Avatar (24 px), device name, relative time. Shown once per group |
-| **Card** | `surface`, `radius.card`, padding 12 (compact) / 16 (expanded). Body per kind, then an action row |
-| **Action row** | One primary button (text button, accent) + one menu button (`menu` flag: "⋯" iOS/desktop, "⋮" Android) |
-| **Delivery line** | Only on your own pastes. Content and states owned by [transfer](transfer.md) |
-| **Incoming placeholder** | A file that is still arriving takes its final place in the timeline as a placeholder card with progress ([transfer](transfer.md)); it turns into the real card when it's done |
-| **New-arrivals pill** | Floating above the composer, centred |
-| **Capped notice** | Replaces the session note once old pastes have been dropped |
+| Sheet head | `--pd-font-label`: "Timeline" bold, count in a square box (1 px `border`, tabular), latest line in `text-secondary`, one line, ellipsis |
+| Card | `surface`, 1 px `border`, square, padding 12 (compact) / 16 (expanded), 8 px between cards, 16 px between groups. No shadow |
+| Own card | Same `surface` (no tint), **left border 3 px `text`**. Header "You → {recipient}" |
+| Group header | 24 px square avatar (hue swatch + initial, drawn locally), device name in `--pd-font-label`, time right-aligned in `text-secondary`, tabular |
+| Action row | Primary: secondary button (1 px `border`, icon + verb). More: square icon button `⋯` |
+| Focused from the board | Tapping a marker on a trace outlines the card 2 px `text`, offset 2 px, for 1.6 s, and scrolls it into view (`nearest`) |
+| New-arrivals pill | Expanded only (compact puts newest at the top). Square, `surface-inverse` / `on-inverse` |
+| Capped notice | One line row at the end of the list in `text-secondary` |
 
-**Decision: no chat bubbles.** All cards are full width, including your own; yours are marked by "You → …" in the header and the delivery line. Bubbles would halve the width that code, links and images need on a phone. Own cards use the same `surface` (no accent fill), so contrast rules stay the same for every card.
+**Decision: no chat bubbles.** All cards full width; yours are marked by the heavy left rule and "You → …".
+
+**Prototype gaps:** `PCard` draws progress as smooth bars and uses sentences ("Arriving from {device}… 40%", "Downloading and decrypting on this device… 40%", "Shared live, not kept. Only people connected at the time got it."). Use the stepped meter and state words from transfer.md ("RECEIVING 40%", "DECRYPTING 40%", "Shared live, not kept"). The avatar in the card header is round (`PAvatar`); it is square. Unknown senders read "A device that left"; use `receive.unknown-sender` "A device".
 
 ## Content and data
 
 | Value | Source |
 |---|---|
-| Paste content, kind, file name, MIME, size | `ListedPaste` (`src/pastes/types.ts`), always after `readIncomingPaste` (`src/pastes/incoming.ts`) |
+| Content, kind, file name, MIME, size | `ListedPaste` (`src/pastes/types.ts`), always after `readIncomingPaste` |
 | Blob URL | `file_url`, made by the receiver in `src/pastes/list.ts`. Never a sender's URL |
-| Sender | `from` (peer id → name and avatar from presence) added by the receiver, **#34**. Until #34 lands, or when the peer id is unknown, the name is `receive.unknown-sender` "A device". Name and avatar are snapshotted at arrival, so the card doesn't change if the device leaves or reconnects. Until **#35**, a device that reconnects gets a new id and looks like a new sender |
-| Time | `receivedAt` set by the receiver (never a sender-supplied time), `sentAt` for your own, **#34** |
-| Your own pastes | Added to your own list as "You", **#34**; recipient ("Everyone" or a device, **#33**); delivery state, **#32** |
-| Code language, formatted text | `language`, `format: "markdown"`, **#40** |
-| Size | `formatBytes` from `src/utils/index.ts`. File icon: `fileIcon` from `src/utils/fileIcon.ts` (via `fileKind.ts`). Never copied into components |
-| Link targets | `linkUrl` from `src/utils/index.ts` (http(s) only). `mailto:`/`tel:` see [Kinds](#kinds-and-card-anatomy) |
+| Sender | `from` → name and avatar from presence (#34). Unknown: `receive.unknown-sender` "A device". Snapshotted at arrival |
+| Time | `receivedAt` set by the receiver; `sentAt` for your own (#34) |
+| Your own pastes | Added as "You" (#34); recipient (#33); delivery (#32) |
+| Code language, formatted | `language`, `format: "markdown"` (#40) |
+| Size, file icon | `formatBytes`, `fileIcon` (via `fileKind.ts`). Never copied into components |
+| Link targets | `linkUrl` (http(s) only); `contactUrl` for `mailto:`/`tel:` (below) |
 
 ### Kinds and card anatomy
 
-The card kind is worked out on the receiver from the validated paste, never from what the sender says it is. One function, `pasteKind(paste)`, in `src/pastes/` with tests (Phase 2).
+The kind is worked out on the receiver from the validated paste: one `pasteKind(paste)` in `src/pastes/` with tests.
 
 | Kind | Detected when | Card body | Primary | Fixtures |
 |---|---|---|---|---|
-| **Plain text** | `text`, none of the rules below | `type.body`, `white-space: pre-wrap`, `overflow-wrap: anywhere`, clamped to 6 lines (compact) / 8 (expanded), `timeline.show-more` / `timeline.show-less` when clamped | **Copy** | `plain-short`, `plain-paragraphs`, `plain-address`, all `intl-*`, `hostile-html`, `hostile-unbroken` |
-| **Whitespace only** | `text` whose trimmed content is empty | Placeholder in `textSecondary` italics: `preview.text.whitespace-only` | **Copy** | `plain-whitespace` |
-| **One-time code** | `text`, trimmed is 4–10 characters of digits or capitals, optionally split by one space or dash, at least half digits | `type.title`, monospace digits, grouped in 3s for reading (display only; copy is exact) | **Copy** | `plain-otp` |
-| **Link** | `text`, trimmed is one link: `linkUrl(text) !== null` | Domain in `type.headline` (`URL.hostname`, `www.` dropped), path in `footnote` `textSecondary`, middle-truncated to 2 lines; "http" label with an open-lock icon when not https | **Open** (via `linkUrl`) | `link-long`, `link-bare` |
-| **Text with links** | `text` containing links, email addresses or phone numbers | As plain text; each link, address or number is its own inline link (accentText, underlined) | **Copy** (the text) | `link-mixed`, `link-email-phone`, `intl-rtl` |
-| **Code** | `paste_type: "code"` | Monospace `type.code` on `surfaceSunken`, first 8 lines, no wrapping, right-edge fade; language chip from `language` (#40) or "Plain text" ([previews](previews.md#code)); highlighted lazily ([previews](previews.md#code)) | **Copy** (exact) | all `code-*`, `large-*`, `hostile-bidi` |
-| **Formatted text** | `text` with `format: "markdown"` (#40) | The allow-listed tree from [previews](previews.md#formatted-text), headings capped at `type.headline` in the card, clamped to 8 lines | **Copy** (formatted + plain) | `markdown-notes`, `markdown-table`, `hostile-html` sent as formatted |
-| **Image** | `paste_type: "image"` (MIME `image/*`, `incoming.ts:38-40`) | `<img>` with the blob URL, frame aspect clamped between 1:2 and 2:1, `object-fit: cover`; tall images anchored to the top; file name not shown | **View** | `image-photo-landscape`, `image-screenshot-tall`, `image-panorama`, `image-tiny`, `image-transparent`, `image-with-script.svg` |
-| **Image that can't be shown** | `<img>` fires `error` (HEIC in Chrome/Firefox, corrupt data) | Image icon, name, size, `preview.image.unsupported` | **Save** | `image-photo.heic` |
-| **Video** | `file` with `video/*` MIME or video extension | Poster frame (first frame), duration chip, play glyph; aspect clamped 9:16 to 2:1 | **Play** (opens the viewer playing) | `video-720p.mp4`, `video-portrait.mov` |
-| **Audio** | `audio/*` or audio extension | Name, duration, native compact `<audio controls preload="metadata">` inline | **Play** (the inline control) | `tone.wav` |
-| **PDF** | `.pdf` as the **last** extension | PDF icon, name, size | **Open** (desktop) / **Save** (iOS, Android), see [previews](previews.md#pdf) | `document.pdf` |
-| **Document** | doc, docx, xls, xlsx, ppt, pptx, odt, ods, odp, rtf, pages, numbers, key | Kind icon, name, `timeline.file-meta` ("{size} · {kind}") | **Save** | — |
-| **Data / text file** | csv, tsv, json, txt, md, log, or a code extension (ts, js, vue, py…), or `text/*` | Kind icon, name, size, first 3 lines as plain monospace (decoded lazily, max 4 KB read) | **View** | `data.csv`, `notes.md`, `component.vue`, `ملف عربي.txt`, `🎉 party plan 🎉.txt`, long-name `.txt` |
-| **Archive** | zip, 7z, rar, tar, gz, tgz, bz2, xz | Archive icon, name, size; for zip: "{n} items" once listed ([previews](previews.md#archive)) | **Save** | `archive.zip` |
-| **Program** | exe, msi, bat, cmd, com, scr, pif, vbs, wsf, ps1, sh, command, app, dmg, pkg, apk, jar, deb, rpm, appimage, lnk | Kind icon for programs, name, size, and a warning line with the warning icon (`text` colour, not colour alone) | **Save** | `invoice.pdf.exe` |
-| **Unknown** | Anything else, incl. no extension | Generic icon, name, `preview.file.no-type` when there's no extension, size | **Save** | `no-extension` |
-| **Empty file** | `file_size === 0` (accepted by `readIncomingPaste`) | Kind icon, name, `preview.file.empty` instead of the size; no preview | **Save** | `empty.txt` |
-| **Many files** | Several file pastes from one send (batch id, see below) | Group card | **Save all** | `many/` (40 files) |
-| **Too big for this device** | 100,000,000 B limit, refused before arrival | Not a card: shown by [transfer](transfer.md) | — | `size-at-limit.bin`, `size-over-limit.bin` |
+| **Plain text** | `text`, none below | `--pd-font-ui` body, `pre-wrap`, `overflow-wrap: anywhere`, clamped 6 lines (compact) / 8 (expanded), "More" / "Less" toggle | **Copy** | `plain-*`, `intl-*`, `hostile-html`, `hostile-unbroken` |
+| **Whitespace only** | Trimmed empty | `text-secondary`: `preview.text.whitespace-only` "Spaces only" | **Copy** | `plain-whitespace` |
+| **One-time code** | 4–10 digits/capitals, one optional space or dash, ≥ half digits | `--pd-font-label` title size, tabular, grouped in 3s (display only) | **Copy** | `plain-otp` |
+| **Link** | `linkUrl(text) !== null` | Domain (`--pd-font-label`, headline, `www.` dropped) + path in `text-secondary`, middle-truncated to 2 lines; "HTTP" label + open-lock icon when not https | **Open** | `link-long`, `link-bare` |
+| **Text with links** | Links, emails, phone numbers inside text | As plain text; each is an inline link (`text`, underlined) | **Copy** | `link-mixed`, `link-email-phone` |
+| **Code** | `paste_type: "code"` | `--pd-font-code` on `surface-sunken`, code bar above: language label + "{n} lines" (label face, caption); first 8 lines, no wrap, clipped at the right edge (no fade) | **Copy** | `code-*`, `large-*`, `hostile-bidi` |
+| **Formatted** | `format: "markdown"` | Allow-listed tree ([previews](previews.md#formatted-text)), headings capped at headline, 8 lines | **Copy** | `markdown-*` |
+| **Image** | `paste_type: "image"` | `<img>` blob URL, aspect clamped 1:2–2:1, `object-fit: cover`, top-anchored; 1, 2 or 3-up grid for several | **View** / **View all** | image fixtures, `image-with-script.svg` |
+| **Image that can't be shown** | `<img>` error | Icon, name, size, `preview.image.unsupported` "Can't show here" | **Save** | `image-photo.heic` |
+| **Video** | `video/*` or extension | Poster frame, duration box, play glyph | **Play** | `video-*` |
+| **Audio** | `audio/*` | Name, duration, native `<audio controls preload="metadata">` | **Play** | `tone.wav` |
+| **PDF** | Last extension `.pdf` | Icon box with "PDF", name, size | **Open** (pointer) / **Save** (touch) | `document.pdf` |
+| **Document** | doc(x), xls(x), ppt(x), odt, ods, odp, rtf, pages, numbers, key | Icon box with EXT, name, "{size} · {kind}" | **Save** | — |
+| **Data / text file** | csv, tsv, json, txt, md, log, code extensions, `text/*` | Icon box, name, size, first 3 lines in `--pd-font-code` (≤ 4 KB read) | **View** | `data.csv`, `notes.md`, `component.vue`, `ملف عربي.txt` |
+| **Archive** | zip, 7z, rar, tar, gz, tgz, bz2, xz | Icon box, name, size; zip: "{n} items" once listed | **Save** | `archive.zip` |
+| **Program** | exe, msi, bat, cmd, com, scr, pif, vbs, wsf, ps1, sh, command, app, dmg, pkg, apk, jar, deb, rpm, appimage, lnk | Icon box, name, size, warning row (warning icon + `text`) | **Save** | `invoice.pdf.exe` |
+| **Unknown** | Anything else | Generic icon box with "?", name, size, `preview.file.no-type` "No file type" | **Save** | `no-extension` |
+| **Empty file** | `file_size === 0` | Name, `preview.file.empty` "Empty file" | **Save** | `empty.txt` |
+| **Many files** | Batch of ≥ 2 | Group card | **Save all** | `many/` |
+| **Too big for this device** | Refused before arrival | Not a card (transfer.md) | — | `size-*.bin` |
 
-Engineering notes for Phase 2:
-- `fileKind.ts` needs new kinds: `program`, `archive` (beyond `zip`), `data`, `code`, `document` (merging `doc`/`spreadsheet`/presentations), and must keep using the **last** extension (it already does: `invoice.pdf.exe` → `exe`).
-- Email and phone detection need a strict pattern and a sibling of `linkUrl`, `contactUrl(text)`, returning only `mailto:` or `tel:` (digits, spaces and a leading `+` only). `linkUrl` stays http(s)-only. **Decision:** make addresses and numbers tappable. They open the user's own mail or phone app on a tap; Paste Deck contacts nothing.
-- "Text with links" needs a link finder that runs `linkUrl` on each candidate token; anything `linkUrl` rejects stays plain text.
+Engineering notes: `fileKind.ts` needs `program`, `archive`, `data`, `code`, `document`, always by the **last** extension. Email/phone need `contactUrl(text)` returning only `mailto:` or `tel:`; `linkUrl` stays http(s)-only. Decision: addresses and numbers are tappable; Paste Deck contacts nothing.
 
 ### Many files from one send
 
-Today each file is a separate paste with no batch information, so the receiver can't tell "40 files at once" from "40 sends".
-
-- **Needed (new issue):** an optional `batch: { id, index, count }` on `file-meta`, validated (`count` ≤ 1,000, `index` < `count`), kept by `readIncomingPaste`.
-- **Group card** when a batch has 2 or more files: header "{n} files · {total size}"; for images a grid of up to 4 thumbnails with "+{rest}" on the last; for other files the first 3 names, then "and {rest} more". Tapping a file opens it in the viewer; paging walks the batch.
-- Files still arriving show in the group card as a count ("12 of 40 arrived", owned by [transfer](transfer.md)).
-- **Save all:** iOS, `navigator.share({ files })` with all files (one share sheet, "Save to Files"). Desktop Chromium, `showDirectoryPicker()` and one write per file. Elsewhere, one `<a download>` per file; the browser may ask once to allow several downloads. **(open)** Making a ZIP locally would avoid that prompt but contradicts analogues X4; only worth it if the prompt tests badly.
-- Without a batch id (older clients), no grouping. Guessing by time would merge unrelated sends.
+- **Needed (new issue):** optional `batch: { id, index, count }` on `file-meta`, validated (`count` ≤ 1,000, `index` < `count`), kept by `readIncomingPaste`.
+- **Group card:** header "{n} files · {total}"; images: a grid of up to 4 with "+{rest}"; files: a dense [PList](list.md) of the first 3 names with sizes as trailing values, then "+{rest}". Tapping opens the viewer; paging walks the batch.
+- Arriving files show "{arrived}/{count}" in the group header (transfer.md).
+- **Save all:** iOS `navigator.share({ files })`; desktop Chromium `showDirectoryPicker()`; elsewhere one `<a download>` per file. **(open)** local ZIP.
+- No batch id: no grouping (guessing by time would merge unrelated sends).
 
 ### Truncation
 
 | Content | Rule |
 |---|---|
-| Any text in a card | Clamped by **lines** in CSS (`line-clamp`), never by character count, so emoji and combining marks are never split. Only the first 2,000 graphemes (`Intl.Segmenter`, code-point fallback) are put in the DOM; the cut is grapheme-safe |
-| Long unbroken strings | `overflow-wrap: anywhere` in text cards; code cards don't wrap and clip with a fade. The layout never widens (`min-width: 0` on every flex child) |
-| Stacked combining marks | The card body clips (`overflow: clip`, `contain: paint`), so marks never draw over neighbouring cards |
-| URLs | Domain on its own line, never truncated (it wraps if it must). Path and query middle-truncated: start of the path … end, 2 lines max. Full URL in the viewer |
-| File names | Middle-truncated, the **last** extension always visible: `very-long-file-name-very-lo…end.txt`. Budget: 32 graphemes (compact), 48 (expanded). Extension kept whole if ≤ 10 characters. Full name in the accessible name, the tooltip and the viewer |
-| Bidi controls in names | U+202A–202E and U+2066–2069 in file names are shown as visible markers (`⟨RLO⟩`, warning colour) and the extension is computed in logical order, so `invoice‮fdp.exe` can't pose as a PDF |
-| Device names | 40 characters max already (`shared/signaling.ts`); truncated with an end ellipsis at one line |
+| Text | `line-clamp` by lines, never by characters; only the first 2,000 graphemes in the DOM (grapheme-safe cut) |
+| Unbroken strings | `overflow-wrap: anywhere`; code clips; `min-width: 0` on every flex child |
+| Combining marks | Body `overflow: clip; contain: paint` |
+| URLs | Domain never truncated; path middle-truncated, 2 lines |
+| File names | Middle-truncated, last extension always visible; 32 graphemes (compact), 48 (expanded); full name in the accessible name and tooltip |
+| Bidi controls in names | Shown as visible markers (`⟨RLO⟩`, `warning`); extension computed in logical order |
+| Device names | 40 characters max; one line, end ellipsis |
 
-**Right to left.** Every text body has `dir="auto"`; file names, device names and links are wrapped in `<bdi>`. The extension is its own `<bdi dir="ltr">`, so `ملف عربي.txt` reads correctly. (Fixtures `intl-rtl`, `ملف عربي.txt`.)
+**Right to left:** every body `dir="auto"`; names and links in `<bdi>`; the extension in its own `<bdi dir="ltr">`.
 
 ### Actions
 
-One primary action per kind (table above, analogues A10). Everything else is in the `menu` (button `app.more`):
+One primary per kind. The rest in the more menu (`surface-overlay`, `border-strong`, a dense [PList](list.md) of row buttons):
 
-| Menu item | Shown for | What it does |
-|---|---|---|
-| **Copy** (`timeline.copy`) | Text, code, link, formatted, one-time code | Copies the exact `text_content` (for formatted: `text/html` from our safe tree plus the markdown source as `text/plain`) |
-| **Copy as plain text** | Formatted text | The rendered text without markup characters |
-| **Copy without hidden characters** | Code containing bidi controls | Copies with them removed |
-| **Copy link** | Link | Copies the `linkUrl` result |
-| **Copy image** | Raster images | `image/png` to the clipboard (converted via canvas if needed). Not for SVG |
-| **Open** (`timeline.open`) / **View** (`timeline.view`) / **Play** (`timeline.play`) | Everything | Opens the viewer ([previews](previews.md)); View for images and data files, Play for video and audio |
-| **Open link** | Link, text with one link | `window.open(linkUrl(…), "_blank", "noopener,noreferrer")` |
-| **Save** (`timeline.save`; group card `timeline.save-all`) | Files and images | Per the `save` flag ([previews](previews.md#saving-and-sharing-out)) |
-| **Share…** | When `navigator.canShare(payload)` is true | `share({ text })`, `share({ url })` or `share({ files })`. Hidden when unsupported |
-| **Remove from list** (`timeline.remove`) | Everything | Local only. Frees the blob URL after the undo window |
+| Item | Shown for |
+|---|---|
+| Copy | Text, code, link, formatted, one-time code (formatted: safe HTML + Markdown source) |
+| Copy as plain text | Formatted |
+| Copy without hidden characters | Code with bidi controls |
+| Copy link | Link |
+| Copy image | Raster images (not SVG) |
+| Open / View / Play | Everything (opens the viewer) |
+| Open link | Link, text with one link: `window.open(linkUrl(…), "_blank", "noopener,noreferrer")` |
+| Save / Save all | Files and images ([previews](previews.md#saving-and-sharing-out)) |
+| Share… | When `navigator.canShare(payload)` |
+| Remove from list | Everything; last, `danger` row |
 
-The menu follows HIG ordering: copy and open first, share, then Remove last and in `danger` colour. Unavailable items are hidden, not greyed (PR §3). Primary action is never repeated as the first menu item except Copy, which stays first so the menu reads the same on every card.
+Unavailable items are hidden, not greyed.
 
 ## States
 
-| State | Trigger (inventory ref or issue) | What the user sees | What they can do | Copy |
+| State | Trigger | What the user sees | What they can do | Copy |
 |---|---|---|---|---|
-| Empty room | No other device (inventory §2.5 "empty") | Pairing view instead of the timeline ([pairing](pairing.md)) | Pair | owned by pairing |
-| Others here, no pastes | Peers joined, list empty | Session note, then a centred hint above the composer | Paste, drop, type | `timeline.empty`: "Nothing here yet. Paste, drop or type below. It goes to everyone in the room." |
-| Session note | Always at the top | One quiet line | — | `timeline.session-note`: "Only pastes sent while this device is here show up. Nothing is stored." |
-| Has pastes | `pasteList.add` | Cards, newest at the bottom, scrolled to the end | Primary, menu, open viewer | — |
-| Arrival while at the bottom | New paste (inventory §2.4) | Card enters at the bottom; list stays pinned | — | announced: `receive.arrived`: "{device} sent {type}" (e.g. "Pixel 8 sent a link") |
-| Arrival while scrolled up | New paste, user > 1 card-height from the end | Pill "New: {device} sent {type} ↓"; several: "{count} new ↓". No scroll jump | Tap pill: scroll to the first unseen | `timeline.new-pill`: "New: {device} sent {type}", `timeline.new-pill-many`: "{count} new" |
-| Own paste | You sent it (#34) | "You → Everyone" or "You → {device}" header, delivery line | Same actions; delivery details ([transfer](transfer.md)) | `timeline.from-you`: "You → {recipient} · {time}", with `send.recipient-everyone`: "Everyone". Others: `timeline.from`: "{device} · {time}" |
-| Incoming file in progress | `file-meta` accepted (inventory §2.4) | Placeholder card in place ([transfer](transfer.md)) | Wait; cancel (#41) | owned by transfer |
-| Paste rejected | `readIncomingPaste` null or bad control message (inventory §2.4, §7.11) | Small inline row, no card | — | `receive.rejected`: "{device} sent something Paste Deck can't show." |
-| Copied | Copy succeeded | `status` flag: inline "Copied" on the button (iOS, desktop) or snackbar (Android) | — | `app.copied`: "Copied" |
-| Copy failed | Clipboard write rejected (inventory §7.22) | `status` message; the viewer opens with the text selected | Copy by hand | `app.copy-failed`: "Couldn't copy. It's selected: press {shortcut} to copy it." |
-| Removed | Remove from list | Card collapses; Android snackbar "Removed · Undo"; iOS and desktop a one-line "Removed · Undo" row. Both stay 10 s and pause while focused (17 §1, WCAG 2.2.1) | Undo | `timeline.removed`: "Removed", `app.undo`: "Undo" |
-| Saved / download started | Save | `status` | — | `timeline.saved`: "Saved {name}" (`showSaveFilePicker`) or `timeline.download-started`: "Download started" (`<a download>`, which can't confirm) |
-| Program file | Program extension | Warning line on the card | Save anyway | `preview.file.program`: "Program file (.{ext}). Only open it if you trust {device}." |
-| Image can't be shown | `<img>` error | Icon card | Save | `preview.image.unsupported`: "This browser can't show this image. Save it to open it." |
-| Filtered | Filter chosen (below) | Sticky bar under the header; pill counts arrivals hidden by the filter. No matches: `timeline.filter-empty`: "No {filter} yet" | Clear filter | `timeline.filtered`: "Showing {filter} · Show all" |
-| Capped | More than `MAX_KEPT_PASTES` (inventory §2.5 "oldest dropped", §7.12, #27) | Session note replaced by the capped notice with the count | — | `timeline.capped`: "{count, plural, one {# older paste was} other {# older pastes were}} removed from this list. It keeps the newest {max}." |
-| Viewer open on a dropped paste | Cap drops the paste being viewed | Viewer stays open until closed (it holds its own reference; blob freed on close) | Save it first | — |
-| Reconnecting | Socket drop (inventory §2.1) | List unchanged; banner owned by [shell](shell.md). Incoming placeholders fail ([transfer](transfer.md)) | — | — |
-| Leave room | Leave (inventory §2.5 "list kept across rooms", #27) | **List cleared** after the shell's `confirm` (one confirmation per Leave; files in flight or a draft take precedence, [shell](shell.md#shell-level-states)) | — | `timeline.leave-confirm`: "Leave the room? The pastes here will be cleared from this device." (only when the list isn't empty) |
-| Rejoin | Rejoin from start screen (#37) | Empty list plus session note | — | — |
-| Offline | `offline` event (#37) | List unchanged and usable (copy, save, view all work offline) | Everything local | banner owned by shell |
-| Reduced motion | `prefers-reduced-motion` | Arrivals fade in place; no slide, no auto-scroll animation (jumps) | — | — |
+| Alone, empty | No other device, no pastes | No sheet / empty column; the board shows the pairing card | Pair | — |
+| Empty | Peers here, no pastes | One line in the list | Paste, drop, type | `timeline.empty` "Nothing yet" (sheet head latest line too) |
+| Has pastes | `pasteList.add` | Cards | Primary, more, viewer | — |
+| Arrival, in view | New paste; compact sheet scrolled to top, or expanded pinned to the end | Card enters at its place; list stays put relative to it | — | announced `receive.arrived` "{device} sent {type}" |
+| Arrival, out of view | Scrolled away | No jump. Expanded: pill. Compact: the sheet head's latest line updates | Tap the pill | `timeline.new-pill` "↓ {count} new" |
+| Own paste | You sent it | Left rule, "You → Everyone" / "You → {device}", delivery row | Same + delivery details | `timeline.from-you` "You → {recipient}"; `send.recipient-everyone` "Everyone" |
+| Incoming file | `file-meta` accepted | Placeholder card in place with a stepped meter (transfer.md) | Wait; cancel (#41) | transfer |
+| Paste rejected | `readIncomingPaste` null | One-line row, no card | — | `receive.rejected` "{device} sent something unreadable" |
+| Copied | Copy succeeded | Button label "Copied" with a check for 2 s | — | `app.copied` "Copied" |
+| Copy failed | Clipboard write rejected | Viewer opens with the text selected | Copy by hand | `app.copy-failed` "Couldn't copy" |
+| Removed | Remove | Card replaced by a row "Removed" + Undo, 10 s, paused while focused | Undo | `timeline.removed` "Removed" + `app.undo` "Undo" |
+| Saved | Save | Button label for 2 s | — | `timeline.saved` "Saved" / `timeline.download-started` "Downloading" |
+| Program file | Program extension | Warning row | Save anyway | `preview.file.program` "Program · open only if you trust {device}" (safety line, kept) |
+| Filtered | Filter chosen (≥ 10 pastes) | A line under the head; inverse "All" to clear | Clear | `timeline.filtered` "{filter} · All"; none: `timeline.filter-empty` "No {filter}" |
+| Capped | Over `MAX_KEPT_PASTES` (#27) | One line at the old end of the list | — | `timeline.capped` "{count} older removed" |
+| Viewer on a dropped paste | Cap drops the viewed paste | Viewer stays until closed | Save first | — |
+| Reconnecting / offline | Shell state | List unchanged and usable | Everything local | shell |
+| Leave room | Leave (#27) | List cleared after the shell's confirmation | — | `timeline.leave-confirm` "Clear {count} pastes and leave?" |
+| Rejoin | Rejoin (#37) | Empty list | — | — |
+| Reduced motion | `prefers-reduced-motion` | Arrivals appear without moving; scrolls jump | — | — |
 
-**Decision on leaving (#27):** clear the list when leaving a room. A separator ("From maple-river-tiger-cloud") was considered, but it contradicts "nothing is stored", shows a previous room's content to whoever is next to the screen, and keeps blob memory alive. Pastes survive reconnects to the *same* room.
+**Decision on leaving (#27):** clear the list when leaving; pastes survive reconnects to the same room.
 
-**Cap:** by count (100) and by memory: received file bytes are capped at 200 MB on phones and 500 MB elsewhere ([17 §6.6](../17-accessibility-performance.md)). Over either limit the oldest pastes are dropped first, with the same notice. Measure on a budget Android phone in Phase 2.
+**Cap:** 100 pastes and received file bytes capped at 200 MB on phones, 500 MB elsewhere ([17 §6.6](../17-accessibility-performance.md)); oldest dropped first.
 
 ## Behaviour
 
-1. **Order and pinning.** Newest at the bottom. On entering the room and after your own send, the list scrolls to the end. It stays pinned while the user is within one card height of the end; otherwise arrivals don't move the scroll position (use `overflow-anchor` and keep the anchor on the visible card).
-2. **Grouping.** Consecutive pastes from the same device less than 5 minutes apart form a group: header once, 8 px between cards (16 px between groups). A time separator appears when neighbours are ≥ 15 minutes apart.
-3. **Relative time.** `timeline.just-now` "Just now" (< 1 min), `timeline.minutes-ago` "{n} min ago" (< 60 min), then clock time ("14:02"), "Yesterday, 14:02", then a short date ([16 §2](../16-content.md#2-numbers-sizes-times-and-variables)). `Intl.RelativeTimeFormat` and `Intl.DateTimeFormat` in the device locale. One shared timer per minute, paused while the page is hidden. The full date and time is in the `<time datetime>` title.
-4. **Primary action.** One tap or click, no confirmation. Its feedback goes through the `status` flag.
-5. **Opening the viewer.** Tap or click the card body (not the buttons), or Enter on a focused card. Links inside text are their own targets and open the link, not the viewer.
-6. **Menu.** The menu button, long-press (≈ 500 ms, cancelled by movement) on touch, right-click and Shift+F10 / the context-menu key on desktop (`menu` flag). Long-press is not bound on images, so the system "Save to Photos" callout still works there; images use the menu button.
-7. **New-arrivals pill.** Appears when an arrival is out of view. Tapping it scrolls to the first unseen paste (not the last), then the pill disappears. It also disappears when the user scrolls to the bottom. Your own sends never show the pill; they scroll to the end.
-8. **Filter. Decision: drop the always-visible type switcher.** Room sessions are short and the list is usually under 20 items; the switcher costs a permanent bar on phones. A **"Show" filter** (`timeline.filter-all`, `timeline.filter-text`, `timeline.filter-code`, `timeline.filter-media`, `timeline.filter-files`: All, Text and links, Code, Images and video, Files) appears in the room header's overflow menu once the list has 10 or more pastes. A filter is per session and is cleared on leave. The event attendee feed may need it permanently ([events](events.md) decides).
-9. **Keyboard (desktop).** The list is a feed: Tab enters it, Page Up / Page Down move between cards (WAI-ARIA feed pattern). On a focused card: Enter opens the viewer; ⌘/Ctrl+C copies its content when no text is selected; Delete / Backspace removes it (with Undo); Shift+F10 opens the menu. ⌘/Ctrl+↓ jumps to the newest paste.
-10. **Focus is never moved by arrivals.** New cards don't take focus; they are announced.
-11. **Remove.** Removes the card locally (other devices keep theirs), with a 10 s undo (17 §1). The blob URL is freed when the undo window ends.
-12. **Long lists.** Rooms hold at most 100 pastes, so no virtualisation. Each card uses `content-visibility: auto` with `contain-intrinsic-size` from its last measured height; images use `loading="lazy"` and `decoding="async"`. The component virtualises only above **200 items and only if a trace shows scroll frames over budget** ([17 §6.4](../17-accessibility-performance.md#64-long-lists)), which only events can reach (500 posts, #27); [events](events.md) owns that case.
-13. **Selection and bulk actions (open).** Not in the first version. "Clear list" in the room header overflow covers the main need. A select mode (Save selected, Remove selected) can come later if tests ask for it.
+1. **Order.** Compact sheet: newest first; a new paste scrolls the list to the top (`smooth`) unless the user has scrolled down. Expanded column: oldest first; pinned to the end while within 40 px of it; after your own send it scrolls to the end.
+2. **Grouping.** Same sender, < 5 min apart: header once. Works in either order: the header sits on the first card of the run as displayed.
+3. **Relative time.** "Just now" (< 45 s), "{n} min" (< 60 min), then clock time, "Yesterday, 14:02", then a short date. One shared 15 s timer, paused while hidden. Full date in `<time datetime title>`.
+4. **Primary action.** One tap, no confirmation; feedback on the button label.
+5. **Viewer.** Tap the card body (not its buttons), or Enter on a focused card. Links inside text open the link.
+6. **More menu.** The ⋯ button, long-press (≈ 500 ms, not bound on images), right-click, Shift+F10.
+7. **Pill** (expanded): tapping scrolls to the first unseen paste; it goes when the user reaches the end. Your own sends never show it.
+8. **Filter.** No permanent type switcher. A "Show" filter (All, Text and links, Code, Images and video, Files) appears in the room menu at ≥ 10 pastes; per session.
+9. **Keyboard.** `role="feed"`: Page Up/Down between cards; Enter opens; ⌘/Ctrl+C copies when nothing is selected; Delete/Backspace removes (with Undo); Shift+F10 menu; ⌘/Ctrl+↓ newest (expanded) / ⌘/Ctrl+↑ newest (compact).
+10. **Arrivals never move focus.** They are announced.
+11. **Remove** is local, with 10 s undo; the blob URL is freed after it.
+12. **Long lists.** ≤ 100 pastes: no virtualisation; `content-visibility: auto` + `contain-intrinsic-size`; images `loading="lazy" decoding="async"`. Events own the > 200 case.
+13. **Selection and bulk actions:** not in the first version **(open)**.
 
-## Skin differences
+## Platform differences
 
-| Aspect | ios | android | desktop (mac/windows) | signature |
-|---|---|---|---|---|
-| `menu` | "⋯" pull-down; long-press | "⋮" menu; long-press | Right-click; "⋯" on hover and focus; Shift+F10 | As the device's family |
-| `status` for Copy/Save | Inline: button label turns to "Copied" with a check for 2 s (M16) | Snackbar, 4 s, above the composer | Inline; `mac` footer status line, `windows` InfoBar for failures only | As family |
-| Remove undo | Inline "Removed · Undo" row | Snackbar with Undo | Inline row | As family |
-| Card | `radius.card` 18, no shadow, hairline `border` in dark | Tonal `surface`, radius 16 | Radius 10 / 8, hairline | Radius 22, soft shadow tinted with the hue |
-| Primary button | Text button, accent | Tonal button (filled tonal) | Text button, `size.control` 28/32 | Filled pill |
-| Density | `size.target` 44 | 48 | 28/32 (44 coarse) | 44 |
-| Group header | `footnote` | `caption` medium | `caption` | `footnote`, avatar 28 |
-| Pill | Glass bar material (solid under reduced transparency) | Extended FAB style, `surfaceRaised` | `surfaceRaised` with border | Accent-filled |
+| Aspect | Compact (< 840 px) | Expanded (≥ 840 px) |
+|---|---|---|
+| Container | Bottom sheet over the board (peek / mid / full, shell.md) | Right column, strong rule on its left |
+| Order | Newest first | Oldest first, pinned to the end |
+| New arrivals out of view | Sheet head latest line | Pill |
+| More menu, viewer | Sheet | Popover / dialog |
+
+| Aspect | Touch | Pointer |
+|---|---|---|
+| Targets | 44 px buttons | 32 px minimum; ⋯ also appears on hover and focus but is always present |
+| Menu | Long-press | Right-click, Shift+F10 |
 
 ## Motion
 
-Moments and their per-skin values are defined in [13-motion](../13-motion.md) (M-numbers below); this spec only says which applies.
-
-| Trigger | Moment | What moves | Token (summary) | Reduced motion |
+| Trigger | Moment | What moves | Token | Reduced motion |
 |---|---|---|---|---|
-| Paste arrives (pinned) | M11 Arrival in the timeline | Card `translateY(16px) → 0` + opacity; sender's avatar ring flashes once | `motion.medium` + `motion.easeEnter` | Fade 150 ms; scroll jumps |
-| Paste arrives (scrolled away) | M11 | Nothing in the list; the pill enters and updates its text | pill `motion.short` + `motion.easeEnter` | Fade |
-| Your own paste appears | M7 Send | Card moves from the composer to its slot | per M7 | per M7 |
-| Incoming placeholder becomes a card | M10 Incoming progress (owned by [transfer](transfer.md)) | Content cross-fades; cards below move with FLIP | `motion.medium` + `motion.easeStandard` | Instant swap |
-| Scroll to new via pill | M11 | Native `scrollTo({ behavior: "smooth" })` | browser | `behavior: "auto"` |
-| Copied, saved, removed status | M16 Inline status / snackbar | Label cross-fade or snackbar | per `status` flag | Fade 150 ms |
-| Remove from list | M19 Removal by the user | Opacity → 0, scale → 0.96; neighbours FLIP | `motion.short` + `motion.easeExit` | Fade; neighbours jump |
-| Cap drops the oldest | M19 Removal by the app | No animation (off-screen at the top) | — | — |
-| Card → viewer | M12 ([previews](previews.md#motion)) | — | — | — |
+| Arrival in view | M11 | Card opacity + `translateY(8px)`; your chip blinks once on the board | `--pd-motion-medium` `ease-enter` | Appears; no blink |
+| Arrival out of view | M11 | Pill (expanded) or head line swaps | `--pd-motion-short` | Instant |
+| Your paste appears | M7 | Card enters at its place | as M11 | Fade 150 ms |
+| Placeholder becomes a card | M10 | Content swaps; cards below move with FLIP | `--pd-motion-medium` | Jump |
+| Focus from the board | — | 2 px outline on, then off after 1.6 s | Instant | Same |
+| Remove | M19 | Opacity; neighbours FLIP | `--pd-motion-short` | Fade; jump |
+| Cap drops the oldest | M19 | Nothing | — | — |
+| Card → viewer | M12 | [previews](previews.md#motion) | — | — |
 
-Animate only `transform` and `opacity`; neighbours move with FLIP, never a `height` transition on the list (principle 9). History loads (rejoin, reconnect) never animate.
+Only `transform` and `opacity`. History loads (rejoin, reconnect) never animate.
 
 ## Accessibility
 
-- The list is `role="feed"` with `aria-busy` while a batch is being inserted; each paste is an `<article>` with `aria-labelledby` (header) and `aria-describedby` (body summary), `aria-posinset` / `aria-setsize`.
-- Accessible name per card: "{kind} from {device}, {time}" (e.g. "Link from Pixel 8, 2 minutes ago: example.com"). For your own: "You sent {kind} to Everyone, arrived on 2 of 3".
-- Arrivals go through the app's single polite live region (11-adaptation §4): `receive.arrived`. Several within 2 s are combined (`receive.arrived-many`, 17 §4.3). Failures (rejected paste) use the assertive region only if the user was the intended recipient of a direct send.
-- Buttons have text labels or `aria-label` ("Copy", "Open link to example.com", "Save invoice.pdf", "More actions for …").
-- Images: `alt` = `preview.image-alt` ("Image from {device}: {name}"); no sender-provided alt exists, so none is trusted.
-- One-time codes are read digit by digit: `aria-label` with spaces between digits.
-- Hit targets per `size.target`; the menu button is never smaller than the target even when it looks smaller.
-- Contrast: all text roles meet AA per `tokens.test.ts`; the program warning pairs the `warning` icon with `text` colour.
-- The new-arrivals pill is a button, reachable by keyboard, and announced only once (the arrival itself is already announced).
+- `role="feed"`, `aria-busy` during batch inserts; each card an `<article>` with `aria-labelledby` (header) and `aria-describedby`, `aria-posinset` / `aria-setsize`.
+- Card name: "{kind} from {device}, {time}" ("Link from Pixel 8, 2 minutes ago: example.com"); own: "You sent {kind} to Everyone, arrived on 2 of 3".
+- Arrivals through the polite region (`receive.arrived`, merged within 2 s as `receive.arrived-many` "{count} new from {device}").
+- Buttons have text or `aria-label` ("Open link to example.com", "Save invoice.pdf", "More actions for …").
+- Images: `alt` = `preview.image-alt` "Image from {device}: {name}".
+- One-time codes read digit by digit.
+- The sheet handle names the count and the action ("Timeline, 12 pastes. Show more").
+- Contrast: card text on `surface` meets AA in every theme (`tokens.test.ts`); the program warning pairs the icon with `text`.
 
 ## Acceptance checks
 
-- `data-test="timeline"` has `role="feed"`; each `data-test="paste-card"` has `data-kind` equal to the expected kind for every text fixture in `TEXT_FIXTURES` and every binary fixture in `design-fixtures/`.
-- With 3 pastes from one device within 5 min, one `data-test="group-header"` is rendered.
-- `plain-whitespace` renders `data-test="whitespace-placeholder"`; `plain-otp` renders `data-test="otp"` and Copy writes exactly `483920`.
-- `link-long`: `data-test="link-domain"` reads `example-shop.co.uk`; the card's scroll width equals its client width at 320 px.
-- `hostile-unbroken` and `intl-combining`: no horizontal overflow at 320 px; nothing paints outside the card (screenshot check).
-- `intl-emoji` clamped: the visible text ends on a complete grapheme.
-- `hostile-html`: no `<img>`, `<script>` or `<a>` element is created inside the card; the text shows literally.
-- `link-email-phone`: two links with `href` starting `mailto:` and `tel:`; no other schemes ever appear in any `href` in the timeline (test over all fixtures).
-- Every `href` to an http(s) target equals `linkUrl(…)` of its source text.
-- `invoice.pdf.exe` shows `data-test="program-warning"` and the extension chip `.exe`; the 250-character name ends with `end.txt` when truncated.
-- `ملف عربي.txt` and all text bodies have `dir="auto"` or are inside `<bdi>`.
-- `image-with-script.svg` is rendered only as `<img src="blob:…">`; no `<svg>`, `<object>`, `<embed>` or `<iframe>` exists in the timeline.
-- `image-photo.heic` in Chromium shows `data-test="image-unsupported"` and a Save primary.
-- `empty.txt` shows "Empty file", no preview element.
-- Scrolled up + arrival → `data-test="new-pill"` appears, scroll position unchanged; tapping it scrolls the first unseen card into view.
-- 101 arrivals → `data-test="capped-notice"` shows "1 older paste…"; the dropped paste's blob URL was revoked.
-- Leaving the room empties the list and revokes every blob URL.
-- `readIncomingPaste` returning null produces `data-test="rejected-row"` naming the sender.
-- Remove → Undo within 10 s restores the card with the same blob URL; after 10 s the URL is revoked.
-- No network request other than the app's own origin while rendering every fixture (Playwright request log).
-- With `prefers-reduced-motion`, arrival animations use opacity only.
+- `data-test="timeline"` has `role="feed"`; each `data-test="paste-card"` has the expected `data-kind` for every fixture.
+- Compact: the first card is the newest. Expanded: the last card is the newest.
+- 3 pastes from one device within 5 min render one `data-test="group-header"`.
+- Own cards have a 3 px left border in the `text` colour and the same background as others.
+- `plain-whitespace` → `data-test="whitespace-placeholder"`; `plain-otp` → `data-test="otp"`, Copy writes exactly `483920`.
+- `link-long`: `data-test="link-domain"` reads `example-shop.co.uk`; no horizontal overflow at 320 px.
+- `hostile-unbroken`, `intl-combining`: nothing paints outside the card.
+- `hostile-html`: no `<img>`, `<script>` or `<a>` created.
+- Only `mailto:`, `tel:` and `linkUrl` http(s) values appear in any `href`.
+- `invoice.pdf.exe` shows `data-test="program-warning"`; the 250-character name ends `end.txt`.
+- `image-with-script.svg` renders only as `<img src="blob:…">`.
+- `image-photo.heic` in Chromium shows `data-test="image-unsupported"` and Save.
+- Tapping a board marker scrolls its card into view and adds `data-test="card-lit"` for 1.6 s.
+- Expanded, scrolled up + arrival → `data-test="new-pill"`, scroll unchanged; tapping it shows the first unseen card.
+- 101 arrivals → `data-test="capped-notice"` "1 older removed"; the dropped blob URL is revoked.
+- Leaving empties the list and revokes every blob URL.
+- `readIncomingPaste` null → `data-test="rejected-row"` naming the sender.
+- Remove → Undo within 10 s restores the card; after 10 s the URL is revoked.
+- No card, avatar, button or pill has `border-radius` > 0 or a `box-shadow`.
+- No request other than the app's own origin while rendering every fixture.
+- Reduced motion: arrivals use no `transform`.

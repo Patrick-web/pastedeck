@@ -1,125 +1,157 @@
 # Adapting to the device
 
-**Status:** Phase 1 draft, December 2026. Numbers come from the [platform reference](../research/02-platform-reference.md) (cited as PR §n).
+**Status:** Phase 1, revised 2026-12-04. Platform numbers come from the [platform reference](../research/02-platform-reference.md) (cited as PR §n).
 
-How the app picks a skin, what changes between skins, and how the layout responds to screen size and input. Component specs refer to the **behaviour flags** and **layouts** defined here instead of repeating them.
+Paste Deck has one look. This doc says what still changes from device to device: layout, input and a few behaviours. Component specs refer to the **layouts** (§3) and **behaviour flags** (§5) defined here instead of repeating them.
 
-## 1. Skins
+## 1. One look
 
-| Skin | For | Character |
+The same visual system everywhere: the circuit board drawing ([15](15-visualisation.md)), the terminal rules ([principle 5](10-principles.md#5-a-terminal-not-a-toy)), the themes and ladders, the fonts and the type scale ([12](12-tokens.md)). Nothing visual depends on the platform:
+
+| Never per platform | Instead |
+|---|---|
+| Fonts (SF, Roboto, Segoe) | Google Sans Flex, Space Grotesk and a monospace stack, bundled |
+| Accent colour (system blue, Material You, Windows accent) | The chosen theme |
+| Corner radii, shadows, glass, tonal elevation | Square, flat, the line ladder |
+| Platform progress styles (rings, wavy bars, ProgressRing) | Stepped meters and lit trace segments |
+| Platform motion curves and springs | One motion set, no springs ([13](13-motion.md)) |
+| Snackbars vs inline status vs InfoBars | Inline state words, plus an inverse toast for failures with an action |
+
+There is no skin detection, no `data-skin`, and no `?skin=` override. The prototype's "Platform" switcher only changes frame size and pointer type for testing.
+
+## 2. What adapts
+
+| Aspect | Driven by | Section |
 |---|---|---|
-| `ios` | iPhone, iPad | Apple HIG: SF via system fonts, 17 pt body, 44 pt targets, inline status, springs, glass only on bars |
-| `android` | Android phones and tablets | Material 3 Expressive: Roboto, 48 dp targets, tonal surfaces, snackbars, expressive springs |
-| `mac` | macOS | Desktop density: 13 pt body, 28 pt controls, sidebar, menus, Esc, keyboard first |
-| `windows` | Windows, Linux, anything else | Fluent: Segoe UI Variable, 14 px body, 32 px controls, 4/8 px radii |
-| `signature` | Anyone who picks it in Settings | Paste Deck's own look: the "table" concept ([15-visualisation](15-visualisation.md)), the user's hue, expressive motion |
-
-`mac` and `windows` share one desktop layout and behaviour set (**desktop family**) and differ only in tokens (fonts, radii, focus ring, accent, motion curves). `signature` adapts its layout and behaviour flags to the device exactly like the native skins (it uses the family of the native skin the device would get) and only replaces the tokens and the room visualisation.
-
-### Choosing the skin
-
-1. Settings → **Appearance**: *Match this device* (default) or *Signature*.
-2. With *Match this device*, the skin follows this rule, checked once at start and again when input changes (PR §8):
-
-| Order | Condition | Skin |
-|---|---|---|
-| 1 | `CSS.supports("-webkit-touch-callout", "none")`, or a Mac UA with `navigator.maxTouchPoints > 1` | `ios` |
-| 2 | `navigator.userAgentData?.platform === "Android"` or `/Android/` in the UA | `android` |
-| 3 | `userAgentData.platform === "macOS"` or a Mac UA | `mac` |
-| 4 | Anything else | `windows` |
-
-3. For testing, `?skin=ios|android|mac|windows|signature` in the URL forces a skin for that tab (never stored).
-4. The skin is set as `data-skin` on `<html>` before first paint (an inline script), so there's no flash of the wrong skin.
-
-**Separate from the skin:**
-- **Colour scheme:** follows the system (`prefers-color-scheme`) unless the user picks Light or Dark. Replaces today's `.darkOn` class.
-- **Contrast:** `prefers-contrast: more` switches every skin to its increased-contrast colour set.
-- **Motion:** `prefers-reduced-motion: reduce` switches to the reduced set ([13-motion](13-motion.md)).
-- **Density:** follows the pointer, not the skin: `(pointer: coarse)` gets touch sizes even in a desktop skin (iPad with keyboard, Windows touch laptop). Listen for changes; hybrids switch at runtime.
-- **Accent:** native skins default to the platform accent (iOS/macOS system blue, Material baseline, Windows accent; `AccentColor` when installed on desktop Chromium, PR §5). Settings → **Accent** lets anyone pick one of **12 named swatches** instead (hues 0–330° in 30° steps, `settings.hue.*`; no slider, [settings](components/settings.md)); Signature always uses a swatch (default: today's pink, `--base-hue: 0`).
-
-## 2. Behaviour flags
-
-The only behavioural differences between skins. Components read these; they never check the skin name directly.
-
-| Flag | `ios` | `android` | desktop (`mac`, `windows`) | Source |
-|---|---|---|---|---|
-| `overlay` (how secondary content opens) | Sheet from the bottom with detents (medium, large); grabber; drag down to dismiss | Modal bottom sheet, handle 32×4, corners 28, max width 640 | Centred dialog (`mac`: sheet attached to window top); Esc closes | PR §3 |
-| `menu` (actions on a paste or device) | Pull-down menu from a "⋯" button; long-press opens the same menu | Menu from a "⋮" button; long-press opens it | Context menu on right-click and Shift+F10; "⋯" button on hover and focus | PR §3 |
-| `confirm` (destructive confirmation) | Action sheet, destructive first, Cancel last | Dialog, corners 28 | Dialog; default button trailing, Esc cancels | PR §3 |
-| `status` (transient feedback: sent, copied, failed) | **Inline** on the thing itself (a chip on the paste, a label on the button); no toasts | **Snackbar** above the composer, one at a time: 4 s without an action; with an action (Undo, Send again) at least 10 s and paused while hovered or focused ([17 §1](17-accessibility-performance.md#1-rules), WCAG 2.2.1) | Inline, plus a short status line in the window's footer area (`mac`) or an InfoBar (`windows`) for failures | PR §3, §9 |
-| `typePicker` (composer fallback for choosing a type) | Segmented control | Connected button group | Segmented control (`mac`), SelectorBar style (`windows`) | PR §3 |
-| `primaryAction` (start composing on phones) | The composer bar is always visible at the bottom | Same, plus an extended FAB "Send" only when the composer is collapsed by scrolling | Composer always visible | PR §3 |
-| `back` | System back gesture and browser history. Every overlay pushes a history entry | Same; predictive back where available | Esc closes the top layer; Alt+← / Cmd+[ go back | PR §3 |
-| `haptics` | Off (no `navigator.vibrate`) | `vibrate(15)` on arrival and on delivery confirmed, off in Settings | Off | PR §6 |
-| `sound` | Optional arrival sound, off by default | Same | Same | analogues |
-| `progress` | Thin determinate ring or bar; system style | Expressive wavy progress for active transfers, linear elsewhere | ProgressRing/ProgressBar, compact | PR §3 |
-| `hover` | Only with a pointer (`(hover: hover) and (pointer: fine)`), iPad pointer lift | Same | Yes, never the only way to reach an action | PR §6 |
-| `focusRing` | Accent ring | 3 px ring, 2 px offset | `mac`: accent ring; `windows`: 2 px outer + 1 px inner | PR §6 |
-| `titleBar` | n/a | n/a | `window-controls-overlay` when installed in Chromium: room name and devices in the title bar | PR §7, §9 |
-| `scan` (QR scanning) | Camera via `getUserMedia`, bundled decoder | `BarcodeDetector`, bundled decoder as fallback | Rare (no camera on most desktops); offered only if a camera exists | PR §7 |
-| `shareIn` (receiving shares from other apps) | None (iOS has no share target): the composer's picker is one tap away | `share_target` when installed | `file_handlers` when installed in Chromium; drag and drop always | PR §7 |
-| `save` (saving a received file) | `navigator.share({files})` → Save to Files/Photos; `<a download>` fallback | `<a download>` | `showSaveFilePicker` where available, else `<a download>` | PR §7 |
+| Compact or expanded layout | The app container's width (840 px) | §3 |
+| Sheets vs dialogs and side panels | Layout class | §5 `overlay` |
+| Target and control sizes | Pointer: `(pointer: coarse)` vs fine | §4 |
+| Hover affordances | `(hover: hover) and (pointer: fine)` | §4 |
+| Safe areas | `env(safe-area-inset-*)` | §3 |
+| Keyboard shortcuts and their glyphs | Keyboard present; ⌘ on Apple, Ctrl elsewhere | §4 |
+| Share in, share out, saving files | What the platform supports | §5 |
+| Haptics | Android only (`navigator.vibrate`) | §5 |
+| Colour scheme | Theme + system light/dark ([12 §2](12-tokens.md#2-themes)) | — |
+| Contrast | `prefers-contrast: more` raises secondary and line values | [12 §4](12-tokens.md#4-values-per-theme) |
+| Motion | `prefers-reduced-motion` | [13 §6](13-motion.md#6-reduced-motion) |
 
 ## 3. Layouts
 
-Breakpoints come from Material's window classes, which also roughly match Apple's compact/regular split (PR §2): **compact < 600 px**, **medium 600–839 px**, **expanded ≥ 840 px**. Desktop skins always use the expanded layout once the window is 840 px wide, and the medium layout below that.
+Two classes, measured on the **app container's width** (a `ResizeObserver` or container query on the root, not the viewport, so an embedded or split window behaves correctly):
 
-### Compact (phones)
+| Class | Width | Typical devices |
+|---|---|---|
+| **compact** | < 840 px | Phones, small tablets in portrait, narrow windows |
+| **expanded** | ≥ 840 px | Tablets in landscape, laptops, desktops, projectors |
 
-```
-┌──────────────────────────┐
-│ Room header              │  room name (4 words), presence row, status
-├──────────────────────────┤
-│                          │
-│ Timeline                 │  pastes, newest at the bottom (like messages),
-│ (scrolls)                │  sender and time on each, delivery on your own
-│                          │
-├──────────────────────────┤
-│ Composer bar             │  [+] [ paste or type…      ] [Send]
-└──────────────────────────┘  safe-area-inset-bottom below
-```
+Inside compact, lists are capped at 720 px wide and centred, and the room board uses its dense variant (smaller chip, packages and type; see [15 §3](15-visualisation.md#3-the-room-board)).
 
-- **Timeline direction:** newest at the bottom, next to the composer, as in messaging apps (Saved Messages is the closest analogue). The list starts scrolled to the end and stays pinned there unless the user scrolls up; then a "New: Pixel 8 sent a link ↓" pill appears.
-- **Room header:** collapses to a compact bar on scroll (presence becomes a stacked avatar group with a count).
-- **Empty room** (no other device yet): the timeline area becomes the **pairing view** (QR code + four words + "Waiting for another device" with what to do), not an empty list ([analogues](../research/03-analogues.md): the empty room *is* the pairing screen).
-
-### Medium (large phones in landscape, small tablets, narrow windows)
-
-Same structure. The presence row shows names next to avatars, and the timeline uses a max content width of 720 px.
-
-### Expanded (tablets, desktop)
+### Room, compact
 
 ```
-┌───────────────┬──────────────────────────────────┐
-│ Room sidebar  │ Timeline                          │
-│ - room name   │                                   │
-│ - QR / words  │                                   │
-│ - devices     │                                   │
-│   (status,    │                                   │
-│    drop to    │                                   │
-│    send)      ├──────────────────────────────────┤
-│ - settings    │ Composer                          │
-└───────────────┴──────────────────────────────────┘
+┌──────────────────────────────┐ ← safe-area-inset-top + 12 px
+│ ROOM                     [▦] │  eyebrow, the four words, status line; Add device
+│ maple river tiger cloud      │
+│ 3 devices · 1 relayed        │
+├──────────────────────────────┤
+│        D1         D2         │
+│          ╲       ╱           │  the board, sized to the space above the
+│     D3 ── [ YOU ] ── D4      │  sheet at its middle stop
+│                              │
+├━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┤ ← sheet, strong top rule
+│ ▬  Timeline 12  You sent a … │  peek row (68 px): handle, count, latest line
+│ ┌──────────────────────────┐ │
+│ │ card                     │ │  newest first
+│ └──────────────────────────┘ │
+├──────────────────────────────┤
+│ [+] [ Paste or type      ] [→]│  composer; safe-area-inset-bottom below
+└──────────────────────────────┘
 ```
 
-- Sidebar 280 px (`mac`: follows the system sidebar width; `android` tablets: navigation rail style, 96 dp collapsed / 280 expanded).
-- Devices in the sidebar are **drop targets**: dropping a file on a device sends it to that device only (framing §9, Q3).
-- With `window-controls-overlay`, the room name and the stacked avatars move into the title bar and the sidebar starts below it.
+- **The timeline is a bottom sheet over the board** with three stops: **peek** (68 px: handle row only), **mid** (36 % of the area, between 190 and 380 px, leaving at least 340 px for the board) and **full** (all but a 64 px rail). The board is laid out for the space above the sheet at mid.
+- At **full**, the board tucks away and a **rail** of square device tiles (44 px targets, `role="radiogroup"` "Send to", Everyone first) stays at the top, so presence is never hidden ([principle 1](10-principles.md#1-the-other-screen-is-the-point)).
+- An empty timeline keeps the sheet at peek; an empty room has no sheet until something has been sent or received.
+- The compact list is **newest first**, so the latest paste is next to the handle.
+- Sheet gestures: [13 §5](13-motion.md#5-the-timeline-sheet).
 
-### Event mode
+### Room, expanded
 
-Event mode has its own two layouts, because its jobs differ (framing §7.7):
-- **Host presenter view:** a full-window, projector-safe view with the attendee QR code, short link and live count, and no host link anywhere on screen. The host composes from a separate, non-projected view or a second device.
-- **Attendee feed:** read-only timeline, newest first (people arrive late and want the latest thing the speaker mentioned), with a sticky "Everything here is deleted {time}" line.
+```
+┌──────────────────────────────────────┃──────────────────────┐
+│ ROOM  maple river tiger cloud    [▦] ┃ Timeline 12          │
+│ 3 devices · 1 relayed                ┃ ┌──────────────────┐ │
+│                                      ┃ │ card             │ │  oldest first,
+│        D1              D2            ┃ └──────────────────┘ │  pinned to the end
+│          ╲            ╱              ┃ ┌──────────────────┐ │
+│     D3 ──── [ YOU ] ──── D4          ┃ │ card             │ │
+│                                      ┃ └──────────────────┘ │
+│                                      ┃ [+] [ Paste or type ]│
+└──────────────────────────────────────┃──────────────────────┘
+                                       ↑ strong rule between regions
+```
+
+- Board on the left, flexible. Timeline column on the right, `clamp(380px, 38%, 520px)`, with the composer at its bottom.
+- The timeline column is **oldest first, pinned to the end**: new items appear at the bottom next to the composer unless the user has scrolled up.
+- The board is laid out for the full height of its region (minus the header).
+
+### Event host
+
+| | compact | expanded |
+|---|---|---|
+| Regions | Header, board (compact variant), "Your posts" list, composer | Event panel (296 px) │ header + board (full variant) │ posts column `clamp(360px, 36%, 480px)` with composer |
+| Event panel (links, usage, controls) | A bottom sheet opened by the **Event** button in the header | Always visible on the left |
+| Present | From the sheet, or the **P** key | Panel button, or **P** |
+
+### Event attendee
+
+| | compact | expanded |
+|---|---|---|
+| Regions | Header (title, status, the board as a strip, expiry) above the feed | Side region (300 px: title, status, board in compact variant, expiry, report links) │ feed |
+| Feed | Newest first, max 720 px wide | Same |
+
+### Presenter (projector)
+
+Always one full-window layout, sized in container-height units so it scales on any projector: the QR code, the call to action, the board (projector variant), the count and the latest post. Never the host link.
+
+### Safe areas
+
+- Headers add `env(safe-area-inset-top)` to their top padding; the composer, the feed's last item and bottom sheets add `env(safe-area-inset-bottom)`.
+- Floating close buttons (viewer) sit at `12px + env(safe-area-inset-top)`.
+- `viewport-fit=cover` is set so the insets are real numbers on notched phones.
 
 ## 4. Input
 
 | Input | Rules |
 |---|---|
-| Touch | Platform minimum targets; `touch-action: manipulation`; our own pressed state with `-webkit-tap-highlight-color: transparent`; long-press opens the `menu` (≈500 ms, cancelled by movement); `-webkit-touch-callout: none` only on our own press targets, never on images the user may want to save |
-| Pointer | Hover adds emphasis or reveals secondary buttons, but every action is also reachable by keyboard and by the `menu` |
-| Keyboard | Full keyboard use on desktop (each [component spec](components/README.md) lists its shortcuts). Global: ⌘/Ctrl+V pastes into the composer from anywhere; ⌘/Ctrl+Enter sends; Esc closes the top layer; ⌘/Ctrl+K focuses the composer |
-| Paste | A document-level `paste` handler; no clipboard permission needed (PR §7) |
-| Drop | Anywhere in the window, with a full-window drop overlay; onto a device to send to it only |
-| Screen readers | Each component spec lists its roles, names and announcements; arrivals and delivery go through one polite live region; failures through an assertive one |
+| **Touch** (`pointer: coarse`) | `--pd-size-target` 44 px, `--pd-size-control` 44 px. `touch-action: manipulation`; `-webkit-tap-highlight-color: transparent` with our own pressed state (inverse for a frame, or sunken fill); long-press (≈ 500 ms, cancelled by movement) opens the `menu` |
+| **Fine pointer** | `--pd-size-target` 32 px, `--pd-size-control` 36 px. Hover adds emphasis (sunken fill on rows, strong border on packages) but never reveals the only way to an action |
+| **Always 44 px** | Seats on the board, the via, the sheet handle, rail tiles and the viewer close button, whatever the pointer: they are small drawings with an invisible hit area padded out to 44 px |
+| **Hybrids** | Listen for `(pointer: coarse)` changes and switch sizes at runtime (iPad with trackpad, touch laptops) |
+| **Keyboard** | ⌘/Ctrl+V pastes into the composer from anywhere; ⌘/Ctrl+Enter sends; Esc closes the top layer; ⌘/Ctrl+K focuses the composer; arrow keys move between seats in the board's radiogroup; Up/Down move the sheet between stops when its handle has focus; **P** presents (event host, when no field has focus); in the presenter, **P** closes and **F** goes full screen. Shortcut glyphs: ⌘ on Apple devices, Ctrl elsewhere |
+| **Paste** | A document-level `paste` handler; no clipboard permission needed (PR §7) |
+| **Drop** | Anywhere in the window; onto a package on the board to send to that device only |
+| **Screen readers** | Each component lists roles, names and announcements; arrivals and delivery go through one polite live region, failures through an assertive one ([17 §4](17-accessibility-performance.md#4-screen-reader-announcements)) |
+
+## 5. Behaviour flags
+
+The only behavioural differences. Components read these; none of them changes how anything looks.
+
+| Flag | compact | expanded | Notes |
+|---|---|---|---|
+| `overlay` (secondary content) | Bottom sheet: overlay surface, strong top rule, grabber, drag down or Esc or back to close | Centred dialog (max 420 px) or, for the event panel, the side region | Every overlay pushes a history entry so system back closes it |
+| `menu` (actions on a paste or device) | Menu from a "⋯" button; long-press opens it | Same, plus right-click and Shift+F10 | Overlay surface, strong border, square |
+| `confirm` (destructive) | Dialog, Cancel focused first | Same | Never an action sheet |
+| `status` (transient feedback) | Inline on the thing (label swap for 2 s, e.g. Copy → Copied); failures with an action also raise an **inverse toast** above the composer | Same | One toast at a time; 10 s when it has an action, paused while hovered or focused (WCAG 2.2.1) |
+
+| Flag | iOS / iPadOS | Android | Desktop (Mac, Windows, Linux) |
+|---|---|---|---|
+| `back` | System back gesture and history | Same; predictive back where the browser supports it | Esc closes the top layer; Alt+← / ⌘[ go back |
+| `haptics` | Off (no `navigator.vibrate`) | `vibrate(15)` on arrival and confirmed delivery; opt-out in Settings | Off |
+| `scan` (QR) | Camera via `getUserMedia`, bundled decoder | `BarcodeDetector`, bundled decoder as fallback | Only if a camera exists |
+| `shareIn` | None: the composer's picker is one tap away | `share_target` when installed | `file_handlers` when installed in Chromium; drag and drop always |
+| `shareOut` | `navigator.share` for links and files | `navigator.share` | `navigator.share` where it exists, otherwise Copy |
+| `save` (received file) | `navigator.share({ files })` → Save to Files/Photos; `<a download>` fallback | `<a download>` | `showSaveFilePicker` where available, else `<a download>` |
+| `titleBar` | — | — | `window-controls-overlay` when installed in Chromium: the four words and status line move into the title bar |
+| `sound` | Optional arrival sound, off by default | Same | Same |
+
+Detection is by capability (`"share" in navigator`, `"vibrate" in navigator`, `"BarcodeDetector" in window`, `"showSaveFilePicker" in window`), not by user agent. The one user-agent check left is the shortcut glyph (⌘ vs Ctrl).

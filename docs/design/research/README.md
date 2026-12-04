@@ -1,3 +1,5 @@
+> **Note (2026-12-04):** the platform-native direction researched here (native skins per platform) was dropped; Paste Deck now has one circuit-board look everywhere. See [the guidelines](../guidelines/README.md). This research stays as history.
+
 # Phase 0 research
 
 The raw material for the UI rework. Read [the framing](../00-framing.md) first.

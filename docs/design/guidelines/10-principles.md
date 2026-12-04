@@ -1,107 +1,111 @@
 # Principles
 
-**Status:** Phase 1 draft, December 2026. Builds on [the framing](../00-framing.md) and [the research](../research/README.md).
+**Status:** Phase 1, revised 2026-12-04 for the single circuit-board look. Builds on [the framing](../00-framing.md).
 
-These principles decide arguments. When two good ideas conflict, the one that serves the higher principle wins. They hold for every skin, including Signature.
+These principles decide arguments. When two good ideas conflict, the one that serves the higher principle wins.
 
 ## 1. The other screen is the point
 
-Paste Deck exists to put something on *another* device. Every screen answers three questions without the user having to look for the answers:
+Paste Deck exists to put something on *another* device. Every screen answers three questions at a glance:
 
-1. **Who's here?** Which devices are in the room, and can I reach them right now?
-2. **Where is my thing?** Queued, sending, arrived on which devices, or failed and why.
+1. **Who's here?** Which devices are in the room, and can I reach them now?
+2. **Where is my thing?** Waiting, sending, sent, arrived, or failed.
 3. **What just arrived, and from whom?**
 
-If a design makes any of these harder to see, it is wrong, however good it looks.
+If a design makes any of these harder to see, it's wrong, however good it looks.
 
-*In practice:* presence is always visible in the room (never hidden in a menu). Delivery state sits on the paste itself. Arrivals name the sender.
+*In practice:* the board ([15](15-visualisation.md)) is always on screen in a room, or shrinks to a rail; it never hides in a menu. Delivery state sits on the paste and on the trace. Arrivals name the sender.
 
 ## 2. Seconds, not steps
 
-The repeat case (W1) has to beat emailing yourself. Count taps from opening the app to the paste visible on the other screen and design to reduce them.
+The repeat case (W1) has to beat emailing yourself. Count taps from opening the app to the paste showing on the other screen, and cut them.
 
-*In practice:*
-- Paste anywhere, drop anywhere. The composer works out the type; tabs are a fallback.
-- Rejoin the last room in one tap (framing §9, Q1).
-- One main action per arrival: Copy, Open, View or Save.
-- Defaults that are right most of the time: send to everyone; code is detected as code.
+*In practice:* paste anywhere, drop anywhere; the composer works out the type. Rejoin the last room in one tap. One main action per arrival (Copy, Open, View, Save). Send to everyone by default.
 
 ## 3. Say what's true
 
-The app's promise is the one in [framing §1](../00-framing.md#1-problem-statement): "Pastes go straight to the other devices, encrypted. If a direct connection isn't possible, they pass through a relay, still encrypted end to end; the relay can't read them. Nothing is stored." Never "nothing goes through our server". Events are the exception: encrypted, stored, deleted on a timer. The UI must never claim more than the code knows.
+The promise: pastes go straight to the other devices, encrypted; if a direct route isn't possible they pass through a relay, still encrypted end to end; nothing is stored. Never "nothing goes through our server". Events are the exception: encrypted, stored, deleted on a timer.
 
 *In practice:*
-- "Sent" only means handed over. "Arrived" needs an acknowledgement (#32).
-- "Direct" only when `getStats()` says so; "Relayed" otherwise (#36). A relay isn't a failure; say it neutrally.
-- Never show a spinner without a reason or a limit. Anything that waits says what it's waiting for and what happens next (the top complaint about AirDrop, [analogues](../research/03-analogues.md)).
-- Every failure names who or what failed, why in plain words, and what the user can do (W9).
+- SENT means handed over. ARRIVED needs an acknowledgement (#32).
+- A direct trace only when `getStats()` says so; otherwise a via labelled RELAY (#36). A relay isn't a failure.
+- A step lights only when its share of the bytes is through. Progress never rounds up to done.
+- Nothing waits without a word saying what it's waiting for.
+- Every failure names who or what failed, in one short line.
 
-## 4. Native in behaviour, honest in looks
+## 4. One look, everywhere
 
-The default skins feel at home on iOS, Android and desktop because they **behave** like the platform: navigation and back, sheets, menus, density, type, focus, feedback timing. They **look** close to the platform, but we don't fake what the web can't do well (glass refraction, wallpaper colours, haptics on iOS, system edge swipes). A good honest approximation beats a bad imitation ([platform reference §9](../research/02-platform-reference.md#9-the-uncanny-valley)).
+Paste Deck has **one look on every platform**: the circuit board, drawn like a terminal. iOS, Android, Mac, Windows and the PWA all get the same type, colours, shapes and drawing. There are no platform skins.
 
-*In practice:* system fonts, system back, platform hit targets and density, platform motion curves, no fake status bars, no JS scroll physics.
+Platform still decides **layout and input**: safe areas, touch target sizes, pointer vs touch, keyboard shortcuts, share sheets, bottom sheets on compact widths and dialogs or side panels on wide ones ([11](11-adaptation.md)). Every workflow has the same steps everywhere.
 
-## 5. One product, several skins
+## 5. A terminal, not a toy
 
-Skins change *appearance and platform idiom*, never *what the app can do or how a workflow goes*. Every workflow has the same steps in every skin; only the controls that carry them differ (a segmented control on iOS, a button group on Android).
+The look is a TUI drawn with care. These are rules, not a mood:
 
-*In practice:* one component contract per component, with skin differences expressed as tokens and a small set of behaviour flags ([adaptation](11-adaptation.md)). No forked components per skin.
+| Rule | In practice |
+|---|---|
+| **Square** | No rounded corners anywhere: buttons, cards, sheets, avatars, pills, chips, QR frames |
+| **Straight** | Lines run at 0°, 45° or 90° only. No curves, arcs or circles in the drawing |
+| **Stepped** | Progress is shown in discrete, countable steps (lit segments, 20-cell meters), never a smooth bar or a spinner |
+| **Flat** | No shadows, glows, gradients or blur. Hierarchy comes from the surface and line ladders ([12 §3](12-tokens.md#3-ladders)) |
+| **Still** | Nothing moves while idle. Motion happens only when something changes, and stops |
+| **Inverse for "on"** | Selected and lit things are drawn in inverse video |
+| **Black and white first** | The default theme is Mono. Colour themes are opt-in. Status colours (danger, warning) stay in every theme |
 
-## 6. Delight that carries information
+## 6. Labels, not explanations
 
-Motion and visuals explain something: where a paste went, who joined, how far a transfer is, that a connection is direct. Decoration that explains nothing is cut, especially anything that loops forever.
+The interface names things and states; it doesn't explain itself. No helper sentences, hints, legends or captions. Use short names and state words: RELAY, SENDING 40%, FAILED, "Live · 0 connected", "Deleted 24 hours after it ends".
 
-*In practice:* animations start from the thing that caused them (the avatar that joined, the card that was sent). Idle screens are still. Ambient motion stops when it has nothing to say (PairDrop's ripples stop when the first device appears).
+Two exceptions: lines that privacy or the law require ("Encrypted · kept until it’s deleted", "Anyone with it can post as you"), and a single sentence behind a tap where a word alone could mislead (RELAY → "No direct route on this network; still end-to-end encrypted."). Rules and examples: [16-content](16-content.md).
 
-## 7. Everyone can use it
+## 7. Motion that carries information
 
-Accessibility is part of the spec of every component, not a later pass.
+Motion shows something changing: a trace lighting step by step as bytes go through, a package blinking when something arrives from it, the locker filling. Decoration that explains nothing is cut, and nothing loops ([13](13-motion.md)).
+
+## 8. Everyone can use it
+
+Accessibility is part of every spec.
 
 *In practice:*
-- Platform minimum hit targets (44 pt iOS, 48 dp Android, 28–40 px desktop).
-- Text follows the OS text size (`-apple-system-body`, `text-scale` meta).
-- Every state change that matters is announced (arrivals, delivery, failures).
-- Reduced motion swaps movement for fades; nothing important is conveyed only by motion or colour.
-- WCAG 2.2 AA contrast in every skin and mode, checked by a test (`src/design/tokens.test.ts`).
+- 44 px targets on touch, 32 px with a fine pointer; seats on the board are always at least 44 px.
+- Text follows the OS text size.
+- The drawing is `aria-hidden`; a real radiogroup of buttons sits over it with full spoken summaries ([15 §5](15-visualisation.md#5-accessibility)).
+- Changes that matter are announced; counts change at most once a second.
+- Reduced motion keeps every state and drops the movement.
+- WCAG 2.2 AA contrast in every theme, checked by a test.
 
-## 8. Untrusted content stays inert
+## 9. Untrusted content stays inert
 
-Everything another device sends is data, never code or a request. Previews are built so that a hostile paste can't run, load or mislead.
+Everything another device sends is data, never code or a request.
 
-*In practice:*
-- Received pastes always go through `readIncomingPaste`; links open only through `linkUrl`.
-- Images render only through `<img>` with a blob URL, including SVG.
-- Formatted text renders an allow-listed node tree, never peer HTML.
-- Code views reveal hidden bidirectional characters.
-- No third-party requests for fonts, icons, highlighting or previews.
+*In practice:* received pastes always go through `readIncomingPaste`; links open only through `linkUrl`; images only via `<img>` and a blob URL; formatted text is an allow-listed node tree; code views reveal hidden bidirectional characters; fonts, icons and highlighting are bundled.
 
-## 9. Fast on a cheap phone
+## 10. Fast on a cheap phone
 
-The design has to hit 60 fps and an INP under 200 ms on a budget Android phone, not just on a MacBook.
+60 fps and INP under 200 ms on a budget Android phone.
 
-*In practice:* animate only `transform` and `opacity`; blur only on bars, with a solid fallback; virtualise long lists and long text; lazy-load highlighting and previews.
+*In practice:* animate only `transform`, `opacity` and SVG stroke colour on the drawing; stepped animations instead of continuous ones; no `requestAnimationFrame` loops while idle; virtualise long lists; lazy-load highlighting and previews.
 
 ---
 
 ## Non-goals
 
-- Pixel-perfect copies of iOS or Android components.
-- Features that need a server to store room content, or accounts.
+- Imitating iOS, Android, macOS or Windows visuals.
+- Server storage for rooms, or accounts.
 - Link previews or anything else that contacts a third-party site.
-- Ambient decoration that doesn't explain something (principle 6).
-- Different features per platform, except where the platform makes it impossible (no share target on iOS) and then only the *entry point* differs.
+- Decoration that doesn't explain something.
+- Different features per platform, except where the platform makes it impossible (no share target on iOS); then only the entry point differs.
 
 ## Voice
 
-Plain, short, specific. Write like a calm person standing next to the user.
+Short, specific, calm.
 
 | Do | Don't |
 |---|---|
-| "Arrived on MacBook" | "Success!" |
-| "Pixel 8 left before the file finished. Send again?" | "Error: transfer failed" |
-| "Connected through a relay. Still private: it's encrypted end to end." | "Fallback TURN mode" |
-| "Too big: 100 MB per file" | "File exceeds maximum allowed size" |
+| ARRIVED | "Success!" |
+| FAILED · "Pixel 8 left" | "Error: transfer failed" |
+| RELAY (tap: "No direct route on this network; still end-to-end encrypted.") | "Fallback TURN mode" |
+| "Too big · 100 MB per file" | "File exceeds maximum allowed size" |
+| "Nothing yet" | "What you send and receive shows up here, newest first." |
 | Device names and real numbers | Jargon (WebRTC, peer, socket, ICE) |
-
-The full message catalogue is in [16-content](16-content.md).
