@@ -56,6 +56,19 @@ describe("EventBar", () => {
 		expect(mountBar({ status: "reconnecting", attempt: 2 }).find("[data-test=retry-now]").exists()).toBe(true);
 	});
 
+	it("while live, says the delete date is only if the host never ends it", () => {
+		expect(mountBar().find("[data-test=expires]").text()).toMatch(/if the host doesn't end it/i);
+		expect(mountBar({ event: "ended" }).find("[data-test=expires]").text()).not.toMatch(/if the host/i);
+	});
+
+	it("says when posts couldn't be opened, which means the link is wrong or cut short", () => {
+		const bar = mount(EventBar, {
+			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "", files: "stored", refusal: null, attempt: 0 }, unreadable: 3 },
+		});
+
+		expect(bar.find("[data-test=unreadable]").text()).toMatch(/3 posts couldn't be opened.*full link/i);
+	});
+
 	it("says when the event has ended", () => {
 		expect(mountBar({ event: "ended" }).find("[data-test=event-status]").text()).toMatch(/ended/i);
 	});

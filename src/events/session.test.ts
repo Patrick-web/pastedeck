@@ -117,6 +117,18 @@ describe("event session", () => {
 		expect(host.state.notice).toBe("");
 	});
 
+	it("counts posts it can't open, so a link with the wrong key doesn't just look empty", async () => {
+		const attendee = open(false);
+		const otherKey = await importEventKey(newSecret());
+		const items = await Promise.all(
+			["one", "two"].map(async (t) => ({ id: crypto.randomUUID(), data: await encryptJson(otherKey, { paste_type: "text", text_content: t }), at: 1 })),
+		);
+		say({ type: "items", items });
+
+		await vi.waitFor(() => expect(attendee.unreadable).toBe(2));
+		expect(received).toEqual([]);
+	});
+
 	it("says too-big for a text that won't fit in one post", async () => {
 		const session = open();
 		expect(await session.send(text("x".repeat(MAX_ITEM_DATA)))).toBe("too-big");
@@ -257,6 +269,20 @@ describe("event session", () => {
 			await vi.waitFor(() => expect(received).toHaveLength(1));
 
 			expect(received[0]).toMatchObject({ paste_type: "image", file_name: "slide.png" });
+		});
+
+		it("says why a download failed: gone from the event", async () => {
+			const attendee = open(false);
+			const key = await importEventKey(link.key);
+			const meta = { paste_type: "file", file_name: "x.pdf", file_type: "application/pdf", file_size: 10, file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 10 } };
+			const id = crypto.randomUUID();
+			say({ type: "item", item: { id, data: await encryptJson(key, meta), at: 1 } });
+			await vi.waitFor(() => expect(attendee.files).toHaveLength(1));
+
+			// The fake file server has never heard of this file: 404.
+			await attendee.download(id);
+
+			expect(attendee.files).toMatchObject([{ id, status: "failed", error: "gone" }]);
 		});
 
 		it("drops file posts whose details don't check out", async () => {
