@@ -1,7 +1,6 @@
 <template>
-  <!-- The QR as a chip (board details 16–17). Every decoration sits outside the white well;
-       the well keeps its 4-module quiet zone, black on #fff in every theme. -->
-  <div class="qr-chip" role="img" :aria-label="label" data-test="qr-chip">
+  <!-- Just the code: black on #fff in every theme, with its 4-module quiet zone. -->
+  <div class="qr-chip" :class="{ crop }" role="img" :aria-label="label" data-test="qr-chip">
     <div class="qc-body" :style="{ '--qr-modules': `${board.size}px` }">
       <div class="qc-well" data-test="qr-well">
         <svg :viewBox="`0 0 ${board.size} ${board.size}`" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -10,10 +9,6 @@
           <text v-if="board.text.size >= 1" class="qc-logo" :x="board.text.x" :y="board.text.y" :font-size="board.text.size" fill="#000" text-anchor="middle" dominant-baseline="central">PD</text>
         </svg>
       </div>
-      <span class="qc-frame" aria-hidden="true"><span class="qc-pin1"></span></span>
-      <span v-for="side in SIDES" :key="side" class="qc-pins" :class="side" aria-hidden="true">
-        <i v-for="n in PINS" :key="n"></i>
-      </span>
       <template v-if="crop">
         <span v-for="c in CORNERS" :key="c" class="qc-mark" :class="c" aria-hidden="true"></span>
       </template>
@@ -25,14 +20,12 @@
 import { defineComponent } from "vue";
 import { boardQr, type BoardQr } from "./qr/boardQr";
 
-const SIDES = ["t", "r", "b", "l"] as const;
 const CORNERS = ["tl", "tr", "bl", "br"] as const;
 
 /**
- * A QR code drawn locally (no third party sees the link), as a chip on the board: pins,
- * a pin-1 mark and a silkscreen label read from the link. The code itself is drawn as
- * copper with a Paste Deck chip in the middle (`qr/boardQr`, level H). The root fills its
- * slot; the well is 84% of it, the rest holds the pins and label.
+ * A QR code drawn locally (no third party sees the link), with a Paste Deck mark in the
+ * middle (`qr/boardQr`, level H). The root fills its slot; with crop marks (the projector)
+ * the well is 84% of it, the rest holds the marks.
  */
 export default defineComponent({
   props: {
@@ -41,7 +34,7 @@ export default defineComponent({
     /** Crop marks outside the chip (the projector). */
     crop: { type: Boolean, default: false },
   },
-  setup: () => ({ SIDES, CORNERS, PINS: 6 }),
+  setup: () => ({ CORNERS }),
   computed: {
     board(): BoardQr {
       return boardQr(this.value);
@@ -63,16 +56,15 @@ export default defineComponent({
 </script>
 
 <style scoped>
-/* Padding (in % of the slot's width) keeps the pins and silkscreen inside the slot, so
+/* With crop marks, padding (in % of the slot's width) keeps them inside the slot, so
    parents need no extra room. Sizes inside are in cqi of the well. */
 .qr-chip {
   --line: max(1.5px, 0.6cqi);
-  --band: 3.2cqi;
-  --pin: 3.6cqi;
-  --pin-w: max(2px, 1.4cqi);
-  --out: calc(var(--band) + var(--line) + var(--pin));
+  --out: 3cqi;
   position: relative;
-  padding: 8% 8% calc(8% + max(12px, 5%));
+}
+.qr-chip.crop {
+  padding: 8%;
 }
 /* The well wraps the symbol and its 4-module quiet zone exactly. From 2 px a module up it
    is the largest whole number of pixels a module that fits the slot (where round() is
@@ -100,66 +92,6 @@ export default defineComponent({
   font-weight: 700;
   letter-spacing: -0.02em;
 }
-/* Package outline, with a band of board colour between it and the white well. */
-.qc-frame {
-  position: absolute;
-  inset: calc(-1 * (var(--band) + var(--line)));
-  border: var(--line) solid var(--pd-color-text);
-  pointer-events: none;
-}
-.qc-pin1 {
-  position: absolute;
-  left: calc(var(--band) * 0.15);
-  top: calc(var(--band) * 0.15);
-  width: calc(var(--band) * 0.7);
-  height: calc(var(--band) * 0.7);
-  background: var(--pd-color-text);
-}
-.qc-pins {
-  position: absolute;
-  display: flex;
-  justify-content: space-evenly;
-}
-.qc-pins i {
-  display: block;
-  background: var(--pd-color-border-strong);
-}
-.qc-pins.t,
-.qc-pins.b {
-  left: 8%;
-  right: 8%;
-  height: var(--pin);
-}
-.qc-pins.t {
-  top: calc(-1 * var(--out));
-}
-.qc-pins.b {
-  bottom: calc(-1 * var(--out));
-}
-.qc-pins.t i,
-.qc-pins.b i {
-  width: var(--pin-w);
-  height: 100%;
-}
-.qc-pins.l,
-.qc-pins.r {
-  top: 8%;
-  bottom: 8%;
-  width: var(--pin);
-  flex-direction: column;
-}
-.qc-pins.l {
-  left: calc(-1 * var(--out));
-}
-.qc-pins.r {
-  right: calc(-1 * var(--out));
-}
-.qc-pins.l i,
-.qc-pins.r i {
-  height: var(--pin-w);
-  width: 100%;
-}
-/* Silkscreen under the chip, inside the root's bottom padding. */
 /* Crop marks (the projector): L shapes beyond the pins, at the corners only. */
 .qc-mark {
   --gap: calc(var(--out) + 1.5cqi);

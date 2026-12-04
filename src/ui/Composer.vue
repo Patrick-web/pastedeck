@@ -36,12 +36,13 @@
         <kbd class="hint" aria-hidden="true">⌘↵</kbd>
       </button>
     </div>
-    <div v-if="message || status || blocked || selection.items.length" class="foot">
+    <div v-if="message || status || shownBlocked || selection.items.length" class="foot">
       <p v-if="message" class="message" :class="{ bad: !ok }" role="status" data-test="send-result">{{ message }}</p>
-      <p v-else-if="status || blocked" class="message" role="status" data-test="composer-status">
-        {{ status || blocked }}
+      <p v-else-if="status || shownBlocked" class="message" role="status" data-test="composer-status">
+        {{ status || shownBlocked }}
         <button v-if="statusAction" type="button" class="link" data-test="status-action" @click="$emit('status-action')">{{ statusAction }}</button>
       </p>
+      <p v-else-if="fileNote && selection.items.length" class="message" data-test="file-note">{{ fileNote }}</p>
       <!-- The biggest attachment against the per-file limit. -->
       <span v-if="selection.items.length" class="counter pd-num" :class="{ over: biggest > maxBytes }" data-test="size-counter"
         :aria-label="`Largest file ${mb(biggest)} of ${mb(maxBytes)} megabytes`">{{ mb(biggest) }} / {{ mb(maxBytes) }} MB</span>
@@ -62,6 +63,8 @@
  *   the rest (timeline entries, progress).
  * - `label`: "Send" (room) or "Post" (event host).
  * - `blocked`: why sending is off right now, in a few words ("Reconnecting"), or null.
+ * - `showBlocked`: false when the screen already says why (its own status line); the send key still names it.
+ * - `fileNote`: a short note shown only while files are attached ("files are live only").
  * - `status` / `statusAction`: an optional line under the bar ("Connecting to Phone", or
  *   "Phone left" with the action "Send to everyone"); the action emits `status-action`.
  * - `maxBytes`: largest single file; bigger ones stay in the tray marked and aren't sent.
@@ -122,6 +125,8 @@ export default defineComponent({
     send: { type: Function as PropType<ComposerSend>, required: true },
     label: { type: String, default: "Send" },
     blocked: { type: String as PropType<string | null>, default: null },
+    showBlocked: { type: Boolean, default: true },
+    fileNote: { type: String, default: "" },
     status: { type: String, default: "" },
     statusAction: { type: String, default: "" },
     maxBytes: { type: Number, default: MAX_SEND_BYTES },
@@ -152,6 +157,9 @@ export default defineComponent({
   computed: {
     hasContent(): boolean {
       return this.text.trim().length > 0 || this.selection.items.some((i) => !i.skipped);
+    },
+    shownBlocked(): string | null {
+      return this.showBlocked ? this.blocked : null;
     },
     disabledReason(): string | null {
       if (this.blocked) return this.blocked;

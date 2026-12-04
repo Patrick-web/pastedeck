@@ -119,10 +119,15 @@ export default defineComponent({
     expired(): boolean {
       return this.phase === "expired";
     },
+    /** LEDs to draw: one per seat, except the line strip, which shows only who's connected (at least one, unlit, when nobody is). */
+    seats(): number {
+      if (this.variant !== "line") return Math.max(1, this.capacity);
+      return Math.max(1, this.expired ? 0 : Math.min(this.count, this.capacity));
+    },
     L(): BoardLayout | null {
       if (this.box.w <= 0 || this.box.h <= 0) return null;
       const lines = this.expired ? ["Deleted · nothing kept"] : [];
-      return layoutBoard(this.box.w, this.box.h, this.variant, Math.max(1, this.capacity), lines);
+      return layoutBoard(this.box.w, this.box.h, this.variant, this.seats, lines);
     },
     legLen(): number {
       return this.thin ? 3 : this.variant === "projector" ? 8 : 5;
@@ -179,7 +184,7 @@ export default defineComponent({
       if (!L) return [];
       const on = this.expired ? 0 : Math.min(this.count, this.capacity);
       const s = Math.max(1.5, L.led.cell * 0.62);
-      return Array.from({ length: Math.max(1, this.capacity) }, (_, i) => ({
+      return Array.from({ length: this.seats }, (_, i) => ({
         x: L.led.x + (i % L.led.cols) * L.led.cell,
         y: L.led.y + Math.floor(i / L.led.cols) * L.led.cell,
         s,

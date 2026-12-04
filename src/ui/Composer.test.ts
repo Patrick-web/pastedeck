@@ -168,6 +168,19 @@ describe("Composer", () => {
 		expect(wrapper.find("[data-test=composer-status]").text()).toBe("Reconnecting");
 	});
 
+	it("can leave the blocked reason to the screen's own status line", async () => {
+		const { wrapper } = setup([], { blocked: "Reconnecting", showBlocked: false });
+		expect(wrapper.find("[data-test=send]").attributes("aria-label")).toBe("Reconnecting");
+		expect(wrapper.find("[data-test=composer-status]").exists()).toBe(false);
+	});
+
+	it("shows a note about files only once a file is attached", async () => {
+		const { wrapper } = setup([], { fileNote: "Live only: late joiners miss files" });
+		expect(wrapper.find("[data-test=file-note]").exists()).toBe(false);
+		await attach(wrapper, [new File(["xyz"], "notes.pdf")]);
+		expect(wrapper.find("[data-test=file-note]").text()).toBe("Live only: late joiners miss files");
+	});
+
 	it("says Nothing to send while empty, and Too big when only oversized files are attached", async () => {
 		const { wrapper } = setup([], { maxBytes: 2 });
 		expect(wrapper.find("[data-test=send]").attributes("aria-label")).toBe("Nothing to send");

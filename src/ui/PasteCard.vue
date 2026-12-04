@@ -1,21 +1,19 @@
 <template>
   <article class="card" :class="[`kind-${kind}`, { mine, grouped }]" data-test="paste-card" :data-kind="kind">
-    <!-- Board details (1, 2, 4): footprint pins, pin 1, the trace in (others) or bus out (yours), silkscreen line and chip marking -->
-    <span class="pins" aria-hidden="true"></span>
-    <span class="pin1" aria-hidden="true"></span>
-    <span class="trace" aria-hidden="true"><i v-if="!mine" class="via"></i></span>
-    <div class="silk" aria-hidden="true">
-      <b class="chip" data-test="chip">{{ chip }}</b>
-    </div>
-    <header v-if="!grouped" class="head">
+    <!-- Who, unless grouped under the previous card or every post is from the same sender -->
+    <header v-if="!grouped && !hideSender" class="head">
       <span class="who" data-test="sender">{{ mine ? "You" : entry.fromName || "A device that left" }}</span>
       <span v-if="mine && toLabel" class="to">→ {{ toLabel }}</span>
-      <span class="time pd-num" data-test="time">{{ readout(time) }}</span>
     </header>
 
     <div class="body">
+      <!-- Copy sits in the corner of the box; on a screen with hover it shows on hover or focus -->
+      <button v-if="cornerCopy" class="corner-copy" :class="{ shown: copied || copyFailed }" type="button" data-test="copy" @click="copy">
+        <PIcon :name="copied ? 'check' : 'copy'" :size="14" /> {{ copyLabel }}
+      </button>
+
       <!-- One-time code -->
-      <div v-if="kind === 'otp'" class="otp pd-num" dir="ltr" data-test="paste-text">{{ spacedCode }}</div>
+      <div v-if="kind === 'otp'" class="otp box pd-num" dir="ltr" data-test="paste-text">{{ spacedCode }}</div>
 
       <!-- Link: shown as text, never fetched -->
       <div v-else-if="kind === 'link'" class="link" data-test="paste-text">
@@ -27,8 +25,7 @@
       </div>
 
       <!-- Code -->
-      <div v-else-if="kind === 'code'" class="code" data-test="paste-code">
-        <div class="code-bar"><span>Code</span><span class="pd-num">{{ lineCount }} {{ lineCount === 1 ? "line" : "lines" }}</span></div>
+      <div v-else-if="kind === 'code'" class="code box" data-test="paste-code">
         <!-- Board detail 5: a terminal with a line-number gutter and a still block cursor -->
         <div class="term">
           <pre class="gutter" aria-hidden="true" data-test="gutter">{{ gutter }}</pre>
@@ -37,7 +34,7 @@
       </div>
 
       <!-- Formatted text -->
-      <div v-else-if="kind === 'markdown'" class="md clamp" dir="auto" data-test="paste-text"><MarkdownView :source="text" /></div>
+      <div v-else-if="kind === 'markdown'" class="md box clamp" dir="auto" data-test="paste-text"><MarkdownView :source="text" /></div>
 
       <!-- Image -->
       <div v-else-if="kind === 'image' && file" class="images">
@@ -56,11 +53,11 @@
       </div>
 
       <!-- Plain text -->
-      <p v-else class="text clamp" dir="auto" data-test="paste-text">{{ text }}</p>
+      <p v-else class="text box clamp" dir="auto" data-test="paste-text">{{ text }}</p>
     </div>
 
-    <footer class="foot">
-      <div v-if="summary" class="delivery" :class="`tone-${summary.tone}`" role="status">
+    <footer v-if="hasFoot" class="foot" :class="{ split: showDelivery }">
+      <div v-if="showDelivery && summary" class="delivery" :class="`tone-${summary.tone}`" role="status">
         <span class="sr-only" data-test="delivery">{{ summary.label }}</span>
         <!-- Board detail 3: one LED per device, numbered as on the room board -->
         <span v-if="leds" class="leds" aria-hidden="true">
@@ -83,9 +80,8 @@
         <button v-if="kind === 'link'" class="btn" type="button" data-test="open-link" @click="openLink">
           <PIcon name="open" :size="16" /> Open
         </button>
-        <button v-if="copyable" class="btn" :class="{ icon: kind === 'link' }" type="button" data-test="copy"
-          :aria-label="kind === 'link' ? copyLabel : undefined" @click="copy">
-          <PIcon :name="copied ? 'check' : 'copy'" :size="16" /><template v-if="kind !== 'link'"> {{ copyLabel }}</template>
+        <button v-if="copyable && kind === 'link'" class="btn icon" type="button" data-test="copy" :aria-label="copyLabel" @click="copy">
+          <PIcon :name="copied ? 'check' : 'copy'" :size="16" />
         </button>
         <button v-if="kind === 'image'" class="btn" type="button" data-test="view" @click="$emit('open', entry)">
           <PIcon name="image" :size="16" /> View
@@ -102,12 +98,11 @@
 <script lang="ts">
 /**
  * One entry in the timeline: a paste from you or another device.
- * Props: `entry` (a TimelineEntry), `now` (ms, for "5 min"), `names` (current
+ * Props: `entry` (a TimelineEntry), `names` (current
  * device names by id, for "→ Phone"), `grouped` (hide the header under the
  * previous card from the same sender), `number` (P3 on the silkscreen line) and
  * `devices` (board order, for the delivery LEDs D1, D2…).
- * Circuit board details: footprint pins, trace, silkscreen line, chip marking,
- * terminal code, delivery LEDs, numbers as readouts.
+ * Circuit board details, kept to what carries meaning: terminal code, delivery LEDs, numbers as readouts.
  * Emits `open(entry)` to view an image and `retry(entry)` to send a failed paste again.
  * Text is never rendered as HTML: formatted text goes through renderMarkdown (vnodes),
  * links through linkUrl, code through v-highlightjs.
@@ -116,9 +111,9 @@ import { defineComponent, h, type PropType } from "vue";
 import PIcon from "./PIcon.vue";
 import { renderMarkdown } from "./markdown";
 import { textLook } from "./textKind";
-import { canResend, createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, relativeTime, type DeliveryLed, type DeliverySummary } from "./delivery";
-import { CHIP, readout, silkLine, type CardKind } from "./card/marks";
-import { pasteBytes, type ListedFilePaste } from "../pastes/types";
+import { canResend, createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, type DeliveryLed, type DeliverySummary } from "./delivery";
+import { readout, type CardKind } from "./card/marks";
+import type { ListedFilePaste } from "../pastes/types";
 import type { TimelineEntry } from "../timeline/types";
 import { formatBytes, linkUrl } from "../utils/index";
 
@@ -139,10 +134,13 @@ export default defineComponent({
   components: { PIcon, MarkdownView },
   props: {
     entry: { type: Object as PropType<TimelineEntry>, required: true },
-    now: { type: Number, default: () => Date.now() },
     /** Device names by id, for who your paste went to. */
     names: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
     grouped: { type: Boolean, default: false },
+    /** Every post on the screen is from the same sender (the host's own event): no header. */
+    hideSender: { type: Boolean, default: false },
+    /** Show delivery only while it needs attention (sending, failed), not once sent (events). */
+    quietSent: { type: Boolean, default: false },
     /** The paste's place in the room timeline (P3); 0 for event posts, which have none. */
     number: { type: Number, default: 0 },
     /**
@@ -181,9 +179,6 @@ export default defineComponent({
       if (p.paste_type === "text") return textLook(p.text_content);
       return p.paste_type;
     },
-    time(): string {
-      return relativeTime(this.entry.at, this.now);
-    },
     toLabel(): string {
       if (this.entry.to === "everyone") return "Everyone";
       return this.names[this.entry.to] ?? "A device that left";
@@ -213,11 +208,23 @@ export default defineComponent({
     copyable(): boolean {
       return !this.file;
     },
+    /** Text, formatted text, codes and code: Copy lives in the box's corner, not the footer. */
+    cornerCopy(): boolean {
+      return this.copyable && this.kind !== "link";
+    },
+    /** The footer only when it has something: delivery, Send again, or a link's, image's or file's buttons. */
+    hasFoot(): boolean {
+      return this.showDelivery || this.canRetry || this.kind === "link" || this.kind === "image" || (!!this.file && !this.mine);
+    },
     copyLabel(): string {
       return this.copied ? "Copied" : this.copyFailed ? "Couldn't copy" : "Copy";
     },
     summary(): DeliverySummary | null {
       return this.mine && this.entry.delivery ? deliverySummary(this.entry.delivery) : null;
+    },
+    /** The delivery line, unless it's done and the screen only wants it while it needs attention. */
+    showDelivery(): boolean {
+      return !!this.summary && !(this.quietSent && this.summary.tone === "sent");
     },
     litSteps(): number {
       const p = this.summary?.progress ?? 0;
@@ -226,12 +233,6 @@ export default defineComponent({
     leds(): DeliveryLed[] | null {
       if (!this.devices || !this.mine || !this.entry.delivery) return null;
       return deliveryLeds(this.entry.delivery, this.devices, this.names, slots);
-    },
-    chip(): string {
-      return CHIP[this.kind];
-    },
-    silk(): string {
-      return silkLine({ number: this.number, kind: this.kind, bytes: pasteBytes(this.entry.paste) });
     },
     gutter(): string {
       return Array.from({ length: this.lineCount }, (_, i) => String(i + 1)).join("\n");
@@ -307,12 +308,55 @@ export default defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.time {
-  margin-left: auto;
-  flex: none;
-}
 .body {
+  position: relative;
   min-width: 0;
+}
+/* Text, codes and code sit in the same sunken box. */
+.box {
+  background: var(--pd-color-surface-sunken);
+  border: 1px solid var(--pd-color-border-strong);
+  padding: 10px 12px;
+}
+.code.box {
+  padding: 0;
+}
+.corner-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-mono);
+  font-size: var(--pd-type-caption-size);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+/* With a mouse: out of the way until you point at the post (or tab to it). Touch screens always show it. */
+@media (hover: hover) {
+  .corner-copy {
+    opacity: 0;
+    transition: opacity 120ms steps(2, end);
+  }
+  .card:hover .corner-copy,
+  .card:focus-within .corner-copy,
+  .corner-copy.shown {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .corner-copy {
+    transition: none;
+  }
 }
 .clamp {
   display: -webkit-box;
@@ -331,7 +375,6 @@ export default defineComponent({
   line-height: 1.2;
   letter-spacing: 0.08em;
   font-weight: 600;
-  padding: 4px 0;
 }
 .link {
   display: flex;
@@ -365,23 +408,11 @@ export default defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* (5) Code as a terminal: inverse title bar, line-number gutter, a still block cursor. */
+/* (5) Code as a terminal: line-number gutter, a still block cursor. */
 .code {
   background: var(--pd-color-surface-sunken);
   border: 1px solid var(--pd-color-border-strong);
   overflow: hidden;
-}
-.code-bar {
-  display: flex;
-  justify-content: space-between;
-  padding: 3px 10px;
-  font-family: var(--pd-font-mono);
-  font-size: var(--pd-type-caption-size);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-  background: var(--pd-color-surface-inverse);
-  color: var(--pd-color-on-inverse);
 }
 .term {
   display: flex;
@@ -518,7 +549,7 @@ export default defineComponent({
   align-items: center;
   gap: 8px;
 }
-.mine .foot {
+.mine .foot.split {
   border-top: 1px solid var(--pd-color-border-subtle);
   padding-top: 8px;
 }
@@ -581,77 +612,6 @@ export default defineComponent({
 }
 .btn.icon {
   padding: 0 10px;
-}
-/* ---------- Board details (1, 2, 4): footprint, trace, silkscreen line, chip marking ---------- */
-.pins {
-  position: absolute;
-  left: -6px;
-  top: 34px;
-  bottom: 12px;
-  width: 5px;
-  background: repeating-linear-gradient(to bottom, var(--pd-color-border-strong) 0 2px, transparent 2px 8px);
-}
-.mine .pins {
-  left: -8px;
-}
-.pin1 {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  width: 5px;
-  height: 5px;
-  background: var(--pd-color-text);
-}
-.silk {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: -2px;
-  font-family: var(--pd-font-mono);
-  font-size: 10px;
-  line-height: 14px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-  color: var(--pd-color-text-muted);
-}
-.silk > span {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.chip {
-  margin-left: auto;
-  flex: none;
-  padding: 0 5px;
-  font-weight: 700;
-  background: var(--pd-color-surface-inverse);
-  color: var(--pd-color-on-inverse);
-}
-/* Others' cards: a thin trace comes in from the left and lands on a via. Yours: a solid bus goes out. */
-.trace {
-  position: absolute;
-  top: 18px;
-  left: -17px;
-  width: 16px;
-  height: 1px;
-  background: var(--pd-color-border-strong);
-}
-.via {
-  position: absolute;
-  right: -4px;
-  top: -3px;
-  width: 7px;
-  height: 7px;
-  border: 1px solid var(--pd-color-text);
-  background: var(--pd-color-surface);
-}
-.mine .trace {
-  top: 17px;
-  left: -19px;
-  height: 3px;
-  background: var(--pd-color-text);
 }
 
 /* ---------- Board detail 3: delivery LEDs. Empty: waiting; steps: sending; solid: sent; red X: failed. ---------- */

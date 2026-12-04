@@ -11,13 +11,12 @@ afterEach(() => {
 });
 
 describe("EventPresenter", () => {
-	it("shows the attendee QR as a chip with crop marks, wired to the count", async () => {
+	it("shows the attendee QR with crop marks", async () => {
 		wrapper = mount(EventPresenter, { props, attachTo: document.body });
 		await flushPromises();
 
 		expect(wrapper.find("[data-test=qr-chip]").exists()).toBe(true);
 		expect(wrapper.findAll(".qc-mark")).toHaveLength(4);
-		expect(wrapper.findAll("[data-test=presenter-wires] polyline")).toHaveLength(1);
 	});
 
 	it("shows no link text and no latest post: just the QR, the call to scan and the count", async () => {
@@ -32,7 +31,7 @@ describe("EventPresenter", () => {
 		expect(wrapper.find("[data-test=presenter-count]").text()).toMatch(/3\s*connected/);
 	});
 
-	it("drops the QR and its wires once the event is gone", async () => {
+	it("drops the QR once the event is gone", async () => {
 		wrapper = mount(EventPresenter, { props, attachTo: document.body });
 		await flushPromises();
 		await wrapper.setProps({ phase: "expired" });

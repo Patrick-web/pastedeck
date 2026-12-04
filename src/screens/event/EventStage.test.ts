@@ -64,4 +64,13 @@ describe("EventStage", () => {
 		// The trace still steps while a post goes up.
 		expect(stage.findAll(".seg.lit")).toHaveLength(1);
 	});
+
+	it("shows only the people connected on the line strip, not every empty seat", async () => {
+		const stage = await mountStage({ variant: "line" });
+		expect(stage.findAll(".led")).toHaveLength(3);
+		expect(stage.findAll(".led.on")).toHaveLength(3);
+		const empty = await mountStage({ variant: "line", attendees: 0 });
+		expect(empty.findAll(".led")).toHaveLength(1);
+		expect(empty.findAll(".led.on")).toHaveLength(0);
+	});
 });
