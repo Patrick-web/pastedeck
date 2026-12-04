@@ -24,10 +24,10 @@ function state(over: Partial<EventConnectionState> = {}): EventConnectionState {
 }
 
 const text = (text_content: string): ListedPaste => ({ id: "a", live_paste: true, paste_type: "text", text_content });
-const file = (name: string): ListedPaste => ({
+const file = (name: string, paste_type: "image" | "file" = "file"): ListedPaste => ({
 	id: "f",
 	live_paste: true,
-	paste_type: "file",
+	paste_type,
 	text_content: name,
 	file_name: name,
 	file_type: "application/pdf",
@@ -120,7 +120,7 @@ describe("pasteIcon", () => {
 		expect(pasteIcon(text("hello there"))).toBe("text");
 		expect(pasteIcon({ ...text("x"), paste_type: "code" })).toBe("code");
 		expect(pasteIcon(file("a.pdf"))).toBe("file");
-		expect(pasteIcon({ ...file("a.png"), paste_type: "image" })).toBe("image");
+		expect(pasteIcon(file("a.png", "image"))).toBe("image");
 	});
 });
 
