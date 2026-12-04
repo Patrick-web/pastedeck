@@ -22,7 +22,7 @@
 
       <div class="body">
         <!-- Left module: present, the QR, its keys, the knobs, manage -->
-        <aside class="module grain">
+        <aside class="module raised">
           <button type="button" class="key lit tall" @click="press('Presenting')">
             <span class="cap"><span class="legend"><span class="lamp on"></span>PRESENT <kbd>P</kbd></span></span>
           </button>
@@ -44,7 +44,8 @@
                 <span class="knob-ring" :style="{ '--p': k.fill }" aria-hidden="true"></span>
                 <div class="knob" :style="{ '--turn': `${-135 + 270 * k.fill}deg` }">
                   <span class="knurl"></span>
-                  <span class="knob-cap"><i></i></span>
+                  <span class="knob-cap"></span>
+                  <span class="pointer"><i></i></span>
                 </div>
               </div>
               <span class="mini-lcd"><span class="lcd-text">{{ k.value }}</span></span>
@@ -60,7 +61,7 @@
         <!-- The screen: a recessed frame, glass over the circuit board -->
         <main class="screen-frame">
           <div class="screen">
-            <article v-for="p in event.posts" :key="p.id" class="plate grain">
+            <article v-for="p in event.posts" :key="p.id" class="plate raised">
               <span class="rivet l"></span><span class="rivet r"></span>
               <pre v-if="p.kind === 'code'" v-highlightjs class="well code"><code>{{ p.text }}</code></pre>
               <div v-else-if="p.kind === 'file'" class="well file"><span class="file-chip">PDF</span>{{ p.text }} <small>{{ p.size }}</small></div>
@@ -74,7 +75,7 @@
       </div>
 
       <!-- Control deck: the input slot and the big send key (its lamp lights once there's something to send) -->
-      <form class="deck grain" @submit.prevent="send">
+      <form class="deck raised" @submit.prevent="send">
         <button type="button" class="key square" title="Attach" @click="press('Attach')"><span class="cap"><span class="legend plus">＋</span></span></button>
         <div class="slot"><input v-model="draft" placeholder="Paste or type" /></div>
         <button type="submit" class="key lit send" :class="{ armed }" :aria-disabled="!armed">
@@ -146,6 +147,13 @@ export default defineComponent({
   --amber: #ffb43a;
   --lcd-bg: #1a1204;
   --socket: #0c0d0f;
+  /*
+   * One light for the whole device: straight above, a little in front. Every highlight sits
+   * at the top (radial ones at 50% 25%), every shade at the bottom; raised things cast their
+   * shadows down, recessed things are lit in reverse (shade at the top, a lit lip at the bottom).
+   */
+  --spec: 50% 25%;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   /* code colours on the dark wells */
   --pd-code-keyword: #ff9e64;
   --pd-code-string: #ffd479;
@@ -194,17 +202,58 @@ export default defineComponent({
     0 14px 40px rgb(0 0 0 / 0.75);
 }
 
+/*
+ * Raised parts (panels, post plates) are built like the keys: ::before is the top face,
+ * ::after the edge under it (darker at the rounded ends), and two shadows: a tight dark one
+ * where the edge meets the surface below and a soft wide one around it.
+ */
+.raised {
+  --r-h: 3px;
+  --r-top: #3a3e45;
+  --r-bottom: #2a2d33;
+  --r-edge: #1d1f23;
+  --r-edge-dark: #0f1012;
+  position: relative;
+  isolation: isolate;
+  background: none;
+  box-shadow:
+    0 calc(var(--r-h) + 1px) 1px rgb(0 0 0 / 0.75),
+    0 calc(var(--r-h) + 6px) 14px rgb(0 0 0 / 0.5);
+}
+.raised::before,
+.raised::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.raised::before {
+  z-index: -1;
+  background: var(--grain), linear-gradient(180deg, var(--r-top), var(--r-bottom));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    inset 0 -1px 0 rgb(0 0 0 / 0.3);
+}
+.raised::after {
+  z-index: -2;
+  transform: translateY(var(--r-h));
+  background:
+    linear-gradient(to right, var(--r-edge-dark), var(--r-edge) 5%, var(--r-edge) 95%, var(--r-edge-dark));
+}
+
 /* Cross-head screws, countersunk, each at its own angle */
 .screw {
   position: absolute;
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #dfe3e9, #868b94 45%, #3c3f45 80%);
+  background: radial-gradient(circle at var(--spec), #dfe3e9, #868b94 45%, #3c3f45 85%);
   box-shadow:
-    0 0 0 2px #17181b,
-    0 0 0 3px rgb(255 255 255 / 0.07),
-    0 1px 2px rgb(0 0 0 / 0.8);
+    inset 0 -1px 1px rgb(0 0 0 / 0.45),
+    0 0 0 2px #0f1012,
+    0 1px 0 2.5px rgb(255 255 255 / 0.1),
+    0 -1px 0 2.5px rgb(0 0 0 / 0.5);
 }
 .screw::before,
 .screw::after {
@@ -417,6 +466,10 @@ export default defineComponent({
   transform: translateY(-1px);
   transition-duration: 40ms;
 }
+.key.lit:active,
+.key.lit.down {
+  --glow: rgb(255 160 40 / 0.12);
+}
 .key:active::after,
 .key.down::after {
   transform: translateY(1px);
@@ -484,11 +537,11 @@ kbd {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #9a7a4a, #4a3210);
+  background: radial-gradient(circle at var(--spec), #9a7a4a, #4a3210);
   box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.5);
 }
 .lamp.on {
-  background: radial-gradient(circle at 35% 30%, #ffffff, #fff1c4 40%, #ffc25a);
+  background: radial-gradient(circle at var(--spec), #ffffff, #fff1c4 40%, #ffc25a);
   box-shadow: 0 0 8px #fff2b8, 0 0 16px rgb(255 190 80 / 0.7);
 }
 .key.tall {
@@ -512,11 +565,8 @@ kbd {
   gap: 12px;
   padding: 14px;
   border-radius: 5px;
-  background: linear-gradient(180deg, #32363c, #25282d);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.12),
-    inset 0 0 0 1px rgb(0 0 0 / 0.5),
-    0 2px 5px rgb(0 0 0 / 0.55);
+  --r-top: #353940;
+  --r-bottom: #262930;
 }
 .module > .key {
   width: 100%;
@@ -536,7 +586,8 @@ kbd {
   height: 8px;
   margin-top: -4px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #c9ced6, #5b6068 60%);
+  background: radial-gradient(circle at var(--spec), #d6dbe2, #6a6f78 55%, #3a3d44);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.8), 0 1px 3px rgb(0 0 0 / 0.5);
 }
 .bezel-screw.l { left: 7px; }
 .bezel-screw.r { right: 7px; }
@@ -581,21 +632,42 @@ kbd {
   mask: radial-gradient(circle, transparent 33px, #000 34px 37px, transparent 38px);
   filter: drop-shadow(0 0 3px rgb(255 160 40 / 0.6));
 }
+/* A knob is a cylinder: ::before is its side, showing under the grip and darker where it turns
+   away; the grip and cap sit on top. Only the pointer turns, so the highlight stays put. */
 .knob {
   position: relative;
+  isolation: isolate;
   width: 54px;
   height: 54px;
+  margin-top: -5px;
   border-radius: 50%;
-  transform: rotate(var(--turn));
-  box-shadow: 0 5px 8px rgb(0 0 0 / 0.75), 0 0 0 1px #0e0f11;
+  box-shadow:
+    0 6px 1px rgb(0 0 0 / 0.75),
+    0 11px 14px rgb(0 0 0 / 0.55);
+}
+.knob::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  transform: translateY(5px);
+  background: linear-gradient(to right, #08090a, #2a2d33 28%, #34373e 50%, #2a2d33 72%, #08090a);
+}
+.knob::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle at var(--spec), rgb(255 255 255 / 0.22), transparent 55%);
 }
 .knurl {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 40% 25%, rgb(255 255 255 / 0.25), transparent 60%),
-    repeating-conic-gradient(#202328 0 5deg, #3d4148 5deg 10deg);
+  background: repeating-conic-gradient(#202328 0 5deg, #3d4148 5deg 10deg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.15), inset 0 -1px 1px rgb(0 0 0 / 0.5);
 }
 .knob-cap {
   position: absolute;
@@ -605,7 +677,12 @@ kbd {
     radial-gradient(circle at 50% 40%, #50555e, #2c2f35 70%);
   box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.3), inset 0 -2px 3px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.6);
 }
-.knob-cap i {
+.pointer {
+  position: absolute;
+  inset: 7px;
+  transform: rotate(var(--turn));
+}
+.pointer i {
   position: absolute;
   left: 50%;
   top: 3px;
@@ -666,13 +743,11 @@ kbd {
   flex: none;
   padding: 16px 20px;
   border-radius: 5px;
-  background: linear-gradient(180deg, #3d4148, #2b2e34);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.17),
-    inset 0 -1px 0 rgb(0 0 0 / 0.5),
-    0 1px 0 #1a1c1f,
-    0 2px 0 #16181b,
-    0 8px 16px rgb(0 0 0 / 0.65);
+  --r-h: 4px;
+  --r-top: #42464e;
+  --r-bottom: #2d3036;
+  --r-edge: #202227;
+  --r-edge-dark: #0d0e10;
 }
 .rivet {
   position: absolute;
@@ -680,8 +755,8 @@ kbd {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #d3d8df, #4a4e56);
-  box-shadow: 0 1px 1px rgb(0 0 0 / 0.7);
+  background: radial-gradient(circle at var(--spec), #e0e4ea, #7a7f88 50%, #3e424a);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.8), 0 1px 3px rgb(0 0 0 / 0.5);
 }
 .rivet.l { left: 7px; }
 .rivet.r { right: 7px; }
@@ -749,8 +824,8 @@ kbd {
   gap: 12px;
   padding: 10px;
   border-radius: 5px;
-  background: linear-gradient(180deg, #2b2e33, #1f2125);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 2px 5px rgb(0 0 0 / 0.55);
+  --r-top: #30333a;
+  --r-bottom: #23262b;
 }
 .key.square {
   width: 54px;
@@ -814,17 +889,28 @@ kbd {
   height: 12px;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.9) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at var(--spec), rgb(255 255 255 / 0.9) 0 1.5px, transparent 2.5px),
     radial-gradient(circle at 50% 55%, #7dff9c, #1fbf4a 60%, #0d5a22);
   box-shadow: 0 0 10px #3dff6e, 0 0 0 2px #0c0d0f;
 }
 .dome.reconnecting {
   background:
-    radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.9) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at var(--spec), rgb(255 255 255 / 0.9) 0 1.5px, transparent 2.5px),
     radial-gradient(circle at 50% 55%, #ff8a8a, #d42020 60%, #5a0d0d);
   box-shadow: 0 0 10px #ff3b3b, 0 0 0 2px #0c0d0f;
 }
 
+@media (forced-colors: active) {
+  .key {
+    border: 2px solid ButtonText;
+  }
+  .slot,
+  .plate,
+  .lcd,
+  .bezel {
+    border: 1px solid CanvasText;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .cap {
     transition: none;
