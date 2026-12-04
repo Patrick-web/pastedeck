@@ -13,6 +13,8 @@ export interface PasteList {
 	/** Returns false if the paste was already in the list. */
 	add(paste: Paste): boolean;
 	clear(): void;
+	/** Keep at most this many from now on, dropping (and freeing) the oldest beyond it. */
+	setMax(max: number): void;
 }
 
 /**
@@ -39,6 +41,11 @@ export function createPasteList({ max = 100, urls = defaultUrls }: { max?: numbe
 
 			list.items.splice(max).forEach(free);
 			return true;
+		},
+
+		setMax(newMax) {
+			max = newMax;
+			list.items.splice(max).forEach(free);
 		},
 
 		clear() {

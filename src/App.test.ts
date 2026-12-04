@@ -173,6 +173,27 @@ describe("App", () => {
 		expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
 	});
 
+	it("starts each room with an empty list: pastes from the last room don't carry over", async () => {
+		history.replaceState(null, "", "/#maple-river-tiger-cloud");
+		const wrapper = mountApp();
+		await flushPromises();
+		(wrapper.vm as unknown as { pasteList: { add(p: Paste): void } }).pasteList.add({
+			id: crypto.randomUUID(),
+			paste_type: "text",
+			text_content: "from the first room",
+			live_paste: true,
+		});
+		await flushPromises();
+		expect(wrapper.text()).toContain("from the first room");
+
+		await wrapper.find("[data-test=leave-room]").trigger("click");
+		await wrapper.find("[data-test=room-code-input]").setValue("ocean lamp river stone");
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+
+		expect(wrapper.text()).not.toContain("from the first room");
+	});
+
 	it("leaves the room", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
@@ -272,6 +293,27 @@ describe("App", () => {
 			await vi.waitFor(() => expect(wrapper.find(".pastesWrapper").text()).toContain("slides at example.com"));
 			expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
 		});
+
+		it("shows a late attendee every post the event holds, not only the newest 100", async () => {
+			history.replaceState(null, "", `/#event=${eventId}.${key}`);
+			const wrapper = mountApp();
+			await flushPromises();
+			lastSocket().emit("open");
+			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1, plan: "free" });
+			const eventKey = await importEventKey(key);
+			const items = await Promise.all(
+				Array.from({ length: 150 }, async (_, i) => ({
+					id: crypto.randomUUID(),
+					data: await encryptJson(eventKey, { paste_type: "text", text_content: `post ${i}` }),
+					at: i,
+				})),
+			);
+			lastSocket().receive({ type: "items", items });
+
+			await vi.waitFor(() => expect(wrapper.find(".pastesWrapper").text()).toContain("post 149"), { timeout: 10_000 });
+			// The oldest post is still there, past the 100 a room keeps.
+			expect(wrapper.find(".pastesWrapper").text()).toContain("post 0");
+		}, 15_000);
 
 		it("lists posted files for an attendee to download", async () => {
 			history.replaceState(null, "", `/#event=${eventId}.${key}`);
