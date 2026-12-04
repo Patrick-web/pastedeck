@@ -39,6 +39,8 @@ const REASON_WORDS: Record<string, string> = {
 	busy: "busy",
 	invalid: "didn't check out",
 	"not-connected": "not connected",
+	cancelled: "cancelled",
+	suspended: "page was put away",
 };
 
 /** Worth sending again: the link failed, or the device was only busy. Not a device that can't take it. */

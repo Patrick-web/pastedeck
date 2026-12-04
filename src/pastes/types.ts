@@ -75,7 +75,7 @@ export type PeerSendState = "sending" | "sent" | "arrived" | "refused" | "failed
  * many files arriving, the paste didn't check out there, or there was no open
  * link to it when sending.
  */
-export type DeliveryReason = "too-big" | "busy" | "invalid" | "cancelled" | "not-connected";
+export type DeliveryReason = "too-big" | "busy" | "invalid" | "cancelled" | "not-connected" | "suspended";
 
 export interface SendOptions {
 	/** Send only to this device id. The result is "no-peers" if it isn't connected. */

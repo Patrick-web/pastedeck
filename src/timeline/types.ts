@@ -45,5 +45,5 @@ export interface Arrival {
 	/** Files sent together share this id. */
 	batch?: string;
 	/** Why it stopped, when known: the sending device's link closed, or someone cancelled it. */
-	reason?: "disconnected" | "cancelled";
+	reason?: "disconnected" | "cancelled" | "suspended";
 }

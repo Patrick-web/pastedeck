@@ -9,7 +9,7 @@ import type { Paste, SendOptions, SendResult } from "../pastes/types";
 
 function fakeSession(over: Partial<RoomSessionState["room"]> = {}) {
 	const state: RoomSessionState = reactive({
-		room: { status: "connected", selfId: "me", peers: [], iceServers: null, refusal: null, attempt: 0, error: null, ...over },
+		room: { status: "connected", selfId: "me", peers: [], iceServers: null, refusal: null, attempt: 0, error: null, offline: false, ...over },
 		connected: [],
 		relayed: [],
 		unreachable: {},

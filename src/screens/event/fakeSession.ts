@@ -34,6 +34,7 @@ export function fakeEventSession({
 			refusal: null,
 			attempt: 0,
 			endReason: null,
+			offline: false,
 			...state,
 		}),
 		files: reactive<RemoteFile[]>([]),
