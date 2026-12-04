@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, isLink } from "./index";
+import { formatBytes, isLink, linkUrl } from "./index";
 
 describe("formatBytes", () => {
 	it("formats zero", () => {
@@ -26,5 +26,23 @@ describe("isLink", () => {
 	it("rejects plain text", () => {
 		expect(isLink("hello world")).toBe(false);
 		expect(isLink("")).toBe(false);
+	});
+});
+
+describe("linkUrl", () => {
+	it("adds https:// to a link typed without a scheme", () => {
+		expect(linkUrl("example.com/a?b=1")).toBe("https://example.com/a?b=1");
+	});
+
+	it("keeps http and https links as they are", () => {
+		expect(linkUrl("http://example.com")).toBe("http://example.com/");
+		expect(linkUrl("https://example.com/x#y")).toBe("https://example.com/x#y");
+	});
+
+	it("is null for anything that isn't a web link", () => {
+		expect(linkUrl("hello world")).toBeNull();
+		expect(linkUrl("javascript:alert(1)")).toBeNull();
+		expect(linkUrl("ftp://example.com/file")).toBeNull();
+		expect(linkUrl("  example.com  ")).toBe("https://example.com/");
 	});
 });

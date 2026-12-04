@@ -69,6 +69,7 @@ The codebase is moving from JS to TypeScript step by step:
 
 ## Gotchas
 
+- Open pasted links with `linkUrl` from `src/utils/index.ts` (adds `https://`, allows only http(s)); never pass paste text to `window.open` or `href` directly. There are no link previews and the app contacts no third-party site; keep it that way.
 - Use `formatBytes` from `src/utils/index.js` and `fileIcon` from `src/utils/fileIcon.js` (by extension, via `fileKind.js`). Don't copy them into components.
 - `vite-plugin-pwa` has been removed. Do not import `virtual:pwa-register`.
 - Do not commit `.env*` files or new keys.

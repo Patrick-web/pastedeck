@@ -15,7 +15,7 @@
         }}
       </p>
       <pre v-highlightjs v-if="paste.paste_type == 'code'" class="font-light w-full h-full overflow-hidden">
-      <code class="w-full h-full text-sm -mb-10 -mt-5" @click="showFullPaste = true">{{ paste.text_content.length > 200
+      <code class="w-full h-full text-sm -mb-10 -mt-5">{{ paste.text_content.length > 200
         ? paste.text_content.substring(0, 200) + "...."
         : paste.text_content }}</code>
       </pre>
@@ -34,27 +34,11 @@
         </div>
       </div>
 
-      <a :href="paste.file_url" ref="dl" :download="paste.text_content"></a>
-      <div v-if="linkPreview" class="rounded-2xl bg-app-bg p-2 w-full hover:saturate-200 hover:rounded-3xl">
-        <a :href="paste.text_content" target="__blank">
-          <img :src="linkPreview.image" loading="lazy"
-            class="h-[100px] w-full object-cover rounded-xl hover:rounded-2xl" />
-          <p class="text-sm">
-            {{ linkPreview.title.replace(/ - DEV Community.*/, "") }}
-          </p>
-          <p class="font-light text-sm">
-            {{
-              linkPreview.description.length > 100
-              ? linkPreview.description.substring(0, 100) + "...."
-              : linkPreview.description
-            }}
-          </p>
-        </a>
-      </div>
+      <a v-if="'file_url' in paste" :href="paste.file_url" ref="dl" :download="paste.text_content"></a>
     </div>
 
     <div class="w-full mt-4 flex gap-4 items-center justify-center">
-      <button v-if="paste.paste_type === 'text' && is_link(paste.text_content)" @click="openLink(paste.text_content)"
+      <button v-if="link" data-test="open-link" title="open link" @click="openLink"
         class="bg-app-bg rounded-xl hover:rounded-[40px] hover:bg-active-color hover:scale-110 hover:shadow-xl p-3">
         <img src="../assets/link-icon.svg" alt="link icon" class="w-[15px] icon" />
       </button>
@@ -81,19 +65,27 @@
   </div>
 </template>
 
-<script>
-import { formatBytes, isLink } from "../utils/index";
+<script lang="ts">
+import { defineComponent, type PropType } from "vue";
+import type { ListedPaste } from "../pastes/types";
+import { formatBytes, linkUrl } from "../utils/index";
 import { fileIcon } from "../utils/fileIcon";
-export default {
+
+export default defineComponent({
+  props: {
+    paste: { type: Object as PropType<ListedPaste>, required: true },
+  },
+  emits: ["openPaste"],
   data() {
     return {
       copied: false,
-      showFullPaste: false,
-      linkPreview: null,
     };
   },
-  props: {
-    paste: Object,
+  computed: {
+    /** The web address if this is a text paste that is a link, with https:// added if needed. */
+    link(): string | null {
+      return this.paste.paste_type === "text" ? linkUrl(this.paste.text_content) : null;
+    },
   },
   methods: {
     formatBytes,
@@ -112,44 +104,13 @@ export default {
       );
     },
     downloadFile() {
-      this.$refs.dl.click();
+      (this.$refs.dl as HTMLAnchorElement | undefined)?.click();
     },
-    viewPaste() {
-      if (isLink(this.paste.text_content)) {
-        window.open(this.paste.text_content, "_blank");
-      } else {
-        const position = {
-          x: this.$refs.card.getBoundingClientRect().left,
-          y: this.$refs.card.getBoundingClientRect().top,
-        };
-        this.$emit("openPaste", { paste: this.paste, position });
-      }
-    },
-    is_link(text) {
-      return isLink(text);
-    },
-    openLink(link) {
-      window.open(link, "_blank");
-    },
-    fetchLinkPreview(link) {
-      fetch(`https://link-preview.deno.dev/?url=${link}`)
-        .then((resp) => resp.json())
-        .then((data) => {
-          if (!data.title || !data.image || !data.description) return;
-          this.linkPreview = data;
-        });
+    openLink() {
+      if (this.link) window.open(this.link, "_blank", "noopener,noreferrer");
     },
   },
-  emits: ["openPaste"],
-  mounted() {
-    if (
-      this.paste.paste_type == "text" &&
-      this.is_link(this.paste.text_content)
-    ) {
-      this.fetchLinkPreview(this.paste.text_content);
-    }
-  },
-};
+});
 </script>
 
 <style></style>
