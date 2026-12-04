@@ -16,7 +16,7 @@
             <rect v-if="c.device.link === 'relayed'" class="via" x="9" y="2" width="8" height="8" />
           </template>
         </svg>
-        <button type="button" role="radio" class="dev" :class="chipClass(c)" :aria-checked="c.chosen" :aria-label="c.act.aria"
+        <button type="button" role="radio" class="dev" :class="chipClass(c)" :style="{ '--dev': deviceColourVar(c.id) }" :aria-checked="c.chosen" :aria-label="c.act.aria"
           :aria-hidden="c.gone || undefined" :tabindex="c.gone ? -1 : undefined" :title="c.device.name" :data-test="c.gone ? 'peer-gone' : 'peer'"
           @click="!c.gone && pick(c.id)">
           <span class="name"><i class="led" :data-led="c.led" aria-hidden="true"></i>{{ short(c.device.name, 9) }}</span>
@@ -62,7 +62,7 @@
         <button v-for="t in geo.traces" :key="t.id" type="button" role="radio" class="dev big" :class="chipClass(t.chip)"
           :aria-checked="t.chip.chosen" :aria-label="t.chip.act.aria" :aria-hidden="t.chip.gone || undefined" :tabindex="t.chip.gone ? -1 : undefined"
           :title="t.chip.device.name" :data-test="t.chip.gone ? 'peer-gone' : 'peer'"
-          :style="{ left: `${geo.left}px`, top: `${t.y - DEV_H / 2}px`, width: `${width - geo.left}px`, height: `${DEV_H}px` }"
+          :style="{ left: `${geo.left}px`, top: `${t.y - DEV_H / 2}px`, width: `${width - geo.left}px`, height: `${DEV_H}px`, '--dev': deviceColourVar(t.id) }"
           @click="!t.chip.gone && pick(t.id)">
           <span class="name"><i class="led" :data-led="t.chip.gone ? 'connecting' : t.chip.led" aria-hidden="true"></i>{{ short(t.chip.device.name, geo.max) }}</span>
           <span class="word pd-num">{{ railWord(t.chip) }}</span>
@@ -94,6 +94,7 @@
 import { defineComponent, type PropType } from "vue";
 import PIcon from "../../ui/PIcon.vue";
 import type { Arrival, DeliveryState, TimelineEntry } from "../../timeline/types";
+import { deviceColourVar } from "../../room/deviceColour";
 import {
   chipsFor, deliveryStatesOf, justLanded, polyLength, shortName, stepsAlong, svgPoints, withGhosts,
   type ChipView, type Ghost, type Point, type StageDevice, type Step,
@@ -268,6 +269,7 @@ export default defineComponent({
     this.media?.removeEventListener?.("change", this.onMotion);
   },
   methods: {
+    deviceColourVar,
     onMotion(e: MediaQueryListEvent) {
       this.reduced = e.matches;
     },
@@ -449,10 +451,12 @@ button:focus-visible {
   height: 5px;
   background: currentColor;
 }
+/* Each device's own colour runs down the chip's left edge (deviceColour.ts) */
 .dev {
   align-items: flex-start;
   gap: 1px;
   border: 1.5px solid var(--pd-color-border-strong);
+  box-shadow: inset 3px 0 0 var(--dev, transparent);
   transition: opacity var(--pd-motion-short);
 }
 .dev:hover {
@@ -512,9 +516,12 @@ button:focus-visible {
   color: var(--pd-color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
-.dev.on .word,
-.tone-accent .word {
+.dev.on .word {
   color: inherit;
+  font-weight: 700;
+}
+.tone-accent .word {
+  color: var(--pd-color-info);
   font-weight: 700;
 }
 .tone-ok .word {
@@ -525,21 +532,21 @@ button:focus-visible {
   color: var(--pd-color-danger);
   font-weight: 700;
 }
-/* Link LED: ■ direct, ▣ relay, □ joining, red ■ can't connect. Never blinks. */
+/* Link LED: green ■ direct, blue ▣ relay, blue □ joining, red ■ can't connect. Never blinks. */
 .led {
   width: 7px;
   height: 7px;
   flex: none;
   box-sizing: border-box;
-  background: currentColor;
+  background: var(--pd-color-success);
 }
 .led[data-led="connecting"] {
   background: none;
-  border: 1.5px solid currentColor;
+  border: 1.5px solid var(--pd-color-info);
 }
 .led[data-led="relay"] {
-  border: 1.5px solid currentColor;
-  background: linear-gradient(currentColor, currentColor) center / 2px 2px no-repeat;
+  border: 1.5px solid var(--pd-color-info);
+  background: linear-gradient(var(--pd-color-info), var(--pd-color-info)) center / 2px 2px no-repeat;
 }
 .led[data-led="offline"] {
   background: var(--pd-color-danger);

@@ -15,119 +15,71 @@
  *            strong   between regions (sidebar | timeline, header | body) and around overlays.
  *   ink      primary, secondary (still 4.5:1), muted (decoration and disabled only).
  *
- * Status colours stay in every theme so errors still read as errors.
+ * Beyond the ladders, every theme has (palette.ts): the accent, only on lit things (the inverse
+ * fill: selected chips, main keys); four status colours; eight device colours; four paste-kind
+ * colours. The page, text and lines stay near-neutral, so the colour means something where it shows.
  */
 import { codeColors, codeVariables } from "./codeColors";
+import { buildPalette, type Palette, type PaletteInput } from "./palette";
 import { cssVariables, skinTokens, type ColorSet, type Scheme, type SkinTokens } from "./tokens";
 
-export interface TerminalTheme {
+export interface TerminalTheme extends Palette {
   label: string;
   /** null: follows the light/dark setting. */
   scheme: "light" | "dark" | null;
-  surface: { base: string; raised: string; overlay: string; sunken: string; inverse: string };
-  line: { subtle: string; default: string; strong: string };
-  ink: { primary: string; secondary: string; muted: string; onInverse: string };
-  accent: string;
-  onAccent: string;
-  status: { success: string; warning: string; danger: string; onDanger: string };
-  scrim: string;
 }
 
-const MONO_DARK: TerminalTheme = {
-  label: "Mono",
-  scheme: "dark",
-  surface: { base: "#000000", raised: "#0c0c0c", overlay: "#161616", sunken: "#000000", inverse: "#f2f2f2" },
-  line: { subtle: "#262626", default: "#4d4d4d", strong: "#8c8c8c" },
-  ink: { primary: "#f2f2f2", secondary: "#a6a6a6", muted: "#5c5c5c", onInverse: "#000000" },
-  accent: "#f2f2f2",
-  onAccent: "#000000",
-  status: { success: "#f2f2f2", warning: "#e6c34a", danger: "#ff5f56", onDanger: "#000000" },
-  scrim: "rgba(0, 0, 0, 0.72)",
+/** Mono keeps its pure black and white page and ink; status, device and kind colours come from the generator. */
+const MONO_SURFACES = {
+  dark: {
+    surface: { base: "#000000", raised: "#0c0c0c", overlay: "#161616", sunken: "#000000", inverse: "#f2f2f2" },
+    line: { subtle: "#262626", default: "#4d4d4d", strong: "#8c8c8c" },
+    ink: { primary: "#f2f2f2", secondary: "#a6a6a6", muted: "#5c5c5c", onInverse: "#000000" },
+    accent: "#f2f2f2",
+    onAccent: "#000000",
+  },
+  light: {
+    surface: { base: "#ffffff", raised: "#ffffff", overlay: "#ffffff", sunken: "#f0f0f0", inverse: "#000000" },
+    line: { subtle: "#e3e3e3", default: "#a8a8a8", strong: "#000000" },
+    ink: { primary: "#000000", secondary: "#575757", muted: "#9e9e9e", onInverse: "#ffffff" },
+    accent: "#000000",
+    onAccent: "#ffffff",
+  },
+} as const;
+
+function mono(scheme: "light" | "dark"): TerminalTheme {
+  const generated = buildPalette({ scheme, neutral: { hue: 0, chroma: 0 }, accent: null, base: scheme === "dark" ? 0.13 : 1 });
+  return { ...generated, ...MONO_SURFACES[scheme], label: "Mono", scheme: null };
+}
+
+/** The coloured themes' inputs: a hue for the neutrals, an accent, and how light the page is. */
+const RECIPES: Record<"graphite" | "phosphor" | "paper", PaletteInput> = {
+  /** Blue-grey, with a clear blue for what's lit. */
+  graphite: { scheme: "dark", neutral: { hue: 255, chroma: 0.016 }, accent: { hue: 255, chroma: 0.15 }, base: 0.19 },
+  /** A terminal green, kept to what's lit; the rest is a green-tinged grey. */
+  phosphor: { scheme: "dark", neutral: { hue: 160, chroma: 0.014 }, accent: { hue: 150, chroma: 0.19 }, base: 0.16 },
+  /** Warm paper with a vermilion stamp. */
+  paper: { scheme: "light", neutral: { hue: 85, chroma: 0.016 }, accent: { hue: 35, chroma: 0.17 }, base: 0.965 },
 };
 
-const MONO_LIGHT: TerminalTheme = {
-  label: "Mono",
-  scheme: "light",
-  surface: { base: "#ffffff", raised: "#ffffff", overlay: "#ffffff", sunken: "#f0f0f0", inverse: "#000000" },
-  line: { subtle: "#e3e3e3", default: "#a8a8a8", strong: "#000000" },
-  ink: { primary: "#000000", secondary: "#575757", muted: "#9e9e9e", onInverse: "#ffffff" },
-  accent: "#000000",
-  onAccent: "#ffffff",
-  status: { success: "#000000", warning: "#8a6400", danger: "#c4170f", onDanger: "#ffffff" },
-  scrim: "rgba(0, 0, 0, 0.4)",
-};
-
-const PHOSPHOR: TerminalTheme = {
-  label: "Phosphor",
-  scheme: "dark",
-  surface: { base: "#020a04", raised: "#06140a", overlay: "#0b1f10", sunken: "#000000", inverse: "#5cff8a" },
-  line: { subtle: "#1b5a2a", default: "#2a8a43", strong: "#4fd673" },
-  ink: { primary: "#5cff8a", secondary: "#3bbf5f", muted: "#1f6b33", onInverse: "#020a04" },
-  accent: "#5cff8a",
-  onAccent: "#020a04",
-  status: { success: "#5cff8a", warning: "#e6d84a", danger: "#ff6b5c", onDanger: "#020a04" },
-  scrim: "rgba(0, 0, 0, 0.75)",
-};
-
-const AMBER: TerminalTheme = {
-  label: "Amber",
-  scheme: "dark",
-  surface: { base: "#0d0700", raised: "#160c02", overlay: "#211305", sunken: "#000000", inverse: "#ffb000" },
-  line: { subtle: "#5a3a0a", default: "#8c5a10", strong: "#d18a14" },
-  ink: { primary: "#ffb000", secondary: "#c98c12", muted: "#6e450b", onInverse: "#0d0700" },
-  accent: "#ffb000",
-  onAccent: "#0d0700",
-  status: { success: "#ffb000", warning: "#ffd966", danger: "#ff5c4d", onDanger: "#0d0700" },
-  scrim: "rgba(0, 0, 0, 0.75)",
-};
-
-const PAPER: TerminalTheme = {
-  label: "Paper",
-  scheme: "light",
-  surface: { base: "#f4f1ea", raised: "#fbf9f4", overlay: "#ffffff", sunken: "#e9e5db", inverse: "#1a1814" },
-  line: { subtle: "#ddd8cc", default: "#a39d8f", strong: "#1a1814" },
-  ink: { primary: "#1a1814", secondary: "#5a554b", muted: "#a39d8f", onInverse: "#f4f1ea" },
-  accent: "#1a1814",
-  onAccent: "#f4f1ea",
-  status: { success: "#1a1814", warning: "#8a6400", danger: "#b3261e", onDanger: "#ffffff" },
-  scrim: "rgba(26, 24, 20, 0.4)",
-};
-
-export const THEMES: Record<"mono" | "phosphor" | "amber" | "paper" | "hue", { label: string; scheme: "light" | "dark" | null }> = {
+export const THEMES: Record<"mono" | "graphite" | "phosphor" | "paper" | "hue", { label: string; scheme: "light" | "dark" | null }> = {
   mono: { label: "Mono (black and white)", scheme: null },
+  graphite: { label: "Graphite", scheme: "dark" },
   phosphor: { label: "Phosphor green", scheme: "dark" },
-  amber: { label: "Amber", scheme: "dark" },
   paper: { label: "Paper", scheme: "light" },
   hue: { label: "Signature colour", scheme: null },
 };
 export type ThemeId = keyof typeof THEMES;
 export const THEME_ORDER = Object.keys(THEMES) as ThemeId[];
 
-export function themeFor(id: ThemeId, scheme: "light" | "dark", tokens: SkinTokens): TerminalTheme {
-  if (id === "mono") return scheme === "dark" ? MONO_DARK : MONO_LIGHT;
-  if (id === "phosphor") return PHOSPHOR;
-  if (id === "amber") return AMBER;
-  if (id === "paper") return PAPER;
-  return fromColors(tokens.colors, scheme);
-}
-
-/** The Signature hue palette, fitted onto the same ladders. */
-function fromColors(c: ColorSet, scheme: "light" | "dark"): TerminalTheme {
-  return {
-    label: "Signature colour",
-    scheme: null,
-    surface: { base: c.bg, raised: c.surface, overlay: c.surfaceRaised, sunken: c.surfaceSunken, inverse: c.accent },
-    line: {
-      subtle: `color-mix(in oklab, ${c.border} 55%, ${c.bg})`,
-      default: c.border,
-      strong: scheme === "dark" ? c.textSecondary : c.text,
-    },
-    ink: { primary: c.text, secondary: c.textSecondary, muted: `color-mix(in oklab, ${c.textSecondary} 55%, ${c.bg})`, onInverse: c.onAccent },
-    accent: c.accent,
-    onAccent: c.onAccent,
-    status: { success: c.success, warning: c.warning, danger: c.danger, onDanger: c.onDanger },
-    scrim: c.scrim,
-  };
+export function themeFor(id: ThemeId, scheme: "light" | "dark", hue = 0): TerminalTheme {
+  if (id === "mono") return mono(scheme);
+  if (id === "hue") {
+    const palette = buildPalette({ scheme, neutral: { hue, chroma: 0.012 }, accent: { hue, chroma: 0.15 } });
+    return { ...palette, label: THEMES.hue.label, scheme: null };
+  }
+  const recipe = RECIPES[id];
+  return { ...buildPalette(recipe), label: THEMES[id].label, scheme: recipe.scheme };
 }
 
 const SANS = `"Google Sans Flex Variable", system-ui, sans-serif`;
@@ -171,6 +123,12 @@ export function hierarchyVars(theme: TerminalTheme): Record<string, string> {
     "--pd-color-border-subtle": theme.line.subtle,
     "--pd-color-border-strong": theme.line.strong,
     "--pd-color-text-muted": theme.ink.muted,
+    "--pd-color-info": theme.status.info,
+    ...Object.fromEntries(theme.devices.map((c, i) => [`--pd-device-${i}`, c])),
+    "--pd-kind-code": theme.kinds.code,
+    "--pd-kind-link": theme.kinds.link,
+    "--pd-kind-file": theme.kinds.file,
+    "--pd-kind-image": theme.kinds.image,
   };
 }
 
@@ -184,7 +142,7 @@ export interface ThemeSettings {
 
 export const DEFAULT_THEME: ThemeSettings = { theme: "mono", scheme: "system", hue: 0 };
 
-/** The light/dark a theme ends up in: fixed by Phosphor, Amber and Paper, else the setting or the system's. */
+/** The light/dark a theme ends up in: fixed by Graphite, Phosphor and Paper, else the setting or the system's. */
 export function resolveScheme(settings: ThemeSettings, systemDark: boolean): Scheme {
   const fixed = THEMES[settings.theme].scheme;
   if (fixed) return fixed;
@@ -199,7 +157,7 @@ export function themeVariables(
 ): Record<string, string> {
   const scheme = resolveScheme(settings, env.systemDark);
   const tokens = skinTokens("signature", { scheme, hue: settings.hue, contrastMore: env.contrastMore, pointer: env.pointer });
-  const theme = themeFor(settings.theme, scheme, tokens);
+  const theme = themeFor(settings.theme, scheme, settings.hue);
   return { ...cssVariables(terminalTokens(tokens, theme)), ...hierarchyVars(theme), ...codeVariables(codeColors(settings.theme, scheme, settings.hue)) };
 }
 
@@ -211,6 +169,8 @@ export function loadThemeSettings(storage: Pick<Storage, "getItem"> = localStora
     const raw: unknown = JSON.parse(storage.getItem(KEY) ?? "null");
     if (!raw || typeof raw !== "object") return { ...DEFAULT_THEME };
     const v = raw as Record<string, unknown>;
+    // Amber was retired: it lives on as Signature colour in amber, dark.
+    if (v.theme === "amber") return { theme: "hue", scheme: "dark", hue: 60 };
     const theme = typeof v.theme === "string" && v.theme in THEMES ? (v.theme as ThemeId) : DEFAULT_THEME.theme;
     const scheme = v.scheme === "light" || v.scheme === "dark" || v.scheme === "system" ? v.scheme : DEFAULT_THEME.scheme;
     const hue = typeof v.hue === "number" && Number.isFinite(v.hue) ? ((Math.round(v.hue) % 360) + 360) % 360 : DEFAULT_THEME.hue;

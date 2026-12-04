@@ -134,7 +134,7 @@ import PList from "../ui/PList.vue";
 import PListItem from "../ui/PListItem.vue";
 import Jumpers, { type JumperOption } from "./settings/Jumpers.vue";
 import { themeSettings } from "../design/applyTheme";
-import { DEFAULT_THEME, THEME_ORDER, THEMES, type ThemeId } from "../design/theme";
+import { DEFAULT_THEME, THEME_ORDER, THEMES, themeFor, type ThemeId } from "../design/theme";
 import { forgetLastRoom, readLastRoom, saveLastRoom } from "./start/lastRoom";
 import { DEVICE_NAME_MAX, forgetEverything, readDeviceName, saveDeviceName } from "./settings/storage";
 
@@ -147,13 +147,6 @@ const SCHEME_LABEL: Record<Scheme, string> = { system: "System", light: "Light",
 const HUE_NAMES = ["Red", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Violet", "Pink", "Rose"];
 const HUES = HUE_NAMES.map((_, i) => i * 30);
 
-/** Page and ink of each fixed theme, for the diagonal swatch (theme.ts values). */
-const SWATCH: Record<Exclude<ThemeId, "hue">, [string, string]> = {
-  mono: ["#ffffff", "#000000"],
-  phosphor: ["#020a04", "#5cff8a"],
-  amber: ["#0d0700", "#ffb000"],
-  paper: ["#f4f1ea", "#1a1814"],
-};
 
 const PRIVACY: [string, string, string][] = [
   ["Room pastes and files", "Device to device, encrypted; through Cloudflare's relay if needed, still encrypted", "Never stored"],
@@ -218,8 +211,10 @@ export default defineComponent({
     themeLabel(id: ThemeId): string {
       return id === "mono" ? "Mono" : id === "phosphor" ? "Phosphor" : id === "hue" ? "Signature" : THEMES[id].label;
     },
+    /** The theme's page and its lit colour, split on the diagonal. */
     swatch(id: ThemeId): string {
-      const [base, ink] = id === "hue" ? ["#ffffff", this.hueColour(this.settings.hue)] : SWATCH[id];
+      const t = themeFor(id, THEMES[id].scheme ?? "light", this.settings.hue);
+      const [base, ink] = [t.surface.base, t.surface.inverse];
       return `linear-gradient(135deg, ${base} 50%, ${ink} 50%)`;
     },
     hueColour(h: number): string {

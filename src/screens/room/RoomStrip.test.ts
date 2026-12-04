@@ -3,6 +3,7 @@ import { mount } from "@vue/test-utils";
 import RoomStrip from "./RoomStrip.vue";
 import type { StageDevice } from "./roomModel";
 import type { TimelineEntry } from "../../timeline/types";
+import { deviceColourVar } from "../../room/deviceColour";
 
 const phone: StageDevice = { id: "a", name: "Phone", link: "direct" };
 const mac: StageDevice = { id: "b", name: "Mac", link: "relayed" };
@@ -33,6 +34,13 @@ describe.each(["row", "column"] as const)("RoomStrip (%s)", (orientation) => {
 		expect(wrapper.find("[role=radiogroup]").attributes("aria-label")).toBe("Send to");
 		expect(wrapper.find("[data-test=everyone]").attributes("aria-checked")).toBe("true");
 		expect(wrapper.findAll("[data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac", "Tablet"]);
+	});
+
+	it("edges each device's chip in that device's colour", () => {
+		const wrapper = strip({ orientation });
+		const peers = wrapper.findAll("[data-test=peer]");
+		expect(peers[0]!.attributes("style")).toContain(`--dev: ${deviceColourVar("a")}`);
+		expect(peers[1]!.attributes("style")).toContain(`--dev: ${deviceColourVar("b")}`);
 	});
 
 	it("shows each link with an LED and a word", () => {

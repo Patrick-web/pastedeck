@@ -53,7 +53,7 @@ describe("SettingsSheet", () => {
 		expect(themeSettings.scheme).toBe("dark");
 		expect(wrapper.find("[data-test=scheme-dark]").attributes("aria-checked")).toBe("true");
 
-		themeSettings.theme = "amber";
+		themeSettings.theme = "graphite";
 		await flushPromises();
 		expect(wrapper.find("[data-test=scheme-dark]").exists()).toBe(false);
 		expect(wrapper.find("[data-test=scheme-fixed]").text()).toBe("Dark");

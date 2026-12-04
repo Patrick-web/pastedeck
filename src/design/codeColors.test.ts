@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { CODE_ROLES, codeColors } from "./codeColors";
-import { skinTokens } from "./tokens";
 import { THEME_ORDER, themeFor } from "./theme";
 
 /** WCAG contrast of two #rrggbb colours. */
@@ -20,7 +19,7 @@ describe("code colours", () => {
 	for (const id of THEME_ORDER.filter((t) => t !== "hue")) {
 		for (const scheme of ["light", "dark"] as const) {
 			it(`${id} (${scheme}): every role is readable on the card and sunken surfaces`, () => {
-				const theme = themeFor(id, scheme, skinTokens("signature", { scheme, hue: 0, contrastMore: false, pointer: "fine" }));
+				const theme = themeFor(id, scheme);
 				const colors = codeColors(id, theme.scheme ?? scheme, 0);
 				for (const role of CODE_ROLES) {
 					for (const bg of [theme.surface.raised, theme.surface.sunken]) {
