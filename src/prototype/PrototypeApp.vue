@@ -18,7 +18,7 @@
         </select>
       </label>
       <fieldset class="details">
-        <legend>Board details <small>(D toggles all)</small></legend>
+        <legend>Board details <small>(B toggles all)</small></legend>
         <span class="all">
           <button type="button" @click="setAll(true)">All on</button>
           <button type="button" @click="setAll(false)">All off</button>
@@ -237,8 +237,8 @@ export default defineComponent({
       const target = e.target as HTMLElement;
       if (target.closest("input, textarea, select, [contenteditable]")) return;
       if (e.key === "ArrowLeft") this.step(-1);
-      // D: flip every board detail at once, for a quick before/after.
-      if (e.key === "d" || e.key === "D") this.setAll(!DETAIL_ORDER.every((g) => details[g]));
+      // B: flip every board detail at once, for a quick before/after (D is the projector's dark switch).
+      if (e.key === "b" || e.key === "B") this.setAll(!DETAIL_ORDER.every((g) => details[g]));
       if (e.key === "ArrowRight") this.step(1);
     });
   },
