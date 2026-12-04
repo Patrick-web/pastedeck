@@ -4,7 +4,7 @@ import type { FilePaste, Paste, TextPaste } from "../pastes/types";
 import type { IncomingProgress } from "../transfer/receive";
 import { CHUNK_BYTES } from "../transfer/protocol";
 import { FakePeerConnection } from "../test/webrtc";
-import { createPeerMesh, LEFT_GRACE_MS, parseSignal, type PeerMesh } from "./mesh";
+import { createPeerMesh, LEFT_GRACE_MS, MAX_LINK_ATTEMPTS, parseSignal, type PeerMesh } from "./mesh";
 
 interface Device {
 	/** Whether this device takes the pastes it gets (false: they "don't check out"). */
@@ -35,6 +35,7 @@ function room(...ids: string[]) {
 					// The room delivers asynchronously, like a real WebSocket.
 					setTimeout(() => devices.get(to)?.mesh.handleSignal(id, structuredClone(data)), 0);
 				},
+				iceServers: () => turn,
 				createConnection: () => {
 					const pc = new FakePeerConnection();
 					device.connections.push(pc);
@@ -78,10 +79,15 @@ const file = (size: number): FilePaste => ({
 	live_paste: true,
 });
 
+/** The STUN/TURN servers the fake room handed out (null: none, as without TURN keys). */
+let turn: RTCIceServer[] | null = null;
+
 beforeEach(() => {
 	vi.useFakeTimers();
 	FakePeerConnection.all.clear();
 	FakePeerConnection.relayNext = false;
+	FakePeerConnection.unreachable = false;
+	turn = null;
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -246,6 +252,69 @@ describe("connecting", () => {
 
 		expect(r.get("a").connections).toHaveLength(2);
 		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+	});
+});
+
+describe("a device that can't be reached", () => {
+	it("gives up after a few attempts, saying there was no relay to fall back on", async () => {
+		FakePeerConnection.unreachable = true;
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * 5000);
+
+		expect(r.get("a").mesh.state.unreachable).toEqual({ b: "no-relay" });
+		expect(r.get("b").mesh.state.unreachable).toEqual({ a: "no-relay" });
+		const made = r.get("a").connections.length;
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(r.get("a").connections).toHaveLength(made);
+	});
+
+	it("says it simply failed when a relay was there", async () => {
+		turn = [{ urls: ["turn:turn.example:3478"], username: "u", credential: "p" }];
+		FakePeerConnection.unreachable = true;
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * 5000);
+
+		expect(r.get("a").mesh.state.unreachable).toEqual({ b: "failed" });
+	});
+
+	it.each(["a", "b"])("tries again when asked, from either end (%s)", async (asker) => {
+		FakePeerConnection.unreachable = true;
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * 5000);
+		FakePeerConnection.unreachable = false;
+
+		r.get(asker).mesh.retryPeer(asker === "a" ? "b" : "a");
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+		expect(r.get("a").mesh.state.unreachable).toEqual({});
+		expect(r.get("b").mesh.state.unreachable).toEqual({});
+	});
+
+	it("counts attempts afresh after a link has worked", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		for (let i = 0; i < MAX_LINK_ATTEMPTS + 1; i++) {
+			r.get("a").connections.at(-1)?.fail();
+			await vi.advanceTimersByTimeAsync(5000);
+		}
+		expect(r.get("a").mesh.state.unreachable).toEqual({});
+		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+	});
+
+	it("forgets a device it couldn't reach once it leaves the room", async () => {
+		FakePeerConnection.unreachable = true;
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * 5000);
+
+		r.get("a").mesh.update("a", []);
+
+		expect(r.get("a").mesh.state.unreachable).toEqual({});
 	});
 });
 

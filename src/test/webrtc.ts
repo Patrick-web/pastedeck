@@ -12,6 +12,8 @@ export class FakePeerConnection implements PeerConnectionLike {
 	static all = new Map<string, FakePeerConnection>();
 	/** Test control: connections made from now on report a relayed (TURN) path in getStats(). */
 	static relayNext = false;
+	/** Test control: while true, offers and answers go through but ICE never finds a path, so both ends fail. */
+	static unreachable = false;
 	/** Whether getStats() reports the selected path as going through a relay. */
 	relay = FakePeerConnection.relayNext;
 	readonly id = crypto.randomUUID();
@@ -68,6 +70,13 @@ export class FakePeerConnection implements PeerConnectionLike {
 	/** Offerer side: hand each of our channels' other ends to the answerer. */
 	private connectTo(answerer: FakePeerConnection | undefined) {
 		if (!answerer) return;
+		if (FakePeerConnection.unreachable) {
+			setTimeout(() => {
+				this.fail();
+				answerer.fail();
+			}, 0);
+			return;
+		}
 		for (const ours of this.channels) {
 			const theirs = Object.assign(new FakeDataChannel(), { binaryType: "blob" as BinaryType });
 			ours.peer = theirs;
