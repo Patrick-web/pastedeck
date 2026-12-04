@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoomConnection } from "./connection";
 import { FakeSocket } from "../test/roomSocket";
+import { fakeLifecycle } from "../test/lifecycle";
 import { CLOSE_NOT_ALLOWED, CLOSE_REPLACED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
 
 const URL_ = "ws://localhost/ws/abandon-ability-able-about";
 
 const KEY_1 = "1".repeat(43);
 const KEY_2 = "2".repeat(43);
+
+let life = fakeLifecycle();
 
 function setup() {
 	const sockets: FakeSocket[] = [];
@@ -19,6 +22,7 @@ function setup() {
 		name: "Laptop",
 		kind: "computer",
 		device,
+		lifecycle: life,
 		openSocket: (url) => {
 			const socket = new FakeSocket(url);
 			sockets.push(socket);
@@ -45,6 +49,7 @@ function joined(peers: Array<{ id: string; name: string }> = []) {
 
 beforeEach(() => {
 	vi.useFakeTimers();
+	life = fakeLifecycle();
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -323,5 +328,57 @@ describe("renaming", () => {
 
 		expect(room.state.peers).toEqual([{ id: "a", name: "Work phone" }]);
 		expect(peerUpdates.at(-1)).toEqual({ selfId: "me", peers: ["a"] });
+	});
+});
+
+describe("background, offline and sleep", () => {
+	it("reconnects at once when the network comes back, instead of waiting", () => {
+		const { room, sockets, current } = joined();
+		current().drop();
+		current().drop();
+		vi.advanceTimersByTime(1000);
+		current().drop();
+		const before = sockets.length;
+
+		life.emit("online");
+
+		expect(sockets).toHaveLength(before + 1);
+		expect(room.state.status).toBe("connecting");
+	});
+
+	it("reconnects at once when the page comes back to the front", () => {
+		const { sockets, current } = joined();
+		current().drop();
+		const before = sockets.length;
+
+		life.emit("visible");
+
+		expect(sockets).toHaveLength(before + 1);
+	});
+
+	it("leaves a working connection alone when the page comes back", () => {
+		const { sockets } = joined();
+		life.emit("visible");
+		life.emit("online");
+		expect(sockets).toHaveLength(1);
+	});
+
+	it("says plainly when the device is offline", () => {
+		life.setOnline(false);
+		const { room } = setup();
+		expect(room.state.offline).toBe(true);
+
+		life.emit("online");
+		expect(room.state.offline).toBe(false);
+		life.emit("offline");
+		expect(room.state.offline).toBe(true);
+	});
+
+	it("stops listening once closed", () => {
+		const { room, sockets } = joined();
+		room.close();
+		life.emit("online");
+		life.emit("visible");
+		expect(sockets).toHaveLength(1);
 	});
 });

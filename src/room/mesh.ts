@@ -74,6 +74,8 @@ export interface PeerMesh {
 	 * one arriving here (from `peerId`, or any device). Both ends are told.
 	 */
 	cancel(id: string, peerId?: string): void;
+	/** The page is about to be frozen or put away: stop every transfer both ways, reason "suspended". */
+	suspend(): void;
 	close(): void;
 }
 
@@ -426,7 +428,8 @@ export function createPeerMesh({
 						);
 					} catch (error) {
 						peer?.waiting.delete(paste.id);
-						if (!answered) onPeerProgress(id, sent[i] ?? 0, "failed", stop.signal.aborted ? "cancelled" : undefined);
+						const why = stop.signal.aborted ? (stop.signal.reason === "suspended" ? "suspended" : "cancelled") : undefined;
+						if (!answered) onPeerProgress(id, sent[i] ?? 0, "failed", why);
 						throw error;
 					} finally {
 						forPaste.delete(id);
@@ -449,6 +452,10 @@ export function createPeerMesh({
 		cancel(id, peerId) {
 			for (const [target, stop] of sending.get(id) ?? []) if (peerId === undefined || target === peerId) stop.abort();
 			for (const [from, peer] of peers) if (peerId === undefined || from === peerId) peer.receiver.cancel(id);
+		},
+		suspend() {
+			for (const forPaste of sending.values()) for (const stop of forPaste.values()) stop.abort("suspended");
+			for (const peer of peers.values()) peer.receiver.cancelAll("suspended");
 		},
 		close() {
 			present = new Set();

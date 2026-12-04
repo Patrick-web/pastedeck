@@ -496,6 +496,28 @@ describe("sending to each device", () => {
 		expect(r.get("b").received).toEqual([]);
 	});
 
+	it("stops every transfer when the page is put away, both ways, saying why", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const states: Array<[string, string | undefined]> = [];
+		const paste = file(CHUNK_BYTES * 80);
+
+		void r.get("a").mesh.send(paste, undefined, { onPeerProgress: (_p, _b, state, reason) => states.push([state, reason]) });
+		await vi.advanceTimersByTimeAsync(0);
+		r.get("b").mesh.suspend();
+		await settle();
+
+		expect(r.get("b").progress.at(-1)).toMatchObject({ failed: true, reason: "suspended" });
+
+		const again = file(CHUNK_BYTES * 80);
+		void r.get("a").mesh.send(again, undefined, { onPeerProgress: (_p, _b, state, reason) => states.push([state, reason]) });
+		await vi.advanceTimersByTimeAsync(0);
+		r.get("a").mesh.suspend();
+		await settle();
+		expect(states.at(-1)).toEqual(["failed", "suspended"]);
+	});
+
 	it("says failed only when no device got it", async () => {
 		const r = room("a", "b");
 		r.announce();

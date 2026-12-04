@@ -4,6 +4,7 @@ import type { IncomingProgress } from "../transfer/receive";
 import { createRoomConnection, type RoomSocket, type RoomState } from "./connection";
 import { type DeviceIdentity, storedDevice } from "./deviceKey";
 import { guessDeviceKind } from "./device";
+import { browserLifecycle, createWakeLock, type Lifecycle, type WakeLock } from "./lifecycle";
 import type { DeviceKind } from "../../shared/signaling";
 import { createPeerMesh, type PeerConnectionLike, type Unreachable } from "./mesh";
 
@@ -36,6 +37,10 @@ export interface RoomSessionOptions {
 	device?: DeviceIdentity;
 	/** What kind of device this is; by default guessed from the browser. */
 	kind?: DeviceKind;
+	/** Network and page events; by default the browser's. */
+	lifecycle?: Lifecycle;
+	/** Keeps the screen on during transfers; by default the browser's Wake Lock. */
+	wakeLock?: WakeLock;
 	/** Largest incoming file accepted, in bytes. */
 	maxBytes: number;
 	/**
@@ -54,11 +59,23 @@ export interface RoomSessionOptions {
  * others, and a direct WebRTC connection to each of them carries the pastes.
  */
 export function createRoomSession(options: RoomSessionOptions): RoomSession {
+	const lifecycle = options.lifecycle ?? browserLifecycle();
+	const wakeLock = options.wakeLock ?? createWakeLock();
+	/** Files arriving, by id: lets go of the screen when each is done. */
+	const arriving = new Map<string, () => void>();
 	const mesh = createPeerMesh({
 		maxBytes: options.maxBytes,
 		sendSignal: (to, data) => room.sendSignal(to, data),
 		onPaste: options.onPaste,
-		onProgress: options.onProgress,
+		onProgress: (progress) => {
+			const finished = progress.done || progress.failed;
+			if (!finished && !arriving.has(progress.id)) arriving.set(progress.id, wakeLock.hold());
+			if (finished) {
+				arriving.get(progress.id)?.();
+				arriving.delete(progress.id);
+			}
+			options.onProgress?.(progress);
+		},
 		iceServers: () => room.state.iceServers,
 		createConnection: options.createConnection,
 	});
@@ -66,11 +83,15 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		url: options.url,
 		name: options.name,
 		device: options.device ?? storedDevice(),
+		lifecycle,
 		kind: options.kind ?? guessDeviceKind(globalThis.navigator?.userAgent ?? ""),
 		openSocket: options.openSocket,
 		onSignal: (from, data) => mesh.handleSignal(from, data),
 		onPeers: (selfId, peers) => mesh.update(selfId, peers),
 	});
+	// Transfers won't survive the page being frozen or put away: stop them now and say so.
+	const stopFreeze = lifecycle.on("freeze", () => mesh.suspend());
+
 	const state: RoomSessionState = reactive({
 		get room() {
 			return room.state;
@@ -94,7 +115,12 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		},
 		async send(paste, onProgress, options) {
 			if (room.state.selfId === null) return "not-connected";
-			return mesh.send(paste, onProgress, options);
+			const release = wakeLock.hold();
+			try {
+				return await mesh.send(paste, onProgress, options);
+			} finally {
+				release();
+			}
 		},
 		cancel(id, peerId) {
 			mesh.cancel(id, peerId);
@@ -109,8 +135,11 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 			room.retryNow();
 		},
 		close() {
+			stopFreeze();
 			mesh.close();
 			room.close();
+			for (const release of arriving.values()) release();
+			arriving.clear();
 		},
 	};
 }

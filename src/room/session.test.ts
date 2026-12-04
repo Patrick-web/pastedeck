@@ -3,6 +3,9 @@ import type { Paste, TextPaste } from "../pastes/types";
 import { FakeSocket } from "../test/roomSocket";
 import { FakePeerConnection } from "../test/webrtc";
 import { createRoomSession } from "./session";
+import { fakeLifecycle } from "../test/lifecycle";
+import type { IncomingProgress } from "../transfer/receive";
+import { encodeChunk } from "../transfer/protocol";
 
 function setup() {
 	const sockets: FakeSocket[] = [];
@@ -223,6 +226,72 @@ describe("createRoomSession", () => {
 			{ id: first, type: "ack" },
 			{ id: second, type: "refused", reason: "invalid" },
 		]);
+	});
+
+	it("stops a file arriving when the page is about to freeze, saying why", async () => {
+		const life = fakeLifecycle();
+		const progress: IncomingProgress[] = [];
+		const sockets: FakeSocket[] = [];
+		createRoomSession({
+			url: "ws://localhost/ws/x",
+			name: "Laptop",
+			maxBytes: 1_000_000,
+			onPaste: () => true,
+			onProgress: (p) => progress.push(p),
+			lifecycle: life,
+			openSocket: (url) => {
+				const s = new FakeSocket(url);
+				sockets.push(s);
+				return s;
+			},
+			createConnection: () => new FakePeerConnection(),
+		});
+		const far = await connectToZz(() => sockets.at(-1) as FakeSocket);
+		const id = crypto.randomUUID();
+		far.send(JSON.stringify({ id, type: "file-meta", kind: "file", name: "a.pdf", mime: "application/pdf", size: 100_000, chunks: 2 }));
+		await vi.advanceTimersByTimeAsync(0);
+
+		life.emit("freeze");
+
+		expect(progress.at(-1)).toMatchObject({ id, failed: true, reason: "suspended" });
+	});
+
+	it("keeps the screen on while a file arrives or is sent, and lets it go after", async () => {
+		const holds: string[] = [];
+		const wakeLock = {
+			hold: () => {
+				holds.push("hold");
+				return () => holds.push("release");
+			},
+		};
+		const sockets: FakeSocket[] = [];
+		const session = createRoomSession({
+			url: "ws://localhost/ws/x",
+			name: "Laptop",
+			maxBytes: 1_000_000,
+			onPaste: () => true,
+			wakeLock,
+			lifecycle: fakeLifecycle(),
+			openSocket: (url) => {
+				const s = new FakeSocket(url);
+				sockets.push(s);
+				return s;
+			},
+			createConnection: () => new FakePeerConnection(),
+		});
+		const far = await connectToZz(() => sockets.at(-1) as FakeSocket);
+
+		const id = crypto.randomUUID();
+		far.send(JSON.stringify({ id, type: "file-meta", kind: "file", name: "a.pdf", mime: "application/pdf", size: 3, chunks: 1 }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(holds).toEqual(["hold"]);
+		far.send(encodeChunk(id, 0, new Uint8Array(3)));
+		far.send(JSON.stringify({ id, type: "file-end" }));
+		await vi.runAllTimersAsync();
+		expect(holds).toEqual(["hold", "release"]);
+
+		await session.send(text);
+		expect(holds).toEqual(["hold", "release", "hold", "release"]);
 	});
 
 	it("closes the room and every direct connection", async () => {

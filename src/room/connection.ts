@@ -2,6 +2,7 @@ import { reactive } from "vue";
 import { type DeviceKind, type IceServer, parseServerMessage, type PeerInfo, type SignalingError } from "../../shared/signaling";
 import { CLOSE_NOT_ALLOWED, CLOSE_REPLACED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
 import type { DeviceIdentity } from "./deviceKey";
+import { browserLifecycle, type Lifecycle } from "./lifecycle";
 
 /** The part of the browser's WebSocket that the room connection uses. */
 export interface RoomSocket {
@@ -39,6 +40,8 @@ export interface RoomState {
 	attempt: number;
 	/** The last error the room sent (for example "rate-limited"), until the next welcome. */
 	error: SignalingError | null;
+	/** The browser says there is no network. */
+	offline: boolean;
 }
 
 export interface RoomConnection {
@@ -61,6 +64,8 @@ export interface RoomConnectionOptions {
 	kind?: DeviceKind;
 	/** This device's key, so the room gives it the same id each time it joins. */
 	device?: DeviceIdentity;
+	/** Network and page events: reconnect at once when either comes back. */
+	lifecycle?: Lifecycle;
 	/** Connection details another device sent. Check them before use. */
 	onSignal: (from: string, data: Record<string, unknown>) => void;
 	/** Called whenever this device's id or the list of other devices changes. */
@@ -81,6 +86,7 @@ export function createRoomConnection({
 	name,
 	kind,
 	device,
+	lifecycle = browserLifecycle(),
 	onSignal,
 	onPeers = () => {},
 	openSocket = (u) => new WebSocket(u),
@@ -93,6 +99,7 @@ export function createRoomConnection({
 		refusal: null,
 		attempt: 0,
 		error: null,
+		offline: !lifecycle.online(),
 	});
 	let socket: RoomSocket;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -174,6 +181,22 @@ export function createRoomConnection({
 		onPeers(state.selfId, [...state.peers]);
 	}
 
+	/** The network or the page is back: don't wait out the backoff. */
+	function wake() {
+		if (state.status !== "reconnecting") return;
+		clearTimeout(retryTimer);
+		state.status = "connecting";
+		connect();
+	}
+	const stopListening = [
+		lifecycle.on("online", () => {
+			state.offline = false;
+			wake();
+		}),
+		lifecycle.on("offline", () => (state.offline = true)),
+		lifecycle.on("visible", wake),
+	];
+
 	connect();
 
 	return {
@@ -196,6 +219,7 @@ export function createRoomConnection({
 		close() {
 			state.status = "closed";
 			clearTimeout(retryTimer);
+			for (const stop of stopListening) stop();
 			socket.close(1000, "left the room");
 		},
 	};

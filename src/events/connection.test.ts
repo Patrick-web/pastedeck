@@ -3,12 +3,14 @@ import { newSecret } from "../../shared/eventIds";
 import { FakeSocket } from "../test/roomSocket";
 import { createEventConnection } from "./connection";
 import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
+import { fakeLifecycle } from "../test/lifecycle";
 
 let sockets: FakeSocket[];
 const socket = () => sockets.at(-1) as FakeSocket;
 const say = (message: object) => socket().receive(JSON.stringify(message));
 
 let received: unknown[][];
+let life = fakeLifecycle();
 let live: boolean[];
 let frames: ArrayBuffer[];
 
@@ -21,6 +23,7 @@ function connect(hostToken?: string) {
 			live.push(isLive);
 		},
 		onFrame: (frame) => frames.push(frame),
+		lifecycle: life,
 		openSocket: (url) => {
 			const s = new FakeSocket(url);
 			sockets.push(s);
@@ -34,6 +37,7 @@ beforeEach(() => {
 	received = [];
 	live = [];
 	frames = [];
+	life = fakeLifecycle();
 	vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
@@ -110,6 +114,23 @@ describe("event connection", () => {
 		connection.retryNow();
 		expect(sockets).toHaveLength(2);
 		expect(connection.state.status).toBe("connecting");
+	});
+
+	it("reconnects at once when the network or the page comes back, and says when offline", () => {
+		const connection = connect();
+		socket().open();
+		say({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+		socket().drop();
+
+		life.emit("offline");
+		expect(connection.state.offline).toBe(true);
+		life.emit("online");
+		expect(connection.state.offline).toBe(false);
+		expect(sockets).toHaveLength(2);
+
+		socket().drop();
+		life.emit("visible");
+		expect(sockets).toHaveLength(3);
 	});
 
 	it("counts reconnect attempts and can try again at once", () => {

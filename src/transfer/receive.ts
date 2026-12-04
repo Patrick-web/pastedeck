@@ -13,8 +13,11 @@ export interface Progress {
 	failed: boolean;
 	/** Files sent together share this id. */
 	batch?: string;
-	/** Why it failed, when known: the link to the sending device closed mid-file, or someone cancelled it. */
-	reason?: "disconnected" | "cancelled";
+	/**
+	 * Why it failed, when known: the link to the sending device closed
+	 * mid-file, someone cancelled it, or this page was put away (suspended).
+	 */
+	reason?: "disconnected" | "cancelled" | "suspended";
 }
 
 /** Progress of a file arriving from another device in a room: `from` is that device's id. */
@@ -40,7 +43,9 @@ export interface Receiver {
 	/** The link closed: report each file still arriving as failed ("disconnected"), then forget it. */
 	clear(): void;
 	/** Stop a file that is arriving and tell the sender ("refused", "cancelled"). False if no such file is arriving. */
-	cancel(id: string): boolean;
+	cancel(id: string, reason?: "cancelled" | "suspended"): boolean;
+	/** Stop every file arriving, as `cancel` does. */
+	cancelAll(reason?: "cancelled" | "suspended"): void;
 }
 
 interface Incoming {
@@ -167,13 +172,16 @@ export function createReceiver({
 				handleChunk(data);
 			}
 		},
-		cancel(id) {
+		cancel(id, reason = "cancelled") {
 			const transfer = incoming.get(id);
 			if (!transfer) return false;
 			incoming.delete(id);
-			report(transfer, { failed: true, reason: "cancelled" });
+			report(transfer, { failed: true, reason });
 			refuse(id, "cancelled");
 			return true;
+		},
+		cancelAll(reason = "cancelled") {
+			for (const id of [...incoming.keys()]) this.cancel(id, reason);
 		},
 		clear() {
 			const cut = [...incoming.values()];
