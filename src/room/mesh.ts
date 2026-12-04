@@ -144,7 +144,8 @@ export function createPeerMesh({
 	function resetAttempts(peerId: string) {
 		attempts.delete(peerId);
 		if (peerId in state.unreachable) {
-			const { [peerId]: _gone, ...rest } = state.unreachable;
+			const rest = { ...state.unreachable };
+			delete rest[peerId];
 			state.unreachable = rest;
 		}
 	}
