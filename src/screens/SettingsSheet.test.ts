@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import SettingsSheet from "./SettingsSheet.vue";
 import { themeSettings } from "../design/applyTheme";
+import { DEFAULT_THEME } from "../design/theme";
 import { guessDeviceName } from "../room/device";
 
 const GUESS = guessDeviceName(navigator.userAgent);
@@ -128,7 +129,7 @@ describe("SettingsSheet", () => {
 		await wrapper.find("[data-test=confirm-forget]").trigger("click");
 		await flushPromises();
 
-		expect(themeSettings.theme).toBe("mono");
+		expect(themeSettings.theme).toBe(DEFAULT_THEME.theme);
 		expect(localStorage.length).toBe(0);
 		expect(wrapper.emitted("device-name")).toEqual([[GUESS]]);
 		expect(wrapper.emitted("last-room")).toEqual([[null]]);

@@ -56,7 +56,7 @@
           <button v-if="!state.host" type="button" class="event-btn pd-caps" data-test="leave-event" @click="leave">Leave</button>
         </header>
 
-        <div class="stage-box pd-grid">
+        <div class="stage-box">
           <EventStage variant="line" centre-label="You" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
             :kept="kept" :live-files="liveFiles" :upload="upload" :refused-key="refusedKey" />
         </div>
@@ -679,14 +679,15 @@ h1 {
   cursor: pointer;
 }
 /* The board as one thin row: you, the locker with its kept count, who's connected. */
+/* Lined up with the title above it (.bar's padding), on the plain page: a grid pattern in a strip this thin reads as bars */
 .stage-box {
   position: relative;
   flex: none;
   height: 44px;
-  margin: 6px var(--gutter) 0;
+  margin: 6px var(--pd-size-margin, 16px) 0;
 }
 .expanded .stage-box {
-  margin-top: 10px;
+  margin: 10px 28px 0 32px;
 }
 /* The feed sits on a faint circuit board (pd-circuit) so the posts stand off it; the board stays still as they scroll. */
 .feed {

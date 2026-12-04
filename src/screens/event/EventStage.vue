@@ -19,7 +19,7 @@
         </g>
 
         <!-- Bus to the audience: lights once when a post lands -->
-        <polyline class="bus" :class="{ lit: bump }" :points="busPoints" />
+        <polyline v-if="leds.length" class="bus" :class="{ lit: bump }" :points="busPoints" />
 
         <!-- Audience: one LED per seat, in a fixed order, no names -->
         <g class="leds" :class="{ glint }">
@@ -122,7 +122,8 @@ export default defineComponent({
     /** LEDs to draw: one per seat, except the line strip, which shows only who's connected (at least one, unlit, when nobody is). */
     seats(): number {
       if (this.variant !== "line") return Math.max(1, this.capacity);
-      return Math.max(1, this.expired ? 0 : Math.min(this.count, this.capacity));
+      // The line strip shows only who's connected: none yet, nothing drawn.
+      return this.expired ? 0 : Math.min(this.count, this.capacity);
     },
     L(): BoardLayout | null {
       if (this.box.w <= 0 || this.box.h <= 0) return null;

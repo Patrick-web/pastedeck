@@ -6,9 +6,10 @@ const env = { systemDark: false, contrastMore: false, pointer: "fine" as const }
 const store = (value: string | null) => ({ getItem: () => value });
 
 describe("theme settings", () => {
-	it("defaults to black and white, following the system's light or dark", () => {
+
+	it("starts in colour: Signature in blue, following the system's light or dark", () => {
+		expect(DEFAULT_THEME).toEqual({ theme: "hue", scheme: "system", hue: 240 });
 		expect(loadThemeSettings(store(null))).toEqual(DEFAULT_THEME);
-		expect(DEFAULT_THEME.theme).toBe("mono");
 		expect(resolveScheme(DEFAULT_THEME, true)).toBe("dark");
 		expect(resolveScheme(DEFAULT_THEME, false)).toBe("light");
 	});

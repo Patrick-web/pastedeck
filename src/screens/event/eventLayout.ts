@@ -59,7 +59,7 @@ export function layoutBoard(w: number, h: number, variant: BoardVariant, capacit
 		const label = { x: host.x - size / 2, y: y + size / 2 + 6, w: locker.x + size / 2 - (host.x - size / 2), h: labelH };
 		const gx = locker.x + size / 2 + 22;
 		const region = { w: Math.max(10, w - pad - gx), h: Math.max(10, h - 2 * pad) };
-		const g = ledGrid(capacity, region.w, region.h, line ? 7 : 14);
+		const g = ledGrid(capacity, region.w, region.h, line ? 12 : 14);
 		const led = { x: gx, y: pad + (region.h - g.rows * g.cell) / 2, cell: g.cell, cols: g.cols };
 		return { row, size, host, locker, label, font, led, bus: [{ x: locker.x + size / 2 + 4, y }, { x: gx - 4, y }] };
 	}

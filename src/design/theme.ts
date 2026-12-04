@@ -140,7 +140,8 @@ export interface ThemeSettings {
   hue: number;
 }
 
-export const DEFAULT_THEME: ThemeSettings = { theme: "mono", scheme: "system", hue: 0 };
+/** New devices start in colour: Signature in blue, light or dark like the system. */
+export const DEFAULT_THEME: ThemeSettings = { theme: "hue", scheme: "system", hue: 240 };
 
 /** The light/dark a theme ends up in: fixed by Graphite, Phosphor and Paper, else the setting or the system's. */
 export function resolveScheme(settings: ThemeSettings, systemDark: boolean): Scheme {
