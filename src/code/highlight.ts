@@ -1,15 +1,17 @@
 import type { Directive } from "vue";
-import type { HLJSApi } from "highlight.js";
+import "./code.css";
 
 /**
- * Code highlighting, loaded on first use: highlight.js with its "common" set of
- * about 36 popular languages comes as its own chunk the first time a code paste
- * is shown, so it isn't part of the app's first download.
+ * Code highlighting, loaded on first use: highlight.js with 21 languages (languages.ts)
+ * comes as its own chunk the first time a code paste is shown, so it isn't part of the
+ * app's first download. Colours come from the theme (code.css, codeColors.ts).
  */
-let loading: Promise<HLJSApi> | null = null;
+type Highlighter = typeof import("./languages").default;
 
-function loadHighlighter(): Promise<HLJSApi> {
-	loading ??= import("highlight.js/lib/common").then((module) => module.default);
+let loading: Promise<Highlighter> | null = null;
+
+function loadHighlighter(): Promise<Highlighter> {
+	loading ??= import("./languages").then((module) => module.default);
 	return loading;
 }
 

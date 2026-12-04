@@ -1,0 +1,56 @@
+/* highlight.js token classes → the theme's code colours (src/design/codeColors.ts). */
+.hljs-keyword,
+.hljs-built_in,
+.hljs-literal,
+.hljs-selector-tag {
+  color: var(--pd-code-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-template-tag,
+.hljs-symbol {
+  color: var(--pd-code-string);
+}
+.hljs-number,
+.hljs-variable.constant_,
+.hljs-bullet {
+  color: var(--pd-code-number);
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--pd-code-comment);
+  font-style: italic;
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section {
+  color: var(--pd-code-title);
+}
+.hljs-type,
+.hljs-title.class_,
+.hljs-class .hljs-title {
+  color: var(--pd-code-type);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-name,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--pd-code-attr);
+}
+.hljs-meta,
+.hljs-doctag,
+.hljs-template-variable {
+  color: var(--pd-code-meta);
+}
+.hljs-deletion {
+  color: var(--pd-color-danger);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}

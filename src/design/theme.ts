@@ -17,6 +17,7 @@
  *
  * Status colours stay in every theme so errors still read as errors.
  */
+import { codeColors, codeVariables } from "./codeColors";
 import { cssVariables, skinTokens, type ColorSet, type Scheme, type SkinTokens } from "./tokens";
 
 export interface TerminalTheme {
@@ -199,7 +200,7 @@ export function themeVariables(
   const scheme = resolveScheme(settings, env.systemDark);
   const tokens = skinTokens("signature", { scheme, hue: settings.hue, contrastMore: env.contrastMore, pointer: env.pointer });
   const theme = themeFor(settings.theme, scheme, tokens);
-  return { ...cssVariables(terminalTokens(tokens, theme)), ...hierarchyVars(theme) };
+  return { ...cssVariables(terminalTokens(tokens, theme)), ...hierarchyVars(theme), ...codeVariables(codeColors(settings.theme, scheme, settings.hue)) };
 }
 
 const KEY = "pd-theme";
