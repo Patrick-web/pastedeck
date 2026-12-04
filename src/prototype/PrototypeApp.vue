@@ -17,6 +17,11 @@
           <option v-for="(label, key) in MODES" :key="key" :value="key">{{ label }}</option>
         </select>
       </label>
+      <label>Layout
+        <select v-model="layoutState.layout" data-test="layout">
+          <option v-for="(label, key) in LAYOUTS" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </label>
       <fieldset class="details">
         <legend>Board details <small>(B toggles all)</small></legend>
         <span class="all">
@@ -106,6 +111,7 @@ import { createEvent, endEvent, EVENT_SCENARIOS, hostPosts, loadEventScenario, p
 import OrbitRoom from "./concepts/OrbitRoom.vue";
 import OrbitEvent from "./concepts/OrbitEvent.vue";
 import SettingsScreen from "./concepts/orbit/SettingsScreen.vue";
+import { LAYOUTS, layoutState, type Layout } from "./layout";
 import { DETAIL_GROUPS, DETAIL_ORDER, details, detailsAttr, readDetails, writeDetails } from "./details";
 
 const MODES = { room: "Room", host: "Event: host", presenter: "Event: projector", attendee: "Event: attendee", settings: "Settings" } as const;
@@ -144,11 +150,12 @@ const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T)
 
 export default defineComponent({
   components: { OrbitRoom, OrbitEvent, SettingsScreen },
-  setup: () => ({ DETAIL_GROUPS, details, detailsAttr, THEMES, themeState, SCENARIOS, EVENT_SCENARIOS, MODES, HUES, joinDevice, receive, dropConnection, peopleJoin, peopleLeave, hostPosts, reloadHistory, endEvent }),
+  setup: () => ({ LAYOUTS, layoutState, DETAIL_GROUPS, details, detailsAttr, THEMES, themeState, SCENARIOS, EVENT_SCENARIOS, MODES, HUES, joinDevice, receive, dropConnection, peopleJoin, peopleLeave, hostPosts, reloadHistory, endEvent }),
   data() {
     // Orbit's default is black and white; other themes are opt-in.
     themeState.theme = pick<ThemeId>("theme", THEME_ORDER, "mono");
     readDetails(params.get("details"));
+    layoutState.layout = pick<Layout>("layout", Object.keys(LAYOUTS) as Layout[], "feed");
     const room = createRoom();
     const scenario = pick<Scenario>("scenario", Object.keys(SCENARIOS) as Scenario[], "busy");
     loadScenario(room, scenario);
@@ -225,6 +232,7 @@ export default defineComponent({
     hue: "sync",
     "themeState.theme": "sync",
     details: { handler: "sync", deep: true },
+    "layoutState.layout": "sync",
   },
   mounted() {
     addEventListener("resize", () => {
@@ -296,6 +304,7 @@ export default defineComponent({
         hue: String(this.hue),
         theme: themeState.theme,
         details: writeDetails(),
+        layout: layoutState.layout,
         scenario: this.scenario,
         mode: this.mode,
         event: this.eventScenario,
