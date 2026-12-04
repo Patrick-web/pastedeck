@@ -53,6 +53,14 @@ describe("handleRequest", () => {
 		expect((await handleRequest(request, env)).status).toBe(403);
 	});
 
+	it("always allows the page this Worker serves, wherever it is deployed", async () => {
+		const { env, roomsAsked } = fakeEnv("http://localhost:5173");
+
+		await handleRequest(wsRequest(`/ws/${CODE}`), env);
+
+		expect(roomsAsked).toEqual([CODE]);
+	});
+
 	it("allows the local dev server when it is configured", async () => {
 		const { env, roomsAsked } = fakeEnv();
 

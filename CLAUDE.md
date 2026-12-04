@@ -26,7 +26,7 @@ bun run deploy      # build, then wrangler deploy
 
 To check a change, run `bun run check`, then test it by hand in `bun run dev`. There is no formatter config. The package is ESM (`"type": "module"`), so config files use `export default`.
 
-For local development run both `bun run dev` and `bun run worker:dev`: Vite proxies `/ws` to the Worker on :8787. The Worker (`wrangler.jsonc`) serves `dist/` as static assets with single-page-app fallback and runs Worker code only for `/ws/*`. `ALLOWED_ORIGINS` lists the pages that may open a room; add the production domain before deploying.
+For local development run both `bun run dev` and `bun run worker:dev`: Vite proxies `/ws` to the Worker on :8787. The Worker (`wrangler.jsonc`) serves `dist/` as static assets with single-page-app fallback and runs Worker code only for `/ws/*`. Pages the Worker serves itself may always open a room; `ALLOWED_ORIGINS` adds others (the Vite dev server).
 
 ## TypeScript migration
 

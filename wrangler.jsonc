@@ -18,7 +18,7 @@
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
 	"vars": {
-		// Pages allowed to open a room. Add the production domain before deploying (step 8).
-		"ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:8787"
+		// Other pages allowed to open a room, besides the ones this Worker serves itself.
+		"ALLOWED_ORIGINS": "http://localhost:5173"
 	}
 }
