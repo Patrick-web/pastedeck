@@ -1,5 +1,6 @@
 import { hashToken } from "../shared/eventIds";
-import { type EndReason, type EventFiles, type EventItem, type EventServerMessage, type EventState, parseEventClientMessage } from "../shared/eventMessages";
+import { type EndReason, type EventFiles, type EventItem, type EventServerMessage, type EventState, parseEventClientMessage, type StorageUse } from "../shared/eventMessages";
+import { encryptedSize } from "../shared/eventFiles";
 import { parseLiveFrame } from "../shared/liveFrames";
 
 export type { EventItem };
@@ -34,6 +35,8 @@ export interface EventMeta {
 	takenDown?: true;
 	/** Set when it expires: why it ended. */
 	endReason?: EndReason;
+	/** From the host's browser: opens only with the event's key, so attendees can check their link. */
+	keyCheck?: string;
 }
 
 export interface EventStore {
@@ -53,6 +56,8 @@ export interface EventStore {
 	setLiveRate(rate: RateState): void;
 	/** Count live file bytes relayed by this event; returns the new total. */
 	addLiveBytes(bytes: number): number;
+	/** Encrypted bytes reserved by the event's stored files. */
+	getStoredBytes(): number;
 }
 
 /** What the event remembers about one connection (stored on the WebSocket). */
@@ -162,7 +167,17 @@ export async function onEventMessage(
 		}
 		sender.state = { ...sender.state, joined: true, host };
 		const attendees = attendeeCount(everyone);
-		sender.send({ type: "welcome", host, state: meta.state, expiresAt: meta.expiresAt, attendees, plan: meta.plan, files: store.files });
+		sender.send({
+			type: "welcome",
+			host,
+			state: meta.state,
+			expiresAt: meta.expiresAt,
+			attendees,
+			plan: meta.plan,
+			files: store.files,
+			...(host ? { storage: storageUse(store, meta) } : {}),
+			...(meta.keyCheck !== undefined ? { keyCheck: meta.keyCheck } : {}),
+		});
 		for (const items of historyChunks(store.getItems())) sender.send({ type: "items", items });
 		if (!host) broadcast(everyone, sender, { type: "count", attendees });
 		return;
@@ -182,7 +197,7 @@ export async function onEventMessage(
 		return;
 	}
 	if (meta.state !== "live" || expired) {
-		sender.send({ type: "error", error: "event-ended" });
+		sender.send({ type: "error", error: "event-ended", ...(message.type === "post" ? { id: message.item.id } : {}) });
 		return;
 	}
 	if (message.type === "end") {
@@ -199,12 +214,13 @@ export async function onEventMessage(
 	}
 	if (message.type === "post") {
 		const items = store.getItems();
-		if (items.some((item) => item.id === message.item.id)) {
-			sender.send({ type: "error", error: "bad-message" });
+		const id = message.item.id;
+		if (items.some((item) => item.id === id)) {
+			sender.send({ type: "error", error: "bad-message", id });
 			return;
 		}
 		if (items.length >= planLimits(meta.plan).maxPosts) {
-			sender.send({ type: "error", error: "too-many-posts" });
+			sender.send({ type: "error", error: "too-many-posts", id });
 			return;
 		}
 		const item: EventItem = { ...message.item, at: now };
@@ -282,9 +298,33 @@ export function onEventFrame(sender: EventConnection, data: ArrayBuffer, everyon
 	if (store.addLiveBytes(0) + data.byteLength > planLimits(meta.plan).maxEventStorage) {
 		return sender.send({ type: "error", error: "too-big" });
 	}
-	store.addLiveBytes(data.byteLength);
+	const before = store.addLiveBytes(0);
+	const after = store.addLiveBytes(data.byteLength);
+	// The host's meter moves each MiB, not on every frame.
+	if (Math.floor(after / STORAGE_STEP) !== Math.floor(before / STORAGE_STEP)) tellHostStorage(everyone, store);
 	const frame = new Uint8Array(data);
 	for (const conn of everyone) if (conn !== sender && conn.state.joined) conn.sendBinary(frame);
+}
+
+const STORAGE_STEP = 1024 * 1024;
+
+/**
+ * How much of the event's file storage is used, as its limit is checked:
+ * encrypted sizes of stored files, or the bytes relayed live.
+ */
+function storageUse(store: EventStore, meta: EventMeta): StorageUse {
+	const { maxEventStorage } = planLimits(meta.plan);
+	return store.files === "live"
+		? { used: store.addLiveBytes(0), limit: maxEventStorage }
+		: { used: store.getStoredBytes(), limit: encryptedSize(maxEventStorage) };
+}
+
+/** Tell the host's connections how much storage is used (after a file takes space). */
+export function tellHostStorage(everyone: EventConnection[], store: EventStore): void {
+	const meta = store.getMeta();
+	if (!meta) return;
+	const use = storageUse(store, meta);
+	for (const conn of everyone) if (conn.state.joined && conn.state.host) conn.send({ type: "storage", ...use });
 }
 
 /** A connection closed. `others` excludes it. */

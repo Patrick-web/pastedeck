@@ -527,6 +527,7 @@ describe("EventScreen attendee", () => {
 			received: 0,
 			file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 4 * 1024 * 1024 },
 			live: true,
+			at: 1,
 		};
 		session.files.push(file, { ...file, id: crypto.randomUUID(), status: "waiting", live: false });
 		await flushPromises();

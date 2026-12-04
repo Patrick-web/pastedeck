@@ -39,6 +39,12 @@ export type EventClientMessage =
 	/** Host: delete everything now. */
 	| { type: "delete" };
 
+/** How much of an event's file storage is used: what its limit is checked against. */
+export interface StorageUse {
+	used: number;
+	limit: number;
+}
+
 export type EventError =
 	| "bad-message"
 	| "too-big"
@@ -53,15 +59,18 @@ export type EventError =
 
 /** Event → browser. */
 export type EventServerMessage =
-	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number; /** The event's plan (shared/plans.ts); limits come from it. */ plan?: string; /** "live": no file storage, files go only to who is connected (shared/liveFrames.ts). */ files?: EventFiles; /** Expired events: why. */ reason?: EndReason }
+	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number; /** The event's plan (shared/plans.ts); limits come from it. */ plan?: string; /** "live": no file storage, files go only to who is connected (shared/liveFrames.ts). */ files?: EventFiles; /** Expired events: why. */ reason?: EndReason; /** To the host only. */ storage?: StorageUse; /** Opens only with the event's key (src/events/crypto.ts). */ keyCheck?: string }
 	| { type: "count"; attendees: number }
+	/** To the host only: bytes the event's files use, of its plan's limit (both as the event counts them). */
+	| ({ type: "storage" } & StorageUse)
 	/** The event ended or expired. */
 	| { type: "state"; state: EventState; expiresAt: number; /** When expired: why. */ reason?: EndReason }
 	/** One new post. */
 	| { type: "item"; item: EventItem }
 	/** Part of the history, sent after the welcome. */
 	| { type: "items"; items: EventItem[] }
-	| { type: "error"; error: EventError };
+	/** `id`: the post the refusal is about, when it is about one. */
+	| { type: "error"; error: EventError; id?: string };
 
 const STATES: readonly EventState[] = ["live", "ended", "expired"];
 const ERRORS: readonly EventError[] = [
@@ -104,7 +113,10 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 	if (!value) return null;
 	switch (value.type) {
 		case "welcome": {
-			const { host, state, expiresAt, attendees, plan, files, reason } = value;
+			const { host, state, expiresAt, attendees, plan, files, reason, storage, keyCheck } = value;
+			if (keyCheck !== undefined && !isKeyCheck(keyCheck)) return null;
+			const use = storage === undefined ? undefined : readStorage(storage);
+			if (use === null) return null;
 			if (files !== undefined && files !== "stored" && files !== "live") return null;
 			if (reason !== undefined && !END_REASONS.includes(reason as EndReason)) return null;
 			if (typeof host !== "boolean" || !STATES.includes(state as EventState)) return null;
@@ -119,7 +131,13 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 				...(plan !== undefined ? { plan } : {}),
 				...(files !== undefined ? { files } : {}),
 				...(reason !== undefined ? { reason: reason as EndReason } : {}),
+				...(use ? { storage: use } : {}),
+				...(keyCheck !== undefined ? { keyCheck } : {}),
 			};
+		}
+		case "storage": {
+			const use = readStorage(value);
+			return use ? { type: "storage", ...use } : null;
 		}
 		case "item": {
 			const item = readItem(value.item);
@@ -141,8 +159,11 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 			};
 		case "count":
 			return isCount(value.attendees) ? { type: "count", attendees: value.attendees } : null;
-		case "error":
-			return ERRORS.includes(value.error as EventError) ? { type: "error", error: value.error as EventError } : null;
+		case "error": {
+			if (!ERRORS.includes(value.error as EventError)) return null;
+			const error = value.error as EventError;
+			return isItemId(value.id) ? { type: "error", error, id: value.id } : { type: "error", error };
+		}
 		default:
 			return null;
 	}
@@ -164,6 +185,17 @@ function isItemData(value: unknown): value is string {
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readStorage(value: unknown): StorageUse | null {
+	if (typeof value !== "object" || value === null) return null;
+	const { used, limit } = value as Record<string, unknown>;
+	return isCount(used) && isCount(limit) ? { used, limit } : null;
+}
+
+/** A key check (src/events/crypto.ts makeKeyCheck): base64url, short. */
+export function isKeyCheck(value: unknown): value is string {
+	return typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 }
 
 function isCount(value: unknown): value is number {

@@ -1,6 +1,7 @@
 import { hashToken, isEventId, newSecret } from "../../shared/eventIds";
 import type { EventLink } from "./links";
 import { namedEvent } from "./nameKey";
+import { importEventKey, makeKeyCheck } from "./crypto";
 import { normalizePhrase } from "../../shared/phrase";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -28,6 +29,7 @@ export async function createEvent(
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
 				hostHash: await hashToken(hostToken),
+				keyCheck: await makeKeyCheck(await importEventKey(key)),
 				...(named ? { eventId: named.eventId } : {}),
 				...(turnstileToken ? { turnstileToken } : {}),
 			}),

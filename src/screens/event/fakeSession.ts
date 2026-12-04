@@ -19,8 +19,9 @@ export function fakeEventSession({
 	result = "sent",
 	progress = [],
 	unreadable = 0,
+	wrongKey = false,
 	...state
-}: Partial<EventConnectionState> & { connected?: boolean; result?: PostResult; progress?: number[]; unreadable?: number } = {}): FakeEventSession {
+}: Partial<EventConnectionState> & { connected?: boolean; result?: PostResult; progress?: number[]; unreadable?: number; wrongKey?: boolean } = {}): FakeEventSession {
 	const session: FakeEventSession = {
 		state: reactive<EventConnectionState>({
 			status: "connected",
@@ -35,10 +36,12 @@ export function fakeEventSession({
 			attempt: 0,
 			endReason: null,
 			offline: false,
+			storage: null,
 			...state,
 		}),
 		files: reactive<RemoteFile[]>([]),
 		unreadable,
+		wrongKey,
 		sent: [],
 		calls: [],
 		onProgress: () => {},

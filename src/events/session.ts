@@ -6,7 +6,7 @@ import type { RoomSocket } from "../room/connection";
 import { createEventConnection, type EventConnectionState, type PostOutcome } from "./connection";
 import { fromBase64Url } from "../../shared/eventIds";
 import { planLimits } from "../../shared/plans";
-import { decryptJson, encryptJson, importEventKey } from "./crypto";
+import { decryptJson, encryptJson, importEventKey, keyMatches } from "./crypto";
 import { type DownloadError, downloadEventFile } from "./download";
 import { decryptChunk, encryptChunk, newFileSecrets } from "./fileCrypto";
 import { LIVE_CHUNK_BYTES, liveChunkCount, liveFrame, parseLiveFrame } from "../../shared/liveFrames";
@@ -33,6 +33,8 @@ export interface RemoteFile {
 	file: UploadedFile;
 	/** Shared live only: it reaches devices connected while it's sent, and isn't kept. */
 	live: boolean;
+	/** When the event got the post (its own clock). */
+	at: number;
 	/** Why the last download failed (stored files). */
 	error?: DownloadError;
 }
@@ -48,6 +50,8 @@ export interface EventSession extends PasteChannel {
 	readonly files: RemoteFile[];
 	/** Posts that couldn't be decrypted with this link's key (a wrong or cut-short link). */
 	readonly unreadable: number;
+	/** The event says this link's key isn't its key: nothing will open. Known on joining. */
+	readonly wrongKey: boolean;
 	/** Download and decrypt a posted file; it then arrives through onPaste. */
 	download(id: string): Promise<void>;
 	/** Stop a download in progress; the file can be downloaded again later. */
@@ -67,7 +71,8 @@ export interface EventSessionOptions {
 	/** Largest file accepted, in bytes. */
 	maxBytes: number;
 	/** A post decrypted and checked, ready to show. */
-	onPaste: (paste: Paste) => void;
+	/** `at`: when the event got the post (its own clock). */
+	onPaste: (paste: Paste, at: number) => void;
 	openSocket?: (url: string) => RoomSocket;
 	fetcher?: Fetch;
 	/** Pause between live file frames, to stay under the event's rate limit (64 a second). */
@@ -92,13 +97,14 @@ export function createEventSession({
 	const files = reactive<RemoteFile[]>([]);
 	/** Posts that didn't decrypt with this link's key. */
 	const unreadable = ref(0);
+	const wrongKey = ref(false);
 	/** Files this device posted, shown from memory when the event echoes them back. */
 	const sentFiles = new Map<string, Paste>();
 
-	function show(raw: Record<string, unknown>) {
+	function show(raw: Record<string, unknown>, at: number) {
 		// Never show a post without checking it, as with anything from another device.
 		const paste = readIncomingPaste({ ...raw, live_paste: true }, { maxBytes });
-		if (paste) onPaste(paste);
+		if (paste) onPaste(paste, at);
 	}
 
 	/** Downloads in progress, by file id: how to stop each. */
@@ -136,7 +142,7 @@ export function createEventSession({
 			file_type: remote.mime,
 			file_size: remote.size,
 			file_buffer: bytes.buffer,
-		});
+		}, remote.at);
 	}
 	// Decrypting is async: chain it so posts are shown in the order they arrived.
 	let queue = Promise.resolve();
@@ -181,7 +187,7 @@ export function createEventSession({
 			file_type: remote.mime,
 			file_size: remote.size,
 			file_buffer: plain.buffer,
-		});
+		}, remote.at);
 	}
 
 	async function reveal(item: EventItem, live: boolean) {
@@ -194,16 +200,16 @@ export function createEventSession({
 		if (typeof value !== "object" || Array.isArray(value)) return;
 		const fields = value as Record<string, unknown>;
 		if (fields.paste_type !== "image" && fields.paste_type !== "file") {
-			show({ ...fields, id: item.id });
+			show({ ...fields, id: item.id }, item.at);
 			return;
 		}
 		const mine = sentFiles.get(item.id);
 		if (mine) {
 			sentFiles.delete(item.id);
-			show({ ...mine });
+			show({ ...mine }, item.at);
 			return;
 		}
-		const remote = readRemoteFile(item.id, fields, maxBytes);
+		const remote = readRemoteFile(item.id, fields, maxBytes, item.at);
 		if (!remote || files.some((f) => f.id === remote.id)) return;
 		if (remote.live) {
 			// A live file only reaches devices connected while it's sent: from history, it's gone.
@@ -235,6 +241,12 @@ export function createEventSession({
 			for (const item of items) postIds.add(item.id);
 			for (const item of items) queue = queue.then(() => reveal(item, live)).catch(() => {});
 		},
+		onKeyCheck: (check) => {
+			void keyPromise.then((key) => keyMatches(key, check)).then(
+				(matches) => (wrongKey.value = !matches),
+				() => (wrongKey.value = true),
+			);
+		},
 		// Same queue as posts: a file's pieces wait for its post to be decrypted.
 		onFrame: (frame) => {
 			queue = queue.then(() => receiveFrame(frame)).catch(() => {});
@@ -265,6 +277,9 @@ export function createEventSession({
 		files,
 		get unreadable() {
 			return unreadable.value;
+		},
+		get wrongKey() {
+			return wrongKey.value;
 		},
 		download,
 		cancelDownload(id: string) {
@@ -360,7 +375,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** Check a file post's details. Copies only known fields. */
-function readRemoteFile(id: string, fields: Record<string, unknown>, maxBytes: number): RemoteFile | null {
+function readRemoteFile(id: string, fields: Record<string, unknown>, maxBytes: number, at: number): RemoteFile | null {
 	const { paste_type: kind, file_name: name, file_type: mime, file_size: size, file } = fields;
 	if (kind !== "image" && kind !== "file") return null;
 	if (typeof name !== "string" || !name || typeof mime !== "string") return null;
@@ -380,5 +395,6 @@ function readRemoteFile(id: string, fields: Record<string, unknown>, maxBytes: n
 		received: 0,
 		file: { fileId, prefix, size },
 		live: live === true,
+		at,
 	};
 }

@@ -161,7 +161,7 @@ export default defineComponent({
         link,
         maxBytes: MAX_SEND_BYTES,
         // The session has already decrypted and checked it with readIncomingPaste.
-        onPaste: (paste) => this.timeline.addReceived(paste, "host", "Host"),
+        onPaste: (paste, at) => this.timeline.addReceived(paste, "host", "Host", at),
       });
       this.event = { link, session: markRaw(session) };
       if (this.reportEmail === null) void loadPublicConfig().then(({ reportEmail }) => (this.reportEmail = reportEmail));

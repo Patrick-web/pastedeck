@@ -47,6 +47,14 @@ describe("received pastes", () => {
 		expect(timeline.items[1]?.delivery).toBeUndefined();
 	});
 
+	it("keeps the time an event post was made, when the event gives one", () => {
+		const { timeline } = setup();
+
+		timeline.addReceived(text("a"), "host", "Host", 42);
+
+		expect(timeline.items[0]).toMatchObject({ id: "a", at: 42 });
+	});
+
 	it("shows a paste only once if it arrives twice", () => {
 		const { timeline, urls } = setup();
 

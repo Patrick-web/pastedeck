@@ -5,22 +5,27 @@ import { planLimits } from "../../shared/plans";
 import { type FilePaste, isFilePaste, type Paste } from "../pastes/types";
 import { FakeSocket } from "../test/roomSocket";
 import { fakeFileServer } from "../test/eventFiles";
-import { decryptJson, encryptJson, importEventKey } from "./crypto";
+import { decryptJson, encryptJson, importEventKey, makeKeyCheck } from "./crypto";
 import { createEventSession } from "./session";
 
 const link = { eventId: newEventId(), key: newSecret(), hostToken: newSecret() };
 let sockets: FakeSocket[];
 let received: Paste[];
+/** When each received post was made, by paste id. */
+let times: Map<string, number | undefined>;
 let server: ReturnType<typeof fakeFileServer>;
 const socket = () => sockets.at(-1) as FakeSocket;
 const say = (message: object) => socket().receive(JSON.stringify(message));
 
-function open(host = true, files: "stored" | "live" = "stored", name?: string) {
+function open(host = true, files: "stored" | "live" = "stored", name?: string, keyCheck?: string) {
 	const session = createEventSession({
 		url: "ws://x/ws/event/abc",
 		link: { ...(host ? link : { eventId: link.eventId, key: link.key }), ...(name ? { name } : {}) },
 		maxBytes: 1_000_000,
-		onPaste: (paste) => received.push(paste),
+		onPaste: (paste, at) => {
+			received.push(paste);
+			times.set(paste.id, at);
+		},
 		fetcher: server.fetcher,
 		openSocket: (url) => {
 			const s = new FakeSocket(url);
@@ -34,7 +39,7 @@ function open(host = true, files: "stored" | "live" = "stored", name?: string) {
 		frameGapMs: 0,
 	});
 	socket().open();
-	say({ type: "welcome", host, state: "live", expiresAt: 1, attendees: 0, files });
+	say({ type: "welcome", host, state: "live", expiresAt: 1, attendees: 0, files, ...(keyCheck ? { keyCheck } : {}) });
 	return session;
 }
 
@@ -44,6 +49,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 beforeEach(() => {
 	sockets = [];
 	received = [];
+	times = new Map();
 	server = fakeFileServer();
 });
 
@@ -70,6 +76,16 @@ describe("event session", () => {
 		await settle();
 
 		expect(received).toEqual([{ id, paste_type: "code", text_content: "ls -la", live_paste: true }]);
+	});
+
+	it("passes on when the event got each post, for text and files alike", async () => {
+		open(false);
+		const key = await importEventKey(link.key);
+		const id = crypto.randomUUID();
+		say({ type: "items", items: [{ id, data: await encryptJson(key, { paste_type: "text", text_content: "hi" }), at: 1234 }] });
+		await settle();
+
+		expect(times.get(id)).toBe(1234);
 	});
 
 	it("drops posts it can't decrypt or that aren't valid pastes", async () => {
@@ -115,6 +131,18 @@ describe("event session", () => {
 
 		expect(await host.send(text("too late"))).toBe("ended");
 		expect(host.state.notice).toBe("");
+	});
+
+	it("knows at once when the link's key isn't the event's, before any post", async () => {
+		const right = await makeKeyCheck(await importEventKey(link.key));
+		const session = open(false, "stored", undefined, right);
+		await settle();
+		expect(session.wrongKey).toBe(false);
+
+		const other = await makeKeyCheck(await importEventKey(newSecret()));
+		const wrong = open(false, "stored", undefined, other);
+		await settle();
+		expect(wrong.wrongKey).toBe(true);
 	});
 
 	it("counts posts it can't open, so a link with the wrong key doesn't just look empty", async () => {
@@ -257,13 +285,14 @@ describe("event session", () => {
 			const paste = filePaste(3000);
 			const { posted } = await hostPosts(paste);
 			const attendee = open(false);
-			say({ type: "item", item: { ...posted.item, at: 1 } });
+			say({ type: "item", item: { ...posted.item, at: 777 } });
 			await vi.waitFor(() => expect(attendee.files).toHaveLength(1));
 
-			expect(attendee.files).toMatchObject([{ id: paste.id, name: "talk.pdf", size: 3000, status: "waiting" }]);
+			expect(attendee.files).toMatchObject([{ id: paste.id, name: "talk.pdf", size: 3000, status: "waiting", at: 777 }]);
 			expect(received).toEqual([]);
 
 			await attendee.download(paste.id);
+			expect(times.get(paste.id)).toBe(777);
 
 			expect(attendee.files).toEqual([]);
 			const [got] = received;

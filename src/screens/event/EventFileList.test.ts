@@ -13,6 +13,7 @@ const file = (status: RemoteFile["status"], received = 0, live = false): RemoteF
 	received,
 	file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 4 * 1024 * 1024 },
 	live,
+	at: 1,
 });
 
 describe("EventFileList", () => {

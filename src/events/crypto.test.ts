@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromBase64Url, newSecret, toBase64Url } from "../../shared/eventIds";
-import { decryptJson, encryptJson, importEventKey } from "./crypto";
+import { decryptJson, encryptJson, importEventKey, keyMatches, makeKeyCheck } from "./crypto";
 
 describe("event encryption", () => {
 	it("round-trips a value, and the server only sees base64url noise", async () => {
@@ -33,5 +33,17 @@ describe("event encryption", () => {
 
 	it("refuses a key that isn't 256 bits", async () => {
 		await expect(importEventKey("short")).rejects.toThrow();
+	});
+});
+
+describe("key check", () => {
+	it("tells the event's own key from any other, in a short check value", async () => {
+		const key = await importEventKey(newSecret());
+		const check = await makeKeyCheck(key);
+
+		expect(check.length).toBeLessThanOrEqual(256);
+		expect(await keyMatches(key, check)).toBe(true);
+		expect(await keyMatches(await importEventKey(newSecret()), check)).toBe(false);
+		expect(await keyMatches(key, await encryptJson(key, { something: "else" }))).toBe(false);
 	});
 });

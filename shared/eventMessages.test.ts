@@ -54,6 +54,27 @@ describe("parseEventServerMessage", () => {
 		});
 	});
 
+	it("keeps the id of the post a refusal is about, and drops one that isn't a post id", () => {
+		const id = crypto.randomUUID();
+		expect(parseEventServerMessage(JSON.stringify({ type: "error", error: "too-many-posts", id }))).toEqual({ type: "error", error: "too-many-posts", id });
+		expect(parseEventServerMessage(JSON.stringify({ type: "error", error: "too-many-posts", id: "<b>" }))).toEqual({ type: "error", error: "too-many-posts" });
+	});
+
+	it("reads the key check in the welcome, and refuses one that isn't base64url", () => {
+		const welcome = { type: "welcome", host: false, state: "live", expiresAt: 5, attendees: 0, keyCheck: "abc_-1" };
+		expect(parseEventServerMessage(JSON.stringify(welcome))).toEqual(welcome);
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, keyCheck: "<b>" }))).toBeNull();
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, keyCheck: "A".repeat(300) }))).toBeNull();
+	});
+
+	it("reads the host's storage use, in the welcome and on its own", () => {
+		const welcome = { type: "welcome", host: true, state: "live", expiresAt: 5, attendees: 0, storage: { used: 10, limit: 100 } };
+		expect(parseEventServerMessage(JSON.stringify(welcome))).toEqual(welcome);
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, storage: { used: -1, limit: 100 } }))).toBeNull();
+		expect(parseEventServerMessage(JSON.stringify({ type: "storage", used: 10, limit: 100 }))).toEqual({ type: "storage", used: 10, limit: 100 });
+		expect(parseEventServerMessage(JSON.stringify({ type: "storage", used: "10", limit: 100 }))).toBeNull();
+	});
+
 	it("reads items and history, dropping malformed entries' whole message", () => {
 		const item = { id: crypto.randomUUID(), data: "abc", at: 5 };
 		expect(parseEventServerMessage(JSON.stringify({ type: "item", item }))).toEqual({ type: "item", item });

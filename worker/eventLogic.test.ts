@@ -16,7 +16,9 @@ import {
 	onEventClose,
 	onEventFrame,
 	onEventMessage,
+	tellHostStorage,
 } from "./eventLogic";
+import { encryptedSize } from "../shared/eventFiles";
 import { liveFrame, MAX_LIVE_FRAME } from "../shared/liveFrames";
 import type { RateState } from "./rateLimit";
 import { planLimits } from "../shared/plans";
@@ -64,6 +66,8 @@ async function setup() {
 		setLiveRate: (rate: RateState) => void (store.liveRate = rate),
 		liveBytesSent: 0,
 		addLiveBytes: (bytes: number) => (store.liveBytesSent += bytes),
+		storedBytes: 0,
+		getStoredBytes: () => store.storedBytes,
 	};
 	const everyone: TestConnection[] = [];
 	const join = async (hostToken?: string) => {
@@ -132,6 +136,13 @@ describe("joining an event", () => {
 		expect(attendee.inbox).toEqual([
 			{ type: "welcome", host: false, state: "live", expiresAt: planLimits("free").maxEventLifetime, attendees: 1, plan: "free", files: "stored" },
 		]);
+	});
+
+	it("gives everyone joining the key check the host made, so a wrong link shows at once", async () => {
+		const { join, store, meta } = await setup();
+		store.putMeta({ ...meta(), keyCheck: "check-value" });
+
+		expect((await join()).inbox[0]).toMatchObject({ type: "welcome", keyCheck: "check-value" });
 	});
 
 	it("gives host rights only for the right host token", async () => {
@@ -249,7 +260,7 @@ describe("posting", () => {
 		await send(host, message);
 
 		expect(items).toHaveLength(1);
-		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "bad-message" });
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "bad-message", id: message.item.id });
 	});
 
 	it("stops at the plan's post limit", async () => {
@@ -258,10 +269,11 @@ describe("posting", () => {
 		const limit = planLimits("free").maxPosts;
 		for (let i = 0; i < limit; i++) await send(host, post(), i * 1000);
 
-		await send(host, post(), limit * 1000);
+		const last = post();
+		await send(host, last, limit * 1000);
 
 		expect(items).toHaveLength(limit);
-		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "too-many-posts" });
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "too-many-posts", id: last.item.id });
 	});
 
 	it("gives a late joiner everything posted so far, in order, in chunks", async () => {
@@ -298,8 +310,9 @@ describe("ending and expiry", () => {
 		expect(alarms.at(-1)).toBe(5000 + DAY);
 		expect(a.inbox.at(-1)).toEqual({ type: "state", state: "ended", expiresAt: 5000 + DAY });
 
-		await send(host, { type: "post", item: { id: crypto.randomUUID(), data: "abc" } }, 6000);
-		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "event-ended" });
+		const late = crypto.randomUUID();
+		await send(host, { type: "post", item: { id: late, data: "abc" } }, 6000);
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "event-ended", id: late });
 	});
 
 	it("only lets the host end or delete", async () => {
@@ -401,9 +414,10 @@ describe("limits at their exact boundaries", () => {
 
 		await send(host, post(), maxEventLifetime - 1);
 		expect(items).toHaveLength(1);
-		await send(host, post(), maxEventLifetime);
+		const late = post();
+		await send(host, late, maxEventLifetime);
 		expect(items).toHaveLength(1);
-		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "event-ended" });
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "event-ended", id: late.item.id });
 	});
 
 	it("keeps an ended event open to attendees until exactly the retention period has passed", async () => {
@@ -438,6 +452,48 @@ describe("limits at their exact boundaries", () => {
 		for (let i = 1; i < maxAttendees; i++) await join();
 		expect((await join()).inbox[0]).toMatchObject({ type: "welcome" });
 		expect((await join()).inbox).toEqual([{ type: "error", error: "event-full" }]);
+	});
+});
+
+describe("storage used, for the host's meter", () => {
+	const limit = encryptedSize(planLimits("free").maxEventStorage);
+
+	it("tells the host on joining, and nobody else", async () => {
+		const { join, store } = await setup();
+		store.storedBytes = 5000;
+		const host = await join(HOST_TOKEN);
+		const a = await join();
+
+		expect(host.inbox[0]).toMatchObject({ type: "welcome", storage: { used: 5000, limit } });
+		expect(a.inbox[0]).not.toHaveProperty("storage");
+	});
+
+	it("tells every host connection when a file takes space", async () => {
+		const { join, store, everyone } = await setup();
+		const host = await join(HOST_TOKEN);
+		const a = await join();
+		store.storedBytes = 9000;
+
+		tellHostStorage(everyone, store);
+
+		expect(host.inbox.at(-1)).toEqual({ type: "storage", used: 9000, limit });
+		expect(a.inbox.some((m) => m.type === "storage")).toBe(false);
+	});
+
+	it("counts live file bytes against the plain limit when the event keeps no files", async () => {
+		const { join, store, everyone } = await setup();
+		store.files = "live";
+		store.liveBytesSent = 300;
+		const host = await join(HOST_TOKEN);
+		expect(host.inbox[0]).toMatchObject({ storage: { used: 300, limit: planLimits("free").maxEventStorage } });
+
+		const small = () => liveFrame(crypto.randomUUID(), 0, true, new Uint8Array(100)).slice().buffer;
+		onEventFrame(host, small(), everyone, store, 0);
+		expect(host.inbox.at(-1)).toMatchObject({ type: "welcome" });
+
+		store.liveBytesSent = 1024 * 1024 - 10;
+		onEventFrame(host, small(), everyone, store, 0);
+		expect(host.inbox.at(-1)).toMatchObject({ type: "storage", used: store.liveBytesSent });
 	});
 });
 

@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import { browserLifecycle, type Lifecycle } from "../room/lifecycle";
-import { type EndReason, type EventFiles, type EventItem, type EventState, parseEventServerMessage } from "../../shared/eventMessages";
+import { type EndReason, type EventFiles, type EventItem, type EventState, parseEventServerMessage, type StorageUse } from "../../shared/eventMessages";
 import { REFUSALS, type Refusal, type RoomSocket } from "../room/connection";
 
 export type EventStatus =
@@ -38,6 +38,8 @@ export interface EventConnectionState {
 	endReason: EndReason | null;
 	/** The browser says there is no network. */
 	offline: boolean;
+	/** Host only: how much of the event's file storage is used, for the plan meter. */
+	storage: StorageUse | null;
 }
 
 /** What became of a post: the event has it ("posted"), or why not. */
@@ -85,6 +87,8 @@ export interface EventConnectionOptions {
 	openSocket?: (url: string) => RoomSocket;
 	/** Network and page events: reconnect at once when either comes back. */
 	lifecycle?: Lifecycle;
+	/** The event's key check (src/events/crypto.ts), from each welcome that has one. */
+	onKeyCheck?: (check: string) => void;
 }
 
 /** Refusals worth explaining to the host. */
@@ -114,6 +118,7 @@ export function createEventConnection({
 	onFrame = () => {},
 	openSocket = (u) => new WebSocket(u),
 	lifecycle = browserLifecycle(),
+	onKeyCheck = () => {},
 }: EventConnectionOptions): EventConnection {
 	const state = reactive<EventConnectionState>({
 		status: "connecting",
@@ -128,6 +133,7 @@ export function createEventConnection({
 		attempt: 0,
 		endReason: null,
 		offline: !lifecycle.online(),
+		storage: null,
 	});
 	let socket: RoomSocket;
 	/** Posts waiting for the event's answer, oldest first: it answers each connection's messages in order. */
@@ -185,7 +191,12 @@ export function createEventConnection({
 					plan: message.plan ?? "free",
 					files: message.files ?? "stored",
 					endReason: message.reason ?? null,
+					storage: message.storage ?? null,
 				});
+				if (message.keyCheck) onKeyCheck(message.keyCheck);
+				break;
+			case "storage":
+				state.storage = { used: message.used, limit: message.limit };
 				break;
 			case "state":
 				state.event = message.state;
@@ -208,7 +219,8 @@ export function createEventConnection({
 				if (final) state.status = final;
 				// A refusal while a post waits is that post's answer, shown where it was sent.
 				if (!final && pending.length) {
-					settleFirst(POST_REFUSALS[message.error] ?? "failed");
+					// The event names the post when it can; otherwise it answers posts in order.
+					settleFirst(POST_REFUSALS[message.error] ?? "failed", message.id);
 					break;
 				}
 				const notice = NOTICES[message.error];

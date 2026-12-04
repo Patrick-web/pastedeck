@@ -41,11 +41,11 @@ afterAll(async () => {
 });
 
 /** Ask for a new event (a named one when eventId is given), without checking the answer. */
-async function requestEvent(hostToken: string, eventId?: string) {
+async function requestEvent(hostToken: string, eventId?: string, keyCheck?: string) {
 	return fetch(new URL("/api/events", base), {
 		method: "POST",
 		headers: { Origin: ORIGIN, "Content-Type": "application/json" },
-		body: JSON.stringify({ hostHash: await hashToken(hostToken), ...(eventId ? { eventId } : {}) }),
+		body: JSON.stringify({ hostHash: await hashToken(hostToken), ...(eventId ? { eventId } : {}), ...(keyCheck ? { keyCheck } : {}) }),
 	});
 }
 
@@ -88,6 +88,21 @@ function join(route: string, hostToken?: string) {
 }
 
 describe("event roles (real Worker)", () => {
+	it("keeps the host's key check and gives it to everyone joining; storage use goes to the host only", async () => {
+		const hostToken = newSecret();
+		const response = await requestEvent(hostToken, undefined, "keyCheckValue_-1");
+		const { eventId } = (await response.json()) as { eventId: string };
+
+		const host = join(eventId, hostToken);
+		expect(await host.next("welcome")).toMatchObject({ keyCheck: "keyCheckValue_-1", storage: { used: 0 } });
+		const attendee = join(eventId);
+		const welcome = await attendee.next("welcome");
+		expect(welcome).toMatchObject({ keyCheck: "keyCheckValue_-1" });
+		expect(welcome).not.toHaveProperty("storage");
+		host.close();
+		attendee.close();
+	});
+
 	it("gives the host link host rights and the attendee link none", async () => {
 		const { eventId, hostToken } = await createEvent();
 

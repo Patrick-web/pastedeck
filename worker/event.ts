@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { RateState } from "./rateLimit";
 import { isEventId } from "../shared/eventIds";
-import type { EventServerMessage } from "../shared/eventMessages";
+import { type EventServerMessage, isKeyCheck } from "../shared/eventMessages";
 import { checkPart, checkUpload, downloadable, type FileStore, finishFile, startFile, type StoredFile } from "./eventFiles";
 import {
 	type EventConnection,
@@ -17,6 +17,7 @@ import {
 	takeDownEvent,
 	onEventFrame,
 	onEventMessage,
+	tellHostStorage,
 } from "./eventLogic";
 
 const META_KEY = "meta";
@@ -80,7 +81,8 @@ export class EventRoom extends DurableObject<EventEnv> {
 	 * record is then cleared and the new event starts from nothing.
 	 */
 	private async create(request: Request): Promise<Response> {
-		const { eventId, hostHash, named } = (await request.json()) as { eventId?: unknown; hostHash?: unknown; named?: unknown };
+		const { eventId, hostHash, named, keyCheck } = (await request.json()) as { eventId?: unknown; hostHash?: unknown; named?: unknown; keyCheck?: unknown };
+		if (keyCheck !== undefined && !isKeyCheck(keyCheck)) return new Response("Bad request", { status: 400 });
 		if (typeof hostHash !== "string" || !HOST_HASH.test(hostHash)) return new Response("Bad request", { status: 400 });
 		if (typeof eventId !== "string" || !isEventId(eventId)) return new Response("Bad request", { status: 400 });
 		// Nothing else runs here until the check, the clean-up and the new event are done,
@@ -94,7 +96,7 @@ export class EventRoom extends DurableObject<EventEnv> {
 				this.liveRate = undefined;
 				this.liveBytes = undefined;
 			}
-			const meta = newEvent(hostHash, Date.now());
+			const meta: EventMeta = { ...newEvent(hostHash, Date.now()), ...(keyCheck !== undefined ? { keyCheck } : {}) };
 			this.ctx.storage.kv.put(EVENT_ID_KEY, named === true ? `n/${eventId}` : eventId);
 			this.store().putMeta(meta);
 			// Everything is deleted at expiresAt, even if the host never ends the event.
@@ -123,6 +125,7 @@ export class EventRoom extends DurableObject<EventEnv> {
 			if (!check.ok) return refused(check.status);
 			const upload = await bucket.createMultipartUpload(`events/${folder}/${id}`);
 			store.putFile(id, { size, uploadId: upload.uploadId, done: false });
+			tellHostStorage(this.connections(), this.store());
 			return refused(201);
 		}
 
@@ -157,6 +160,8 @@ export class EventRoom extends DurableObject<EventEnv> {
 			}
 			const check = await finishFile(store, { hostToken, fileId, actualSize }, now);
 			for (const { partNumber } of parts) this.ctx.storage.kv.delete(`${PART_PREFIX}${fileId}:${String(partNumber).padStart(5, "0")}`);
+			// Done or refused, the space it holds may have changed.
+			tellHostStorage(this.connections(), this.store());
 			if (!check.ok) {
 				if (actualSize >= 0) await bucket.delete(objectKey);
 				return refused(check.status);
@@ -288,6 +293,7 @@ export class EventRoom extends DurableObject<EventEnv> {
 			getLiveRate: () => this.liveRate,
 			setLiveRate: (rate) => void (this.liveRate = rate),
 			addLiveBytes: (bytes) => this.addLiveBytes(bytes),
+			getStoredBytes: () => [...kv.list<StoredFile>({ prefix: FILE_PREFIX })].reduce((total, [, file]) => total + file.size, 0),
 			addItem: (item) => {
 				const count = [...kv.list({ prefix: ITEM_PREFIX })].length;
 				kv.put(`${ITEM_PREFIX}${String(count).padStart(6, "0")}`, item);
