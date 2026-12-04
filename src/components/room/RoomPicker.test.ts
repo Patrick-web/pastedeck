@@ -48,6 +48,16 @@ describe("RoomPicker", () => {
 		expect(joined(wrapper)).toEqual(["maple-river-tiger-cloud"]);
 	});
 
+	it("makes Join the primary key once a code is typed", async () => {
+		const wrapper = mount(RoomPicker);
+		const join = () => wrapper.find("[data-test=join]");
+		expect(join().classes()).not.toContain("primary");
+
+		await wrapper.find("[data-test=room-code-input]").setValue("maple");
+
+		expect(join().classes()).toContain("primary");
+	});
+
 	it("explains when the code isn't valid", async () => {
 		const wrapper = mount(RoomPicker);
 

@@ -20,7 +20,7 @@
         <input id="room-code" v-model="typed" data-test="room-code-input" type="text" autocomplete="off" autocapitalize="none"
           spellcheck="false" placeholder="maple river tiger cloud" :aria-invalid="error ? 'true' : undefined"
           aria-describedby="room-code-error" />
-        <button type="submit" class="btn">Join</button>
+        <button type="submit" class="btn" :class="{ primary: typed.trim() }" data-test="join">Join</button>
       </div>
       <p v-if="error" id="room-code-error" data-test="room-code-error" role="alert" class="error">{{ error }}</p>
     </form>
@@ -34,7 +34,7 @@
       <p v-if="hostError" data-test="host-error" role="alert" class="error">{{ hostError }}</p>
     </section>
 
-    <button type="button" class="settings" data-test="open-settings" aria-label="Settings" @click="$emit('settings')">
+    <button type="button" class="icon-btn settings" data-test="open-settings" aria-label="Settings" @click="$emit('settings')">
       <PIcon name="settings" :size="20" />
     </button>
   </main>
@@ -131,24 +131,26 @@ export default defineComponent({
   display: flex;
   gap: 8px;
 }
+/* The code field is a socket: sunken well, strong outline. */
 input {
   flex: 1;
   min-width: 0;
   min-height: var(--pd-size-control, 44px);
   padding: 0 12px;
-  border: 1px solid var(--pd-color-border);
+  border: 1px solid var(--pd-color-border-strong);
   background: var(--pd-color-surface-sunken);
 }
 input:focus {
   outline: none;
-  border-color: var(--pd-color-border-strong);
+  border-color: var(--pd-color-text);
 }
+input[aria-invalid="true"] {
+  border-color: var(--pd-color-danger);
+}
+/* Size only: the keycap look comes from design/controls.css. */
 .btn {
   min-height: var(--pd-size-control, 44px);
   padding: 0 18px;
-  border: 1px solid var(--pd-color-text);
-  background: var(--pd-color-text);
-  color: var(--pd-color-bg);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -158,9 +160,6 @@ input:focus {
 }
 .btn.wide {
   width: 100%;
-  background: transparent;
-  color: var(--pd-color-text);
-  border-color: var(--pd-color-border);
 }
 .btn:disabled {
   opacity: 0.6;
@@ -193,9 +192,6 @@ input:focus {
   height: 44px;
   display: grid;
   place-items: center;
-  border: 0;
-  background: none;
-  color: var(--pd-color-text-secondary);
   cursor: pointer;
 }
 </style>
