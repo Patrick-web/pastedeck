@@ -3,6 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_startWorker } from "wrangler";
 import { hashToken, newEventId, newSecret } from "../shared/eventIds";
 import type { EventServerMessage } from "../shared/eventMessages";
+import { CHUNK_BYTES } from "../shared/eventFiles";
+import { importEventKey } from "../src/events/crypto";
+import { downloadEventFile } from "../src/events/download";
+import { uploadEventFile } from "../src/events/upload";
 
 // Runs the real Worker and EventRoom Durable Object in workerd and talks to
 // it over HTTP and real WebSockets.
@@ -107,5 +111,42 @@ describe("event roles (real Worker)", () => {
 		expect(history.type === "items" && history.items.map((item) => item.id)).toEqual(posts.map((p) => p.id));
 		host.close();
 		late.close();
+	});
+});
+
+describe("event files (real Worker, local R2)", () => {
+	const fetcher = (path: string, init?: RequestInit) =>
+		fetch(new URL(path, base), { ...init, headers: { Origin: ORIGIN, ...(init?.headers ?? {}) } });
+
+	async function sha256(data: Uint8Array) {
+		return Buffer.from(await crypto.subtle.digest("SHA-256", new Uint8Array(data))).toString("hex");
+	}
+
+	it("uploads a 20 MB file encrypted in parts, and anyone with the link downloads the same bytes", async () => {
+		const { eventId, hostToken } = await createEvent();
+		const key = await importEventKey(newSecret());
+		const data = crypto.getRandomValues(new Uint8Array(65_536));
+		const big = new Uint8Array(20 * CHUNK_BYTES + 777);
+		for (let i = 0; i < big.length; i += data.length) big.set(data.subarray(0, Math.min(data.length, big.length - i)), i);
+
+		const sent: number[] = [];
+		const file = await uploadEventFile({ eventId, hostToken, key, data: big, fetcher }, (bytes) => sent.push(bytes));
+		expect(file).not.toBeNull();
+		expect(sent.at(-1)).toBe(big.length);
+
+		const raw = await fetcher(`/api/events/${eventId}/files/${file?.fileId}`);
+		expect(raw.headers.get("Cache-Control")).toContain("no-store");
+		expect(Buffer.from(new Uint8Array(await raw.arrayBuffer())).includes(Buffer.from(data.subarray(0, 64)))).toBe(false);
+
+		const back = await downloadEventFile({ eventId, key, file: file!, fetcher });
+		expect(back && (await sha256(back))).toBe(await sha256(big));
+	}, 60_000);
+
+	it("refuses uploads without the host token and downloads of files that don't exist", async () => {
+		const { eventId } = await createEvent();
+		const key = await importEventKey(newSecret());
+
+		expect(await uploadEventFile({ eventId, hostToken: newSecret(), key, data: new Uint8Array(10), fetcher })).toBeNull();
+		expect((await fetcher(`/api/events/${eventId}/files/${crypto.randomUUID()}`)).status).toBe(404);
 	});
 });
