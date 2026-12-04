@@ -104,29 +104,42 @@
   </button>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent } from "vue";
 import ImageUploader from "./uploaders/ImageUploader.vue";
 import FileUploader from "./uploaders/FileUploader.vue";
 import TextUploader from "./uploaders/TextUploader.vue";
 import CodeUploader from "./uploaders/CodeUploader.vue";
-export default {
+import type { SendResult } from "../pastes/types";
+
+type PasteBox = "text" | "code" | "images" | "files";
+
+const STATUS_MESSAGES: Record<SendResult, string> = {
+  sent: "Sent",
+  empty: "Nothing to send",
+  "not-connected": "Not connected. Nothing was sent",
+  "too-big": "Too big to send. Nothing was sent",
+  "files-unavailable": "Files and images can't be sent yet. Nothing was sent",
+};
+
+export default defineComponent({
   components: {
     ImageUploader,
     FileUploader,
     TextUploader,
     CodeUploader,
   },
+  props: {
+    showContainer: Boolean,
+  },
+  emits: ["toggleContainer"],
   data() {
     return {
-      activePasteBox: "text",
+      activePasteBox: "text" as PasteBox,
       maximized: false,
       sending: false,
-      status: null,
-      statusMessages: {
-        sent: "Sent",
-        empty: "Nothing to send",
-        "not-connected": "Not connected. Nothing was sent",
-      },
+      status: null as SendResult | null,
+      statusMessages: STATUS_MESSAGES,
     };
   },
   watch: {
@@ -136,26 +149,28 @@ export default {
   },
   methods: {
     async emit() {
-      const senders = {
-        text: () => this.$refs.textUploader.emitText(),
-        code: () => this.$refs.codeUploader.emitCode(),
-        images: () => this.$refs.imageUploader.emitImages(),
-        files: () => this.$refs.fileUploader.emitFiles(),
+      const refs = this.$refs as {
+        textUploader?: InstanceType<typeof TextUploader>;
+        codeUploader?: InstanceType<typeof CodeUploader>;
+        imageUploader?: InstanceType<typeof ImageUploader>;
+        fileUploader?: InstanceType<typeof FileUploader>;
+      };
+      const senders: Record<PasteBox, () => Promise<SendResult> | undefined> = {
+        text: () => refs.textUploader?.emitText(),
+        code: () => refs.codeUploader?.emitCode(),
+        images: () => refs.imageUploader?.emitImages(),
+        files: () => refs.fileUploader?.emitFiles(),
       };
       this.sending = true;
       this.status = null;
       try {
-        this.status = await senders[this.activePasteBox]();
+        this.status = (await senders[this.activePasteBox]()) ?? null;
       } finally {
         this.sending = false;
       }
     },
   },
-  props: {
-    showContainer: Boolean,
-  },
-  emits: ["toggleContainer"],
-};
+});
 </script>
 
 <style></style>

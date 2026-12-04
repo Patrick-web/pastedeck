@@ -35,7 +35,7 @@
         class="group relative w-full h-[120px] overflow-hidden bg-primary-light rounded-2xl px-2 grid place-items-center"
       >
         <img
-          :src="item.previewUrl"
+          :src="item.previewUrl ?? undefined"
           data-test="preview-img"
           :class="[item.skipped ? 'opacity-40' : '', 'w-full rounded-xl cursor-pointer group-hover:scale-105']"
         />
@@ -70,16 +70,23 @@
   </div>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent, inject } from "vue";
 import ProgressBar from "../reusables/ProgressBar.vue";
 import { formatBytes } from "../../utils/index";
 import { createSelection } from "../../pastes/selection";
 import { sendFiles } from "../../pastes/send";
 import { MAX_SEND_BYTES } from "../../pastes/limits";
+import type { SendResult } from "../../pastes/types";
+import { PASTE_CHANNEL } from "../../room/channel";
 
-export default {
+export default defineComponent({
   components: {
     ProgressBar,
+  },
+  setup() {
+    // A getter for the current room; returns undefined outside a room.
+    return { channel: inject(PASTE_CHANNEL, () => undefined) };
   },
   data() {
     return {
@@ -91,7 +98,7 @@ export default {
         },
       }),
       maxBytes: MAX_SEND_BYTES,
-      expandedImage: null,
+      expandedImage: null as string | null,
       sending: false,
       sentCount: 0,
       sendTotal: 0,
@@ -100,18 +107,18 @@ export default {
   methods: {
     formatBytes,
     addImages() {
-      const input = this.$refs.imageInput;
-      this.selection.add(input.files);
+      const input = this.$refs.imageInput as HTMLInputElement;
+      if (input.files) this.selection.add(input.files);
       // Let the same image be picked again after it is removed.
       input.value = "";
     },
-    /** Sends the selected images. Returns "sent", "empty" or "not-connected". */
-    async emitImages() {
+    /** Sends the selected images. Returns "sent", or why nothing was sent. */
+    async emitImages(): Promise<SendResult> {
       const files = this.selection.filesToSend();
       this.sending = true;
       this.sentCount = 0;
       this.sendTotal = files.length;
-      const result = await sendFiles(window.socket, "image", files, (count) => {
+      const result = await sendFiles(this.channel(), "image", files, (count) => {
         this.sentCount = count;
       });
       this.sending = false;
@@ -126,7 +133,7 @@ export default {
     // Switching to another paste type unmounts this component.
     this.selection.clear();
   },
-};
+});
 </script>
 
 <style></style>

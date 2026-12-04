@@ -40,12 +40,12 @@ export interface ListedFilePaste extends FilePaste {
 export type ListedPaste = TextPaste | ListedFilePaste;
 
 /** The result of trying to send. */
-export type SendResult = "sent" | "empty" | "not-connected";
+export type SendResult = "sent" | "empty" | "not-connected" | "too-big" | "files-unavailable";
 
-/** The part of the Socket.IO client that sending needs. */
-export interface PasteSocket {
-	connected: boolean;
-	emit(event: "new-paste", paste: Paste): void;
+/** Where pastes are sent: the room connection (src/room/connection.ts). */
+export interface PasteChannel {
+	readonly connected: boolean;
+	send(paste: Paste): Exclude<SendResult, "empty">;
 }
 
 /** Creates and frees object URLs. Normally URL.createObjectURL/revokeObjectURL. */

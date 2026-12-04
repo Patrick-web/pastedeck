@@ -247,10 +247,10 @@ Work on a short-lived branch per step, open a PR into `v2` for each, and review 
 | 8 | **Switch over:** update the README and CLAUDE.md, merge `v2` into `main`, deploy with `wrangler deploy`, point the domain at Cloudflare, delete the Deno Deploy project, and **pause or delete the Supabase project**. | L9 |
 | 9 | **Event mode** (can ship after the v2 launch): see [§7](#7-event-mode-broadcast-rooms). Build it in this order: host and attendee roles → posting text and links with history → encrypted file upload to R2 → expiry → limits read from the room's plan → abuse controls. | – |
 
-**Decisions to make before step 4:**
-- Room code format and length: for example, 6 words, or 8+ base32 characters.
-- Whether rooms persist, for "my devices", or expire when empty.
-- Whether to use PartyServer or the raw Durable Object API.
+**Decisions for step 4 (made December 2026):**
+- **Room codes:** four words from the BIP-39 English list (2,048 words, so 44 bits), joined by dashes, like `maple-river-tiger-cloud`. Easy to read out and type on a phone.
+- **Room lifetime:** rooms disappear when the last device leaves. Nothing is stored; there is no "my devices" room.
+- **Durable Object API:** the raw API with WebSocket Hibernation, not PartyServer.
 
 ---
 

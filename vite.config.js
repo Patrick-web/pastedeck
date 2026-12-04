@@ -12,9 +12,24 @@ export default defineConfig({
 	plugins: [vue()],
 	server: {
 		host: true,
+		// Room WebSockets go to the Worker (`bun run worker:dev`, port 8787).
+		proxy: {
+			"/ws": { target: "http://localhost:8787", ws: true },
+		},
 	},
 	test: {
-		environment: "jsdom",
-		include: ["src/**/*.test.{js,ts}"],
+		projects: [
+			{
+				extends: true,
+				test: { name: "app", environment: "jsdom", include: ["src/**/*.test.{js,ts}"] },
+			},
+			{
+				test: {
+					name: "worker",
+					environment: "node",
+					include: ["worker/**/*.test.ts", "shared/**/*.test.ts"],
+				},
+			},
+		],
 	},
 });

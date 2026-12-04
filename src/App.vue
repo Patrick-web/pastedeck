@@ -1,129 +1,140 @@
 <template>
   <div class="app bg-app-bg w-screen h-screen flex items-start justify-center">
-    <div v-if="showUploadContainer" :class="[
-      showUploadContainer
-        ? 'bg-[#00000033] sm:bg-transparent z-[60]'
-        : 'bg-none h-0 w-0',
-      'shade h-screen  sm:bg-none flex justify-center items-start sm:min-w-[300px] w-full z-30 fixed sm:relative sm:w-[25%] sm:p-0 p-5',
-    ]" @click.self="showUploadContainer = false">
-      <UploadContainer :showContainer="showUploadContainer"
-        @toggleContainer="showUploadContainer = !showUploadContainer" />
+    <div v-if="!roomCode" class="w-full h-full grid place-items-center p-5">
+      <RoomPicker @join="joinRoom" />
     </div>
-    <button v-if="!showUploadContainer" @click="showUploadContainer = !showUploadContainer" :class="[
-      'sm:hidden center-x-abs z-40 bottom-[80px] rounded-full p-9 fixed bg-standout-bg drop-shadow-2xl',
-    ]">
-      <img class="w-[20px]" src="./assets/plus-icon.svg" alt="plus icon" />
-    </button>
-    <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
-      <LiveIndicator v-if="socketConnected" :peers="peers" />
-      <transition enter-active-class="animate__animated animate__faster animate__slideInDown">
-        <paste-type-switcher v-if="pasteList.items.length > 0" @showPastesOfType="(type) => (activePasteType = type)" />
-      </transition>
-      <div ref="pastesWrapper"
-        class="pastesWrapper w-full gap-4 grid justify-center items-stretch xl:grid-cols-3 sm:grid-cols-2 pt-16 sm:pt-2 pb-40 sm:pb-10 px-5 overflow-y-auto">
-        <transition-group enter-active-class="animate__animated animate__fadeInUp">
-          <paste-card v-for="paste in filteredPastes" :key="paste.id" :paste="paste" @openPaste="setPasteToView(paste)" />
-        </transition-group>
+    <template v-else>
+      <div v-if="showUploadContainer" :class="[
+        showUploadContainer
+          ? 'bg-[#00000033] sm:bg-transparent z-[60]'
+          : 'bg-none h-0 w-0',
+        'shade h-screen  sm:bg-none flex justify-center items-start sm:min-w-[300px] w-full z-30 fixed sm:relative sm:w-[25%] sm:p-0 p-5',
+      ]" @click.self="showUploadContainer = false">
+        <UploadContainer :showContainer="showUploadContainer"
+          @toggleContainer="showUploadContainer = !showUploadContainer" />
       </div>
-      <PasteViewer v-if="pasteToView" :paste="pasteToView" @closeViewer="pasteToView = null" />
-    </div>
+      <button v-if="!showUploadContainer" @click="showUploadContainer = !showUploadContainer" :class="[
+        'sm:hidden center-x-abs z-40 bottom-[80px] rounded-full p-9 fixed bg-standout-bg drop-shadow-2xl',
+      ]">
+        <img class="w-[20px]" src="./assets/plus-icon.svg" alt="plus icon" />
+      </button>
+      <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
+        <RoomBar v-if="room" :code="roomCode" :room="room.state" :name="deviceName" @leave="leaveRoom" />
+        <transition enter-active-class="animate__animated animate__faster animate__slideInDown">
+          <paste-type-switcher v-if="pasteList.items.length > 0" @showPastesOfType="(type: string) => (activePasteType = type)" />
+        </transition>
+        <div ref="pastesWrapper"
+          class="pastesWrapper w-full gap-4 grid justify-center items-stretch xl:grid-cols-3 sm:grid-cols-2 pt-16 sm:pt-2 pb-40 sm:pb-10 px-5 overflow-y-auto">
+          <transition-group enter-active-class="animate__animated animate__fadeInUp">
+            <paste-card v-for="paste in filteredPastes" :key="paste.id" :paste="paste" @openPaste="pasteToView = paste" />
+          </transition-group>
+        </div>
+        <PasteViewer v-if="pasteToView" :paste="pasteToView" @closeViewer="pasteToView = null" />
+      </div>
+    </template>
     <settings :showSettings="showSettings" v-on:closeSettings="showSettings = false"
       v-on:openSettings="showSettings = true" />
   </div>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent, markRaw } from "vue";
 import UploadContainer from "./components/UploadContainer.vue";
 import PasteTypeSwitcher from "./components/PasteTypeSwitcher.vue";
 import PasteCard from "./components/PasteCard.vue";
 import Settings from "./components/Settings.vue";
 import PasteViewer from "./components/PasteViewer.vue";
-import LiveIndicator from "./components/LiveIndicator.vue";
-
-import { io } from "https://cdn.socket.io/4.4.1/socket.io.esm.min.js";
-
+import RoomPicker from "./components/room/RoomPicker.vue";
+import RoomBar from "./components/room/RoomBar.vue";
 import { readIncomingPaste } from "./pastes/incoming";
 import { createPasteList } from "./pastes/list";
 import { MAX_KEPT_PASTES, MAX_SEND_BYTES } from "./pastes/limits";
+import type { ListedPaste } from "./pastes/types";
+import { createRoomConnection, type RoomConnection } from "./room/connection";
+import { PASTE_CHANNEL } from "./room/channel";
+import { guessDeviceName } from "./room/device";
+import { roomFromHash, roomSocketUrl } from "./room/location";
 
-// In development, use the relay from server/server.ts (deno run -A server/server.ts).
-const RELAY_URL = import.meta.env.DEV ? "http://localhost:4000" : "wss://pastedeck.deno.dev";
-
-export default {
-  data() {
-    return {
-      showUploadContainer: false,
-      showSettings: false,
-      pasteList: createPasteList({ max: MAX_KEPT_PASTES }),
-      activePasteType: "all",
-      pasteToView: null,
-      socketConnected: false,
-      peers: [],
-    };
-  },
-  computed: {
-    filteredPastes() {
-      const pastes = this.pasteList.items;
-      if (this.activePasteType == "all") return pastes;
-      return pastes.filter(
-        (paste) => paste.paste_type == this.activePasteType,
-      );
-    },
-  },
-  methods: {
-    setPasteToView(paste) {
-      this.pasteToView = paste;
-      console.log(this.pasteToView);
-    },
-  },
+export default defineComponent({
   components: {
     UploadContainer,
     PasteTypeSwitcher,
     PasteCard,
     Settings,
     PasteViewer,
-    LiveIndicator,
+    RoomPicker,
+    RoomBar,
   },
-  beforeUnmount() {
-    this.pasteList.clear();
+  provide() {
+    // Uploaders send through whichever room is open now.
+    return { [PASTE_CHANNEL]: () => this.room ?? undefined };
   },
-  async mounted() {
-    const socket = io(RELAY_URL);
-    window.socket = socket;
-
-    socket.on("connection-success", (data) => {
-      console.log(data);
-      this.socketConnected = true;
-      this.peers = data.clients;
-    });
-
-    socket.on("new-client-connected", (data) => {
-      console.log(data);
-      this.peers.push(data.id);
-    });
-
-    socket.on("client-disconneted", (data) => {
-      console.log(data);
-      this.peers = this.peers.filter((peer) => peer != data.id);
-    });
-
-    socket.on("disconnect", () => {
-      console.log("Disconnected from server");
-      this.socketConnected = false;
-    });
-
-    socket.on("new-paste", (raw) => {
-      // Never render what another client sent without checking it first.
-      const paste = readIncomingPaste(raw, { maxBytes: MAX_SEND_BYTES });
-      if (paste) this.pasteList.add(paste);
-    });
-
-    const screenWidth = window.screen.width;
-    if (screenWidth > 768) {
-      this.showUploadContainer = true
+  data() {
+    return {
+      showUploadContainer: false,
+      showSettings: false,
+      pasteList: createPasteList({ max: MAX_KEPT_PASTES }),
+      activePasteType: "all",
+      pasteToView: null as ListedPaste | null,
+      roomCode: null as string | null,
+      room: null as RoomConnection | null,
+      deviceName: guessDeviceName(navigator.userAgent),
+    };
+  },
+  computed: {
+    filteredPastes(): ListedPaste[] {
+      const pastes = this.pasteList.items;
+      if (this.activePasteType == "all") return pastes;
+      return pastes.filter((paste) => paste.paste_type == this.activePasteType);
+    },
+  },
+  methods: {
+    /** Join a room picked in the app. The room goes in the link, so it can be shared or reloaded. */
+    joinRoom(code: string) {
+      history.pushState(null, "", `#${code}`);
+      this.openRoomFromLink();
+    },
+    leaveRoom() {
+      history.pushState(null, "", location.pathname + location.search);
+      this.openRoomFromLink();
+    },
+    /** Open the room named in the link, or close the current one if there is none. */
+    openRoomFromLink() {
+      const code = roomFromHash(location.hash);
+      if (code === this.roomCode) return;
+      this.room?.close();
+      this.room = null;
+      this.roomCode = code;
+      if (!code) return;
+      this.room = markRaw(
+        createRoomConnection({
+          url: roomSocketUrl(location, code),
+          name: this.deviceName,
+          onPaste: (raw) => {
+            // Never render what another device sent without checking it first.
+            const paste = readIncomingPaste(raw, { maxBytes: MAX_SEND_BYTES });
+            if (paste) this.pasteList.add(paste);
+          },
+        }),
+      );
+    },
+  },
+  mounted() {
+    window.addEventListener("hashchange", this.openRoomFromLink);
+    window.addEventListener("popstate", this.openRoomFromLink);
+    this.openRoomFromLink();
+    // From Tailwind's sm breakpoint up, the + button is hidden, so show the panel.
+    if (window.innerWidth >= 640) {
+      this.showUploadContainer = true;
     }
   },
-};
+  beforeUnmount() {
+    window.removeEventListener("hashchange", this.openRoomFromLink);
+    window.removeEventListener("popstate", this.openRoomFromLink);
+    this.room?.close();
+    this.pasteList.clear();
+  },
+});
 </script>
 
 <style lang="scss">

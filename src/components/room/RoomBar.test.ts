@@ -1,0 +1,65 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import RoomBar from "./RoomBar.vue";
+import type { RoomState } from "../../room/connection";
+
+const CODE = "maple-river-tiger-cloud";
+
+function mountBar(state: Partial<RoomState> = {}) {
+	const room: RoomState = { status: "connected", selfId: "me", peers: [], ...state };
+	return mount(RoomBar, { props: { code: CODE, room, name: "Mac" } });
+}
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe("RoomBar", () => {
+	it("shows the room code", () => {
+		expect(mountBar().find("[data-test=room-code]").text()).toBe(CODE);
+	});
+
+	it.each([
+		["connecting", /connecting/i],
+		["connected", /no other devices/i],
+		["reconnecting", /reconnecting/i],
+		["full", /full/i],
+	] as const)("describes the %s state", (status, text) => {
+		expect(mountBar({ status }).find("[data-test=room-status]").text()).toMatch(text);
+	});
+
+	it("draws an avatar for each other device, without loading images", () => {
+		const wrapper = mountBar({
+			peers: [
+				{ id: "a", name: "Phone" },
+				{ id: "b", name: "tablet" },
+			],
+		});
+
+		const peers = wrapper.findAll("[data-test=peer]");
+		expect(peers.map((p) => p.text())).toEqual(["P", "T"]);
+		expect(peers.map((p) => p.attributes("title"))).toEqual(["Phone", "tablet"]);
+		expect(wrapper.find("img").exists()).toBe(false);
+		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/2 other devices/i);
+	});
+
+	it("copies a link to the room", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		vi.stubGlobal("navigator", { clipboard: { writeText } });
+		const wrapper = mountBar();
+
+		await wrapper.find("[data-test=copy-link]").trigger("click");
+		await flushPromises();
+
+		expect(writeText).toHaveBeenCalledWith(`${location.origin}/#${CODE}`);
+		expect(wrapper.find("[data-test=copy-link]").text()).toMatch(/copied/i);
+	});
+
+	it("leaves the room", async () => {
+		const wrapper = mountBar();
+
+		await wrapper.find("[data-test=leave-room]").trigger("click");
+
+		expect(wrapper.emitted("leave")).toHaveLength(1);
+	});
+});

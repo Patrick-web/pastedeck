@@ -111,17 +111,24 @@
   </div>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent, inject } from "vue";
 import ProgressBar from "../reusables/ProgressBar.vue";
 import { formatBytes } from "../../utils/index";
 import { fileIcon } from "../../utils/fileIcon";
 import { createSelection } from "../../pastes/selection";
 import { sendFiles } from "../../pastes/send";
 import { MAX_SEND_BYTES } from "../../pastes/limits";
+import type { SendResult } from "../../pastes/types";
+import { PASTE_CHANNEL } from "../../room/channel";
 
-export default {
+export default defineComponent({
   components: {
     ProgressBar,
+  },
+  setup() {
+    // A getter for the current room; returns undefined outside a room.
+    return { channel: inject(PASTE_CHANNEL, () => undefined) };
   },
   data() {
     return {
@@ -136,18 +143,18 @@ export default {
     formatBytes,
     fileIcon,
     addFiles() {
-      const input = this.$refs.fileInput;
-      this.selection.add(input.files);
+      const input = this.$refs.fileInput as HTMLInputElement;
+      if (input.files) this.selection.add(input.files);
       // Let the same file be picked again after it is removed.
       input.value = "";
     },
-    /** Sends the selected files. Returns "sent", "empty" or "not-connected". */
-    async emitFiles() {
+    /** Sends the selected files. Returns "sent", or why nothing was sent. */
+    async emitFiles(): Promise<SendResult> {
       const files = this.selection.filesToSend();
       this.sending = true;
       this.sentCount = 0;
       this.sendTotal = files.length;
-      const result = await sendFiles(window.socket, "file", files, (count) => {
+      const result = await sendFiles(this.channel(), "file", files, (count) => {
         this.sentCount = count;
       });
       this.sending = false;
@@ -157,7 +164,7 @@ export default {
       return result;
     },
   },
-};
+});
 </script>
 
 <style></style>
