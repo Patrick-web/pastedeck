@@ -105,7 +105,7 @@ const LINK_WORD: Record<LinkState, string> = {
 };
 
 export function activityOf(device: StageDevice, gone: boolean, out: Outgoing | undefined, inc: Arrival | undefined): Activity {
-	let word = "";
+	let word: string;
 	let tone: Tone = "";
 	let busy = true;
 	let t: number | null = null;
