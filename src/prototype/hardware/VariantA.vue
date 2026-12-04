@@ -153,6 +153,15 @@ export default defineComponent({
   --lcd-bg: #1a1204;
   --socket: #0c0d0f;
   /*
+   * Cavities (sockets, slots, windows, wells) are not flat black: the top wall throws its shadow
+   * in, light bounces off the floor toward the bottom, and the material keeps its colour and grain.
+   * --cavity is that: darkest under the top edge, opening up to a lit grey-blue toward the bottom.
+   */
+  --cavity:
+    linear-gradient(180deg, #060708 0%, #101215 30%, #1a1d21 75%, #23262b 100%);
+  --cavity-soft:
+    linear-gradient(180deg, #0b0c0e 0%, #14161a 35%, #1c1f24 100%);
+  /*
    * One light for the whole device: straight above, a little in front. Every highlight sits
    * at the top (radial ones at 50% 25%), every shade at the bottom; raised things cast their
    * shadows down, recessed things are lit in reverse (shade at the top, a lit lip at the bottom).
@@ -312,7 +321,7 @@ export default defineComponent({
   width: 30px;
   height: 12px;
   border-radius: 6px;
-  background: #060708;
+  background: var(--cavity);
   box-shadow:
     inset 0 2px 2px rgb(0 0 0 / 0.9),
     0 -1px 0 rgb(0 0 0 / 0.4),
@@ -510,7 +519,8 @@ export default defineComponent({
   border: 0;
   border-radius: 8px;
   /* the socket: a hole cut into the faceplate */
-  background: var(--socket);
+  background: var(--blasted), var(--cavity);
+  background-blend-mode: overlay, normal;
   box-shadow:
     inset 0 2px 4px rgb(0 0 0 / 0.95),
     inset 0 -1px 0 rgb(255 255 255 / 0.04),
@@ -717,7 +727,8 @@ kbd {
   position: relative;
   padding: 10px 26px;
   border-radius: 5px;
-  background: #141619;
+  background: var(--blasted), var(--cavity-soft);
+  background-blend-mode: overlay, normal;
   box-shadow:
     inset 0 -3px 0 #3a3e45,
     inset 0 -4px 0 #24272c,
@@ -867,7 +878,8 @@ kbd {
   min-width: 0;
   padding: 10px;
   border-radius: 7px;
-  background: linear-gradient(180deg, #0e0f11, #17191c);
+  background: var(--blasted), linear-gradient(180deg, #08090b 0%, #131519 30%, #1d2025 100%);
+  background-blend-mode: overlay, normal;
   /* a window machined through the 6mm plate: its bottom inner wall is metal facing the light,
      its top inner wall throws a shadow down onto the frame */
   box-shadow:
@@ -927,7 +939,8 @@ kbd {
   margin: 0;
   padding: 12px 14px;
   border-radius: 3px;
-  background: #15171a;
+  background: var(--blasted), var(--cavity-soft);
+  background-blend-mode: overlay, normal;
   color: #e9ecf1;
   box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.9), 0 1px 0 rgb(255 255 255 / 0.07);
   font-size: 15px;
@@ -1006,7 +1019,8 @@ kbd {
 .slot {
   flex: 1;
   border-radius: 4px;
-  background: #111214;
+  background: var(--blasted), var(--cavity-soft);
+  background-blend-mode: overlay, normal;
   box-shadow:
     inset 0 3px 7px rgb(0 0 0 / 0.95),
     inset 0 0 0 1px rgb(0 0 0 / 0.9),
