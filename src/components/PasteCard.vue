@@ -26,10 +26,10 @@
 
       <div v-if="paste.paste_type == 'file'">
         <div class="flex items-center gap-2">
-          <img :src="fileicon(paste)" class="h-[40px] cursor-pointer group-hover:scale-105" />
+          <img :src="fileIcon(paste.file_name, paste.file_type)" class="h-[40px] cursor-pointer group-hover:scale-105" />
           <div>
             <p class="break-all font-light">{{ paste.file_name }}</p>
-            <p class="text-sm break-all font-light">{{ paste.file_size }}</p>
+            <p class="text-sm break-all font-light">{{ formatBytes(paste.file_size) }}</p>
           </div>
         </div>
       </div>
@@ -82,17 +82,8 @@
 </template>
 
 <script>
-import { isLink } from "../utils/index.js";
-import zipicon from "../assets/zip-icon.png";
-import pdficon from "../assets/pdf-icon.png";
-import spreadsheeticon from "../assets/spreadsheet-icon.png";
-import unknownfileicon from "../assets/unknownfile-icon.png";
-import docfileicon from "../assets/doc-icon.png";
-import audiofileicon from "../assets/audio-icon.png";
-import videofileicon from "../assets/video-icon.png";
-import imagefileicon from "../assets/imagefile-icon.png";
-import apkfileicon from "../assets/apk-icon.png";
-import textfileicon from "../assets/textfile-icon.png";
+import { formatBytes, isLink } from "../utils/index.js";
+import { fileIcon } from "../utils/fileIcon.js";
 export default {
   data() {
     return {
@@ -105,43 +96,8 @@ export default {
     paste: Object,
   },
   methods: {
-    fileicon(paste) {
-      if (
-        paste.file_name.includes(".xls") ||
-        paste.file_name.includes(".xlsx")
-      ) {
-        return spreadsheeticon;
-      }
-      if (
-        paste.file_name.includes(".doc") ||
-        paste.file_name.includes(".docx")
-      ) {
-        return docfileicon;
-      }
-      if (paste.file_type.includes("audio")) {
-        return audiofileicon;
-      }
-      if (paste.file_type.includes("video")) {
-        return videofileicon;
-      }
-      if (paste.file_name.includes(".zip")) {
-        return zipicon;
-      }
-      if (paste.file_name.includes(".pdf")) {
-        return pdficon;
-      }
-      if (paste.file_type.includes("image")) {
-        return imagefileicon;
-      }
-      if (paste.file_name.includes(".apk")) {
-        return apkfileicon;
-      }
-      if (paste.file_type.includes("text")) {
-        return textfileicon;
-      }
-
-      return unknownfileicon;
-    },
+    formatBytes,
+    fileIcon,
     copyToClipboard() {
       navigator.clipboard.writeText(this.paste.text_content).then(
         () => {
