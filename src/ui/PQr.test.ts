@@ -16,8 +16,9 @@ describe("PQr", () => {
 		expect(chip.attributes("aria-label")).toBe("QR code");
 		const svg = qr.find("[data-test=qr-well] svg");
 		expect(svg.exists()).toBe(true);
-		expect(svg.html()).toContain("#ffffff");
-		expect(svg.html()).toContain("#000000");
+		expect(svg.find("rect").attributes("fill")).toBe("#fff");
+		expect(svg.findAll("path").some((p) => p.attributes("fill") === "#000")).toBe(true);
+		expect(svg.find("text").text()).toBe("PD");
 		// Pins and silkscreen sit outside the well.
 		expect(qr.find("[data-test=qr-well] .qc-pins").exists()).toBe(false);
 		expect(qr.findAll(".qc-pins")).toHaveLength(4);

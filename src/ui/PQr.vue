@@ -3,7 +3,13 @@
        the well keeps its 4-module quiet zone, black on #fff in every theme. -->
   <div class="qr-chip" role="img" :aria-label="label" data-test="qr-chip">
     <div class="qc-body">
-      <div class="qc-well" data-test="qr-well" v-html="svg"></div>
+      <div class="qc-well" data-test="qr-well" :style="{ '--qr-modules': `${board.size}px` }">
+        <svg :viewBox="`0 0 ${board.size} ${board.size}`" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect :width="board.size" :height="board.size" fill="#fff" />
+          <path v-for="(p, i) in paths" :key="i" :d="p.d" :fill="p.fill" />
+          <text v-if="board.text.size >= 1" class="qc-logo" :x="board.text.x" :y="board.text.y" :font-size="board.text.size" fill="#000" text-anchor="middle" dominant-baseline="central">PD</text>
+        </svg>
+      </div>
       <span class="qc-frame" aria-hidden="true"><span class="qc-pin1"></span></span>
       <span v-for="side in SIDES" :key="side" class="qc-pins" :class="side" aria-hidden="true">
         <i v-for="n in PINS" :key="n"></i>
@@ -17,8 +23,8 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, type PropType } from "vue";
-import QRCode from "qrcode";
+import { defineComponent } from "vue";
+import { boardQr, type BoardQr } from "./qr/boardQr";
 import { chipLabel } from "./qr/chipLabel";
 
 const SIDES = ["t", "r", "b", "l"] as const;
@@ -26,31 +32,36 @@ const CORNERS = ["tl", "tr", "bl", "br"] as const;
 
 /**
  * A QR code drawn locally (no third party sees the link), as a chip on the board: pins,
- * a pin-1 mark and a silkscreen label read from the link. The root fills its slot; the
- * well is 84% of it, the rest holds the pins and label.
+ * a pin-1 mark and a silkscreen label read from the link. The code itself is drawn as
+ * copper with a Paste Deck chip in the middle (`qr/boardQr`, level H). The root fills its
+ * slot; the well is 84% of it, the rest holds the pins and label.
  */
 export default defineComponent({
   props: {
     value: { type: String, required: true },
     label: { type: String, required: true },
-    /** "L" for projected codes (bigger modules), "M" elsewhere. */
-    level: { type: String as PropType<"L" | "M">, default: "M" },
     /** Crop marks outside the chip (the projector). */
     crop: { type: Boolean, default: false },
   },
   setup: () => ({ SIDES, CORNERS, PINS: 6 }),
-  data: () => ({ svg: "" }),
   computed: {
+    board(): BoardQr {
+      return boardQr(this.value);
+    },
+    /** Consecutive boxes of one colour as one path, in drawing order. */
+    paths(): Array<{ fill: string; d: string }> {
+      const out: Array<{ fill: string; d: string }> = [];
+      for (const b of this.board.boxes) {
+        const fill = b.fill === "k" ? "#000" : "#fff";
+        const d = `M${+b.x.toFixed(3)} ${+b.y.toFixed(3)}h${+b.w.toFixed(3)}v${+b.h.toFixed(3)}h${-b.w.toFixed(3)}z`;
+        const last = out[out.length - 1];
+        if (last?.fill === fill) last.d += d;
+        else out.push({ fill, d });
+      }
+      return out;
+    },
     silk(): string {
       return chipLabel(this.value);
-    },
-  },
-  watch: {
-    value: { handler: "draw", immediate: true },
-  },
-  methods: {
-    async draw() {
-      this.svg = await QRCode.toString(this.value, { type: "svg", margin: 4, errorCorrectionLevel: this.level, color: { dark: "#000000", light: "#ffffff" } });
     },
   },
 });
@@ -75,13 +86,23 @@ export default defineComponent({
 .qc-well {
   aspect-ratio: 1;
   background: #fff;
+  display: grid;
+  place-items: center;
 }
 /* Sharp modules: square corners, no smoothing between them. */
-.qc-well :deep(svg) {
+/* From 2 px a module up, a whole number of pixels per module (where round() is
+   supported): no module a pixel wider than its neighbour. The rest is more white margin. */
+.qc-well svg {
   width: 100%;
-  height: 100%;
+  width: max(min(100%, calc(2 * var(--qr-modules) - 0.01px)), round(down, 100%, var(--qr-modules)));
+  aspect-ratio: 1;
   display: block;
   shape-rendering: crispEdges;
+}
+.qc-logo {
+  font-family: "Space Grotesk Variable", "Space Grotesk", var(--pd-font-display), sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 /* Package outline, with a band of board colour between it and the white well. */
 .qc-frame {

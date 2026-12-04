@@ -1,10 +1,10 @@
 <template>
   <div ref="root" class="presenter" :class="{ idle }" :style="colours" data-test="presenter" tabindex="-1" @mousemove="wake">
     <div v-if="!gone" ref="qr" class="qr-wrap">
-      <PQr :value="attendeeLink" label="QR code for this event's link" level="L" crop />
+      <PQr :value="attendeeLink" label="QR code for this event's link" crop />
     </div>
 
-    <!-- Board detail 30: traces from the QR chip's pins to the count and the latest post. -->
+    <!-- Board detail 30: a trace from the QR chip's pins to the count. -->
     <svg v-if="!gone && traces.length" class="wires" :width="box.w" :height="box.h" aria-hidden="true" data-test="presenter-wires">
       <g v-for="t in traces" :key="t.key">
         <polyline class="wire" :points="polyline(t.points)" :stroke-width="box.stroke" />
@@ -15,7 +15,6 @@
 
     <div ref="side" class="side" :class="{ wide: gone }">
       <h1 class="cta" data-test="presenter-cta">{{ gone ? "Event ended" : "Scan to get everything I share" }}</h1>
-      <p v-if="!gone" class="addr" data-test="presenter-host">{{ hostName }}</p>
 
       <div class="orbit-box">
         <EventStage variant="projector" centre-label="Host" :phase="phase" :attendees="attendees" :capacity="capacity" :kept="kept" :live-files="liveFiles" />
@@ -32,19 +31,6 @@
         <p v-if="phase === 'ended' && expiresAt" class="ended-line">Ended · deleted {{ deletedAt }}</p>
       </div>
 
-      <div v-if="!gone" ref="latest" class="latest-row">
-        <Transition name="xf">
-          <p :key="latest?.id ?? 'none'" class="latest" data-test="presenter-latest">
-            <template v-if="latest">
-              <span class="latest-label">Latest</span>
-              <PIcon :name="pasteIcon(latest.paste)" :size="28" class="latest-icon" />
-              <span class="latest-title" dir="auto">{{ postTitle(latest.paste) }}</span>
-              <span class="latest-time">· {{ ago(latest.at, now) }}</span>
-            </template>
-            <span v-else class="latest-none">Nothing posted yet</span>
-          </p>
-        </Transition>
-      </div>
     </div>
 
     <p class="hint" :class="{ shown: hint }" aria-hidden="true">P to close · F full screen</p>
@@ -53,31 +39,27 @@
 
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
-import PIcon from "../../ui/PIcon.vue";
 import PQr from "../../ui/PQr.vue";
 import { themeSettings } from "../../design/applyTheme";
 import { themeVariables } from "../../design/theme";
-import type { TimelineEntry } from "../../timeline/types";
 import EventStage from "./EventStage.vue";
 import { SecondThrottle } from "./throttle";
-import { ago, pasteIcon, postTitle } from "./wording";
 import { polyline, wire, type Pt, type Trace } from "../../ui/qr/traces";
 
 /**
- * The projected view. Nothing private: no host link, composer, usage, controls or notices.
+ * The projected view: the attendee QR, the board and the count. Nothing private (no host
+ * link, composer, usage, controls or notices) and no link text or latest post.
  * Light by default (projectors wash out dark screens); D switches to dark. Sizes in cqh.
  */
 export default defineComponent({
-  components: { EventStage, PIcon, PQr },
+  components: { EventStage, PQr },
   props: {
     attendeeLink: { type: String, required: true },
-    origin: { type: String, required: true },
     phase: { type: String as PropType<"live" | "ended" | "expired" | null>, default: null },
     attendees: { type: Number, default: 0 },
     capacity: { type: Number, required: true },
     kept: { type: Number, default: 0 },
     liveFiles: { type: Boolean, default: false },
-    latest: { type: Object as PropType<TimelineEntry | null>, default: null },
     expiresAt: { type: Number as PropType<number | null>, default: null },
     /** The connection dropped: the count is replaced, the QR stays. */
     reconnecting: { type: Boolean, default: false },
@@ -87,11 +69,10 @@ export default defineComponent({
     return {
       count: this.attendees,
       throttle: null as SecondThrottle | null,
-      now: Date.now(),
       hint: true,
       idle: false,
       dark: false,
-      timers: { hint: 0, idle: 0, tick: 0, settle: 0 } as Record<"hint" | "idle" | "tick" | "settle", ReturnType<typeof setTimeout> | 0>,
+      timers: { hint: 0, idle: 0, settle: 0 } as Record<"hint" | "idle" | "settle", ReturnType<typeof setTimeout> | 0>,
       traces: [] as Trace[],
       box: { w: 0, h: 0, stroke: 2, via: 10 },
       resize: null as ResizeObserver | null,
@@ -100,13 +81,6 @@ export default defineComponent({
   computed: {
     gone(): boolean {
       return this.phase === "expired";
-    },
-    hostName(): string {
-      try {
-        return new URL(this.origin).host;
-      } catch {
-        return this.origin;
-      }
     },
     colours(): Record<string, string> {
       const settings = { theme: themeSettings.theme, scheme: this.dark ? "dark" : "light", hue: themeSettings.hue } as const;
@@ -124,14 +98,12 @@ export default defineComponent({
     gone: "rewire",
     count: "rewire",
     reconnecting: "rewire",
-    "latest.id": "rewire",
   },
   created() {
     this.throttle = new SecondThrottle((n) => (this.count = n));
   },
   mounted() {
     this.wake();
-    this.timers.tick = setInterval(() => (this.now = Date.now()), 15_000);
     (this.$refs.root as HTMLElement).focus({ preventScroll: true });
     addEventListener("keydown", this.onKey);
     if (typeof ResizeObserver !== "undefined") {
@@ -148,9 +120,6 @@ export default defineComponent({
     if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   },
   methods: {
-    ago,
-    pasteIcon,
-    postTitle,
     polyline,
     /** Measure once the DOM settles, and again once the crossfade has ended. */
     rewire() {
@@ -158,7 +127,7 @@ export default defineComponent({
       if (this.timers.settle) clearTimeout(this.timers.settle);
       this.timers.settle = setTimeout(() => this.measure(), 300);
     },
-    /** Board detail 30: a trace from a free pin of the QR chip to each row. */
+    /** Board detail 30: a trace from a free pin of the QR chip to the count. */
     measure() {
       const root = this.$refs.root as HTMLElement | undefined;
       const qr = this.$refs.qr as HTMLElement | undefined;
@@ -173,7 +142,7 @@ export default defineComponent({
           return side === "r" ? { x: r.right - o.left, y: r.top + r.height / 2 - o.top } : { x: r.left + r.width / 2 - o.left, y: r.bottom - o.top };
         });
       this.box = { w: o.width, h: o.height, stroke: Math.max(2, o.height * 0.004), via: Math.max(8, o.height * 0.018) };
-      const targets = (["count", "latest"] as const).flatMap((key) => {
+      const targets = (["count"] as const).flatMap((key) => {
         const row = this.$refs[key] as HTMLElement | undefined;
         const line = row?.firstElementChild;
         if (!row || !line) return [];
@@ -255,8 +224,7 @@ export default defineComponent({
 .via-hole {
   fill: var(--pd-color-bg);
 }
-.count-word,
-.latest-label {
+.count-word {
   font-family: var(--pd-font-display);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -280,16 +248,6 @@ export default defineComponent({
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.addr {
-  margin: 1.6cqh 0 0;
-  font-family: var(--pd-font-mono);
-  font-size: 4.5cqh;
-  line-height: 1.2;
-  color: var(--pd-color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .orbit-box {
   flex: 1;
   min-height: 0;
@@ -299,16 +257,13 @@ export default defineComponent({
 .side.wide .orbit-box {
   width: 100%;
 }
-.count-row,
-.latest-row {
+.count-row {
   display: grid;
 }
-.count-row > *,
-.latest-row > * {
+.count-row > * {
   grid-column: 1;
 }
-.count-row > .count,
-.latest-row > .latest {
+.count-row > .count {
   grid-row: 1;
 }
 .count {
@@ -346,41 +301,6 @@ export default defineComponent({
   line-height: 1.2;
   font-weight: 600;
   color: var(--pd-color-text-secondary);
-}
-.latest-row {
-  margin-top: 2.4cqh;
-  padding-top: 2cqh;
-  border-top: 1px solid var(--pd-color-border-strong);
-}
-.latest {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 1.4cqh;
-  min-width: 0;
-  font-size: 4cqh;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-.latest-label {
-  font-weight: 700;
-  color: var(--pd-color-text-secondary);
-}
-.latest-icon {
-  flex: none;
-  width: 4cqh;
-  height: 4cqh;
-}
-.latest-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-.latest-time,
-.latest-none {
-  color: var(--pd-color-text-secondary);
-  flex: none;
 }
 .hint {
   position: absolute;
