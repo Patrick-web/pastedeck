@@ -51,6 +51,7 @@ function join(eventId: string, hostToken?: string) {
 		inbox,
 		closedWith: () => closedWith,
 		close: () => ws.close(),
+		send: (message: unknown) => ws.send(JSON.stringify(message)),
 		/** Wait until a message of this type arrives. */
 		next: (type: EventServerMessage["type"], count = 1) =>
 			new Promise<EventServerMessage>((resolve, reject) => {
@@ -90,5 +91,21 @@ describe("event roles (real Worker)", () => {
 
 		const nowhere = join(newEventId());
 		expect(await nowhere.next("error")).toEqual({ type: "error", error: "unknown-event" });
+	});
+
+	it("keeps the host's posts and gives them to people who join later", async () => {
+		const { eventId, hostToken } = await createEvent();
+		const host = join(eventId, hostToken);
+		await host.next("welcome");
+
+		const posts = [1, 2, 3].map(() => ({ id: crypto.randomUUID(), data: "ZW5jcnlwdGVk" }));
+		for (const item of posts) host.send({ type: "post", item });
+		await host.next("item", 3);
+
+		const late = join(eventId);
+		const history = await late.next("items");
+		expect(history.type === "items" && history.items.map((item) => item.id)).toEqual(posts.map((p) => p.id));
+		host.close();
+		late.close();
 	});
 });

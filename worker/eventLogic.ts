@@ -1,5 +1,10 @@
 import { hashToken } from "../shared/eventIds";
-import { type EventServerMessage, type EventState, parseEventClientMessage } from "../shared/eventMessages";
+import { type EventItem, type EventServerMessage, type EventState, parseEventClientMessage } from "../shared/eventMessages";
+
+export type { EventItem };
+
+/** Most post data per history message, in characters, so a late joiner gets it in pieces. */
+export const MAX_HISTORY_CHUNK = 256 * 1024;
 import { planLimits, type PlanName } from "./plans";
 import { MAX_STRIKES, newRateState, type RateState, spend } from "./rateLimit";
 
@@ -23,6 +28,9 @@ export interface EventMeta {
 export interface EventStore {
 	getMeta(): EventMeta | undefined;
 	putMeta(meta: EventMeta): void;
+	/** Every post, oldest first. */
+	getItems(): EventItem[];
+	addItem(item: EventItem): void;
 }
 
 /** What the event remembers about one connection (stored on the WebSocket). */
@@ -103,8 +111,52 @@ export async function onEventMessage(
 		sender.state = { ...sender.state, joined: true, host };
 		const attendees = attendeeCount(everyone);
 		sender.send({ type: "welcome", host, state: meta.state, expiresAt: meta.expiresAt, attendees });
+		for (const items of historyChunks(store.getItems())) sender.send({ type: "items", items });
 		if (!host) broadcast(everyone, sender, { type: "count", attendees });
+		return;
 	}
+
+	if (!sender.state.joined) {
+		sender.send({ type: "error", error: "not-joined" });
+		return;
+	}
+	if (!sender.state.host) {
+		sender.send({ type: "error", error: "not-host" });
+		return;
+	}
+
+	if (message.type === "post") {
+		const items = store.getItems();
+		if (items.some((item) => item.id === message.item.id)) {
+			sender.send({ type: "error", error: "bad-message" });
+			return;
+		}
+		if (items.length >= planLimits(meta.plan).maxPosts) {
+			sender.send({ type: "error", error: "too-many-posts" });
+			return;
+		}
+		const item: EventItem = { ...message.item, at: now };
+		store.addItem(item);
+		for (const conn of everyone) if (conn.state.joined) conn.send({ type: "item", item });
+	}
+}
+
+/** Split the history into messages of at most MAX_HISTORY_CHUNK characters of data. */
+function historyChunks(items: EventItem[]): EventItem[][] {
+	const chunks: EventItem[][] = [];
+	let current: EventItem[] = [];
+	let size = 0;
+	for (const item of items) {
+		if (current.length && size + item.data.length > MAX_HISTORY_CHUNK) {
+			chunks.push(current);
+			current = [];
+			size = 0;
+		}
+		current.push(item);
+		size += item.data.length;
+	}
+	if (current.length) chunks.push(current);
+	return chunks;
 }
 
 /** A connection closed. `others` excludes it. */

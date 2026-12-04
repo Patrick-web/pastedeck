@@ -3,11 +3,8 @@
     <div v-if="!roomCode && !event" class="w-full h-full grid place-items-center p-5">
       <RoomPicker :hostError="hostError" :hosting="hosting" @join="joinRoom" @hostEvent="hostEvent" />
     </div>
-    <div v-else-if="event" class="w-full h-full flex flex-col items-center sm:px-10">
-      <EventBar :link="event.link" :origin="origin" :state="event.connection.state" @leave="leaveRoom" />
-    </div>
-    <template v-else-if="roomCode">
-      <div v-if="showUploadContainer" :class="[
+    <template v-else>
+      <div v-if="canPost && showUploadContainer" :class="[
         showUploadContainer
           ? 'bg-[#00000033] sm:bg-transparent z-[60]'
           : 'bg-none h-0 w-0',
@@ -16,14 +13,15 @@
         <UploadContainer :showContainer="showUploadContainer"
           @toggleContainer="showUploadContainer = !showUploadContainer" />
       </div>
-      <button v-if="!showUploadContainer" @click="showUploadContainer = !showUploadContainer" :class="[
+      <button v-if="canPost && !showUploadContainer" @click="showUploadContainer = !showUploadContainer" :class="[
         'sm:hidden center-x-abs z-40 bottom-[80px] rounded-full p-9 fixed bg-standout-bg drop-shadow-2xl',
       ]">
         <img class="w-[20px]" src="./assets/plus-icon.svg" alt="plus icon" />
       </button>
       <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
-        <RoomBar v-if="session" :code="roomCode" :room="session.state.room" :connected="session.state.connected"
-          :name="deviceName" @leave="leaveRoom" />
+        <EventBar v-if="event" :link="event.link" :origin="origin" :state="event.session.state" @leave="leaveRoom" />
+        <RoomBar v-else-if="session && roomCode" :code="roomCode" :room="session.state.room"
+          :connected="session.state.connected" :name="deviceName" @leave="leaveRoom" />
         <IncomingTransfers :transfers="incoming" />
         <transition enter-active-class="animate__animated animate__faster animate__slideInDown">
           <paste-type-switcher v-if="pasteList.items.length > 0" @showPastesOfType="(type: string) => (activePasteType = type)" />
@@ -53,7 +51,7 @@ import RoomPicker from "./components/room/RoomPicker.vue";
 import RoomBar from "./components/room/RoomBar.vue";
 import IncomingTransfers from "./components/room/IncomingTransfers.vue";
 import EventBar from "./components/event/EventBar.vue";
-import { createEventConnection, type EventConnection } from "./events/connection";
+import { createEventSession, type EventSession } from "./events/session";
 import { createEvent } from "./events/create";
 import { eventFromHash, eventLink, eventSocketUrl, type EventLink } from "./events/links";
 import { readIncomingPaste } from "./pastes/incoming";
@@ -80,7 +78,7 @@ export default defineComponent({
   },
   provide() {
     // Uploaders send through whichever room is open now.
-    return { [PASTE_CHANNEL]: () => this.session ?? undefined };
+    return { [PASTE_CHANNEL]: () => this.event?.session ?? this.session ?? undefined };
   },
   data() {
     return {
@@ -92,7 +90,7 @@ export default defineComponent({
       roomCode: null as string | null,
       session: null as RoomSession | null,
       /** The event open now (event mode), if any. */
-      event: null as { link: EventLink; connection: EventConnection } | null,
+      event: null as { link: EventLink; session: EventSession } | null,
       hosting: false,
       hostError: "",
       origin: location.origin,
@@ -102,6 +100,10 @@ export default defineComponent({
     };
   },
   computed: {
+    /** Rooms: every device posts. Events: only the host. */
+    canPost(): boolean {
+      return this.event ? this.event.session.state.host : this.roomCode !== null;
+    },
     filteredPastes(): ListedPaste[] {
       const pastes = this.pasteList.items;
       if (this.activePasteType == "all") return pastes;
@@ -136,11 +138,18 @@ export default defineComponent({
       const link = eventFromHash(location.hash);
       const current = this.event?.link;
       if (link && current && link.eventId === current.eventId && link.hostToken === current.hostToken) return true;
-      this.event?.connection.close();
+      // Switching to or from an event starts a fresh list; following room links doesn't.
+      if (this.event || link) this.pasteList.clear();
+      this.event?.session.close();
       this.event = null;
       if (!link) return false;
-      const connection = createEventConnection({ url: eventSocketUrl(location, link.eventId), hostToken: link.hostToken });
-      this.event = { link, connection: markRaw(connection) };
+      const session = createEventSession({
+        url: eventSocketUrl(location, link.eventId),
+        link,
+        maxBytes: MAX_SEND_BYTES,
+        onPaste: (paste) => this.pasteList.add(paste),
+      });
+      this.event = { link, session: markRaw(session) };
       return true;
     },
     /** Open the room or event named in the link, or close the current one if there is none. */
@@ -194,7 +203,7 @@ export default defineComponent({
     window.removeEventListener("hashchange", this.openRoomFromLink);
     window.removeEventListener("popstate", this.openRoomFromLink);
     this.session?.close();
-    this.event?.connection.close();
+    this.event?.session.close();
     this.pasteList.clear();
   },
 });
