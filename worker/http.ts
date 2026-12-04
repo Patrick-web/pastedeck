@@ -7,6 +7,8 @@ import { isRoomCode } from "../shared/roomCode";
 export interface RoomRouterEnv {
 	/** Comma-separated origins allowed to open a room WebSocket. */
 	ALLOWED_ORIGINS: string;
+	/** Cloudflare rate limiter for room connections, keyed by IP address. Optional. */
+	ROOM_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 	ROOMS: {
 		idFromName(name: string): unknown;
 		get(id: never): { fetch(request: Request): Promise<Response> };
@@ -36,6 +38,13 @@ export async function handleRequest(request: Request, env: RoomRouterEnv): Promi
 
 	if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 		return new Response("Expected a WebSocket", { status: 426 });
+	}
+
+	// Each room connection can hand out TURN credentials, so cap how often one address can open them.
+	if (env.ROOM_LIMITER) {
+		const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+		const { success } = await env.ROOM_LIMITER.limit({ key: ip });
+		if (!success) return new Response("Too many connections. Try again in a minute.", { status: 429 });
 	}
 
 	// The same code always reaches the same Durable Object, wherever the device is.

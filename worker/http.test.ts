@@ -3,10 +3,17 @@ import { handleRequest, type RoomRouterEnv } from "./http";
 
 const CODE = "abandon-ability-able-about";
 
-function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173") {
+function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173", limit = Infinity) {
 	const roomsAsked: string[] = [];
+	const limiterKeys: string[] = [];
 	const env: RoomRouterEnv = {
 		ALLOWED_ORIGINS: allowed,
+		ROOM_LIMITER: {
+			limit: async ({ key }) => {
+				limiterKeys.push(key);
+				return { success: limiterKeys.filter((k) => k === key).length <= limit };
+			},
+		},
 		ROOMS: {
 			idFromName: (name: string) => name,
 			get: (id: string) => ({
@@ -18,7 +25,7 @@ function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173") {
 		},
 		ASSETS: { fetch: async () => new Response("static asset") },
 	};
-	return { env, roomsAsked };
+	return { env, roomsAsked, limiterKeys };
 }
 
 function wsRequest(path: string, headers: Record<string, string> = {}) {
@@ -85,6 +92,36 @@ describe("handleRequest", () => {
 		});
 
 		expect((await handleRequest(request, env)).status).toBe(426);
+	});
+
+	it("limits how many room connections one IP address can open", async () => {
+		const { env, roomsAsked, limiterKeys } = fakeEnv(undefined, 2);
+		const from = (ip: string) => wsRequest(`/ws/${CODE}`, { "CF-Connecting-IP": ip });
+
+		const statuses = [];
+		for (const ip of ["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]) statuses.push((await handleRequest(from(ip), env)).status);
+
+		expect(statuses).toEqual([200, 200, 429, 200]);
+		expect(roomsAsked).toHaveLength(3);
+		expect(limiterKeys).toEqual(["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]);
+	});
+
+	it("doesn't count requests it refuses anyway", async () => {
+		const { env, limiterKeys } = fakeEnv();
+
+		await handleRequest(wsRequest("/ws/abc"), env);
+		await handleRequest(wsRequest(`/ws/${CODE}`, { Origin: "https://evil.example" }), env);
+
+		expect(limiterKeys).toEqual([]);
+	});
+
+	it("still works without a limiter configured", async () => {
+		const { env, roomsAsked } = fakeEnv();
+		delete env.ROOM_LIMITER;
+
+		await handleRequest(wsRequest(`/ws/${CODE}`), env);
+
+		expect(roomsAsked).toEqual([CODE]);
 	});
 
 	it("serves the app for everything else", async () => {
