@@ -1,4 +1,5 @@
 import { reactive } from "vue";
+import { safeBlobType } from "./blobType";
 import type { ListedPaste, ObjectUrls, Paste } from "./types";
 
 const defaultUrls: ObjectUrls = {
@@ -18,7 +19,8 @@ export interface PasteList {
  * The pastes received in this session, newest first.
  *
  * - A paste whose id is already in the list is ignored.
- * - Image and file pastes get a local blob URL made from their bytes.
+ * - Image and file pastes get a local blob URL made from their bytes, typed by
+ *   `safeBlobType` rather than the sender's claim, so it can never run as a page.
  * - Only the newest `max` pastes are kept. Blob URLs are freed whenever a
  *   paste leaves the list, so memory doesn't grow for as long as the tab is open.
  */
@@ -31,7 +33,7 @@ export function createPasteList({ max = 100, urls = defaultUrls }: { max?: numbe
 
 			const entry: ListedPaste =
 				"file_buffer" in paste
-					? { ...paste, file_url: urls.create(new Blob([paste.file_buffer], { type: paste.file_type })) }
+					? { ...paste, file_url: urls.create(new Blob([paste.file_buffer], { type: safeBlobType(paste.file_type) })) }
 					: { ...paste };
 			list.items.unshift(entry);
 

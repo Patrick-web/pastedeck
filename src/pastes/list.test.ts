@@ -42,6 +42,16 @@ describe("paste list", () => {
 		expect(urls.live.has(fileUrlAt(list, 0))).toBe(true);
 	});
 
+	it("never gives a blob the sender's type when it could run as a page", () => {
+		const urls = fakeUrls();
+		const list = createPasteList({ max: 10, urls });
+		list.add({ ...file("html"), file_type: "text/html" });
+		list.add({ ...file("png"), file_type: "image/png" });
+
+		expect(urls.blobs.get(fileUrlAt(list, 1))?.type).toBe("application/octet-stream");
+		expect(urls.blobs.get(fileUrlAt(list, 0))?.type).toBe("image/png");
+	});
+
 	it("drops the oldest pastes past the limit and frees their URLs", () => {
 		const urls = fakeUrls();
 		const list = createPasteList({ max: 2, urls });
