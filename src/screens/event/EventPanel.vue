@@ -1,24 +1,22 @@
 <template>
   <div class="ev-panel">
-    <button v-if="!ended" type="button" class="present" data-test="present" @click="$emit('present')">
+    <button v-if="!ended" type="button" class="present pd-caps" data-test="present" @click="$emit('present')">
       <PIcon name="desktop" :size="20" /> Present <kbd aria-hidden="true">P</kbd>
     </button>
 
-    <section class="part" aria-labelledby="ev-att-link">
+    <section class="part pd-via-end" aria-labelledby="ev-att-link">
       <h2 id="ev-att-link">Attendee link</h2>
       <div class="link-row">
         <div class="qr-small" data-test="qr"><PQr :value="attendeeLink" label="QR code for the attendee link" /></div>
-        <div class="link-text">
-          <code class="link" :title="attendeeLink" data-test="attendee-link">{{ middle(attendeeLink) }}</code>
-          <div class="btns">
-            <button type="button" class="btn" data-test="copy-attendee-link" @click="copy('attendee', attendeeLink)">
-              <PIcon :name="copied === 'attendee' ? 'check' : 'copy'" :size="16" />{{ copied === "attendee" ? "Copied" : "Copy" }}
-            </button>
-            <button v-if="canShare" type="button" class="btn" data-test="share-attendee-link" @click="share(attendeeLink, 'Join my event')">
-              <PIcon name="open" :size="16" />Share
-            </button>
-          </div>
-          <p v-if="copyFailed === 'attendee'" class="warn-text" role="alert" data-test="copy-failed">Couldn’t copy</p>
+        <div class="keys">
+          <button type="button" class="icon-btn" aria-label="Copy attendee link" title="Copy attendee link" data-test="copy-attendee-link"
+            @click="copy('attendee', attendeeLink)">
+            <PIcon :name="copied === 'attendee' ? 'check' : 'copy'" :size="18" />
+          </button>
+          <button v-if="canShare" type="button" class="icon-btn" aria-label="Share attendee link" title="Share attendee link" data-test="share-attendee-link"
+            @click="share(attendeeLink, 'Join my event')">
+            <PIcon name="open" :size="18" />
+          </button>
         </div>
       </div>
       <p v-if="liveFiles" class="live-note" data-test="live-files">
@@ -27,14 +25,13 @@
       </p>
     </section>
 
-    <section class="part" aria-labelledby="ev-usage">
+    <section class="part pd-via-end" aria-labelledby="ev-usage">
       <h2 id="ev-usage">Usage</h2>
       <PList size="dense">
-        <PListItem v-for="row in rows" :key="row.label" mode="inline" :title="row.label" :value="row.text" :class="{ warn: row.warn }" data-test="usage-row">
+        <PListItem v-for="row in rows" :key="row.label" mode="inline" :title="row.label" :class="{ warn: row.warn }" data-test="usage-row">
+          <template #trailing><span class="pd-readout">{{ ofMax(row.used, row.max) }}</span></template>
           <template #below>
-            <div class="meter" role="meter" :aria-label="row.label" :aria-valuenow="row.used" aria-valuemin="0" :aria-valuemax="row.max" :aria-valuetext="row.text">
-              <span v-for="n in CELLS" :key="n" :class="{ on: n <= row.cells }"></span>
-            </div>
+            <BoardMeter :used="row.used" :max="row.max" :label="row.label" :text="row.text" :tone="row.warn ? 'warn' : 'default'" />
             <p v-if="row.warn" class="warn-text"><PIcon name="alert" :size="14" />{{ row.warning }}</p>
           </template>
         </PListItem>
@@ -42,19 +39,18 @@
       <p class="fine" data-test="storage-note">{{ storageNote }}</p>
     </section>
 
-    <section class="part" aria-labelledby="ev-host-link">
+    <section class="part pd-via-end" aria-labelledby="ev-host-link">
       <h2 id="ev-host-link">Host link</h2>
       <p class="warn-text" data-test="host-warning"><PIcon name="alert" :size="14" />Anyone with it can post as you.</p>
       <div class="btns">
-        <button type="button" class="btn" data-test="copy-host-link" @click="copy('host', hostLink)">
-          <PIcon :name="copied === 'host' ? 'check' : 'copy'" :size="16" />{{ copied === "host" ? "Copied" : "Copy" }}
+        <button type="button" class="icon-btn" aria-label="Copy host link" title="Copy host link" data-test="copy-host-link" @click="copy('host', hostLink)">
+          <PIcon :name="copied === 'host' ? 'check' : 'copy'" :size="18" />
         </button>
         <button v-if="!ended" type="button" class="btn" data-test="phone" @click="$emit('phone')"><PIcon name="phone" :size="16" />Post from your phone</button>
       </div>
-      <p v-if="copyFailed === 'host'" class="warn-text" role="alert">Couldn’t copy</p>
     </section>
 
-    <section class="part controls" aria-label="Event controls">
+    <section class="part pd-via-end controls" aria-label="Event controls">
       <PList size="dense">
         <PListItem v-if="!ended" as="button" title="End event…" :class="{ off: !canManage }" :aria-disabled="!canManage" data-test="end-event"
           @select="canManage && $emit('end')"><template #leading><PIcon name="x" :size="16" /></template></PListItem>
@@ -72,11 +68,16 @@ import PIcon from "../../ui/PIcon.vue";
 import PList from "../../ui/PList.vue";
 import PListItem from "../../ui/PListItem.vue";
 import PQr from "../../ui/PQr.vue";
-import { METER_CELLS, type UsageRow } from "./wording";
+import BoardMeter from "../../ui/board/BoardMeter.vue";
+import { ofMax } from "../../ui/board/readout";
+import type { UsageRow } from "./wording";
 
-/** The host's event panel: present, attendee link, usage, host link, end/delete/leave. Never shown on the projector. */
+/**
+ * The host's event panel: present, attendee link, usage, host link, end/delete/leave. Never shown on the projector.
+ * Copy results go to the host's status line: emits `notify(text)`.
+ */
 export default defineComponent({
-  components: { PIcon, PList, PListItem, PQr },
+  components: { BoardMeter, PIcon, PList, PListItem, PQr },
   props: {
     attendeeLink: { type: String, required: true },
     /** Copied on request only; never drawn on screen here. */
@@ -89,11 +90,9 @@ export default defineComponent({
     /** What we can say about file storage (the event doesn't report how much is used). */
     storageNote: { type: String, default: "" },
   },
-  emits: ["present", "phone", "end", "delete", "leave"],
+  emits: ["present", "phone", "end", "delete", "leave", "notify"],
   data: () => ({
-    CELLS: METER_CELLS,
     copied: null as "attendee" | "host" | null,
-    copyFailed: null as "attendee" | "host" | null,
     canShare: typeof navigator !== "undefined" && typeof navigator.share === "function",
     timer: 0 as ReturnType<typeof setTimeout> | 0,
   }),
@@ -101,19 +100,17 @@ export default defineComponent({
     if (this.timer) clearTimeout(this.timer);
   },
   methods: {
-    middle(link: string): string {
-      const bare = link.replace(/^https?:\/\//, "");
-      return bare.length > 34 ? `${bare.slice(0, 22)}…${bare.slice(-8)}` : bare;
-    },
+    ofMax,
     async copy(which: "attendee" | "host", text: string) {
-      this.copyFailed = null;
       try {
         await navigator.clipboard.writeText(text);
         this.copied = which;
         if (this.timer) clearTimeout(this.timer);
         this.timer = setTimeout(() => (this.copied = null), 2000);
+        this.$emit("notify", which === "attendee" ? "Attendee link copied" : "Host link copied");
       } catch {
-        this.copyFailed = which;
+        this.copied = null;
+        this.$emit("notify", "Couldn’t copy");
       }
     },
     share(url: string, title: string) {
@@ -129,8 +126,14 @@ export default defineComponent({
   flex-direction: column;
   gap: 6px;
 }
+/* (11) Section titles are silkscreen legends cut into the section's rule; (13) the rule ends in a via. */
 h2 {
-  margin: 0 0 8px;
+  position: relative;
+  width: fit-content;
+  margin: -24px 0 8px 10px;
+  padding: 0 6px;
+  line-height: 16px;
+  background: var(--legend-bg, var(--pd-color-bg));
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -138,8 +141,9 @@ h2 {
   color: var(--pd-color-text-secondary);
 }
 .part {
+  position: relative;
   padding: 16px 0 14px;
-  border-top: 1px solid var(--pd-color-border-subtle);
+  border-top: 1px solid var(--pd-color-border-strong);
 }
 .part:first-of-type {
   margin-top: 8px;
@@ -174,20 +178,21 @@ kbd {
   align-items: flex-start;
 }
 .qr-small {
-  width: 96px;
+  width: 120px; /* the chip's well is 84% of this: keep it over 96px to scan */
   flex: none;
 }
-.link-text {
-  min-width: 0;
+.keys {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
-.link {
-  font-size: 12px;
-  line-height: 1.35;
-  word-break: break-all;
-  user-select: all;
+.icon-btn {
+  width: var(--pd-size-target, 44px);
+  height: var(--pd-size-target, 44px);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
 }
 .btns {
   display: flex;
@@ -225,24 +230,6 @@ kbd {
   flex: none;
   margin-top: 2px;
   color: var(--pd-color-warning);
-}
-/* Stepped meter: 20 cells, lit cells = share used. */
-.meter {
-  display: grid;
-  grid-template-columns: repeat(20, 1fr);
-  gap: 2px;
-  height: 8px;
-}
-.meter span {
-  border: 1px solid var(--pd-color-border);
-}
-.meter span.on {
-  background: var(--pd-color-text);
-  border-color: var(--pd-color-text);
-}
-.warn .meter span.on {
-  background: var(--pd-color-warning);
-  border-color: var(--pd-color-warning);
 }
 .off {
   opacity: 0.45;

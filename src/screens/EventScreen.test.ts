@@ -50,7 +50,16 @@ describe("EventScreen status", () => {
 	it("says the event is live and how many are connected", async () => {
 		const { screen } = await ready();
 		await flushPromises();
-		expect(status(screen)).toMatch(/live.*3.*connected/i);
+		expect(status(screen)).toMatch(/live.*003 connected/i);
+		expect(screen.find("[data-test=event-led]").attributes("data-state")).toBe("live");
+	});
+
+	it("lights the LED from the connection and the event", async () => {
+		const led = async (...args: Parameters<typeof mountScreen>) => (await ready(...args)).screen.find("[data-test=event-led]").attributes("data-state");
+		expect(await led({ status: "connecting" })).toBe("connecting");
+		expect(await led({ status: "reconnecting" })).toBe("offline");
+		expect(await led({ event: "ended" })).toBe("ended");
+		expect(await led({ event: "ended" }, { host: false })).toBe("ended");
 	});
 
 	it.each([
@@ -115,7 +124,7 @@ describe("EventScreen status", () => {
 		expect((await ready({}, { host: false })).screen.find("[data-test=expires]").text()).toMatch(/deleted/i);
 	});
 
-	it("shows why the event refused something", async () => {
+	it("shows why the event refused something, on the status line", async () => {
 		expect((await ready({ notice: "No more posts fit in this event." })).screen.find("[data-test=event-notice]").text()).toMatch(/more posts/);
 		expect((await ready()).screen.find("[data-test=event-notice]").exists()).toBe(false);
 	});
@@ -148,7 +157,8 @@ describe("EventScreen host", () => {
 		const { screen } = await ready();
 		await flushPromises();
 
-		expect(screen.find("[data-test=attendee-link]").attributes("title")).toBe(ATTENDEE_URL);
+		expect(screen.find("[data-test=attendee-link]").exists()).toBe(false);
+		expect(screen.find("[data-test=copy-attendee-link]").attributes("aria-label")).toBe("Copy attendee link");
 		expect(screen.find("[data-test=qr] svg").exists()).toBe(true);
 		expect(screen.html()).not.toContain(hostLink.hostToken);
 		expect(screen.find("[data-test=host-warning]").text()).toMatch(/post as you/i);
@@ -179,12 +189,14 @@ describe("EventScreen host", () => {
 		vi.stubGlobal("navigator", { clipboard: { writeText } });
 		const { screen } = await ready();
 		await screen.find("[data-test=copy-attendee-link]").trigger("click");
+		await flushPromises();
 		expect(writeText).toHaveBeenCalledWith(ATTENDEE_URL);
+		expect(screen.find("[data-test=event-notice]").text()).toMatch(/attendee link copied/i);
 
 		vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
 		await screen.find("[data-test=copy-attendee-link]").trigger("click");
 		await flushPromises();
-		expect(screen.find("[data-test=copy-failed]").text()).toMatch(/couldn’t copy/i);
+		expect(screen.find("[data-test=event-notice]").text()).toMatch(/couldn’t copy/i);
 	});
 
 	it("tells the host when files only reach people connected right now", async () => {
@@ -196,7 +208,8 @@ describe("EventScreen host", () => {
 	it("meters posts and people against the plan in 20 steps, and says storage use isn't reported", async () => {
 		const { screen } = await ready({ attendees: 100 });
 		const rows = screen.findAll("[data-test=usage-row]");
-		expect(rows.map((r) => r.text())).toEqual([expect.stringMatching(/posts.*0 of 500/i), expect.stringMatching(/connected.*100 of 200/i)]);
+		expect(rows.map((r) => r.text())).toEqual([expect.stringMatching(/posts.*000\/500/i), expect.stringMatching(/connected.*100\/200/i)]);
+		expect(rows[1]?.find("[role=meter]").attributes("aria-valuetext")).toBe("100 of 200");
 		expect(rows[1]?.findAll(".meter span")).toHaveLength(20);
 		expect(rows[1]?.findAll(".meter span.on")).toHaveLength(10);
 		expect(screen.find("[data-test=storage-note]").text()).toMatch(/not reported/i);
@@ -252,6 +265,7 @@ describe("EventScreen host", () => {
 
 	it("posts from the composer as your own entry, newest first", async () => {
 		const { screen, session } = await ready();
+		expect(screen.find("[data-test=empty]").text()).toMatch(/no posts yet/i);
 		await screen.find("[data-test=composer-text]").setValue("Slides are up");
 		await screen.find("[data-test=composer]").trigger("submit");
 		await flushPromises();
@@ -260,7 +274,7 @@ describe("EventScreen host", () => {
 		expect(timeline.items[0]).toMatchObject({ from: "me" });
 		expect(timeline.items[0]?.delivery?.[EVENT_PEER]?.state).toBe("sent");
 		expect(screen.findAll("[data-test=post]")).toHaveLength(1);
-		expect(screen.find("[data-test=post-count]").text()).toBe("1");
+		expect(screen.find("[data-test=post-count]").text()).toBe("001/500");
 	});
 
 	it("presents with P, showing the attendee QR and never the host link", async () => {
@@ -294,6 +308,8 @@ describe("EventScreen host", () => {
 		expect(screen.find("[data-test=phone-qr]").exists()).toBe(false);
 		await screen.find("[data-test=phone-reveal]").trigger("click");
 		expect(screen.find("[data-test=phone-qr]").exists()).toBe(true);
+		expect(screen.find("[data-test=phone-left]").text()).toBe("01:00");
+		expect(screen.find("[data-test=phone-dialog] [role=meter]").attributes("aria-valuenow")).toBe("60");
 	});
 });
 

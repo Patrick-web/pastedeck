@@ -79,7 +79,8 @@ describe("RoomScreen: header", () => {
 		const { wrapper } = setup(session);
 
 		expect(wrapper.find("[data-test=room-code]").text()).toBe("maple-river-tiger-cloud");
-		expect(wrapper.find("[data-test=room-status]").text()).toBe("3 devices · 1 relayed");
+		expect(wrapper.find("[data-test=room-status]").text()).toBe("Relay 03 devices · 01 relayed");
+		expect(wrapper.find("[data-test=room-led]").attributes("data-state")).toBe("relay");
 		expect(wrapper.findAll("[data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac"]);
 	});
 
@@ -94,7 +95,7 @@ describe("RoomScreen: header", () => {
 	it("shows how to add a device in the empty room", () => {
 		const { wrapper } = setup();
 		expect(wrapper.find("[data-test=stage] [data-test=pairing]").exists()).toBe(true);
-		expect(wrapper.find("[data-test=room-status]").text()).toBe("Just you so far");
+		expect(wrapper.find("[data-test=room-status]").text()).toBe("Live Just you so far");
 	});
 
 	it("opens the add-a-device dialog once others are here", async () => {
@@ -120,6 +121,7 @@ describe("RoomScreen: connection", () => {
 		await flushPromises();
 
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/reconnecting/i);
+		expect(wrapper.find("[data-test=room-led]").attributes("data-state")).toBe("offline");
 		expect(wrapper.find("[data-test=stage]").classes()).toContain("offline");
 		expect(wrapper.find("[data-test=send]").attributes("aria-label")).toBe("Reconnecting");
 		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("draft");
@@ -137,7 +139,8 @@ describe("RoomScreen: connection", () => {
 	it("shows a banner only once connecting takes a while", async () => {
 		vi.useFakeTimers();
 		const { wrapper } = setup(fakeSession({ status: "connecting" }));
-		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/connecting/i);
+		expect(wrapper.find("[data-test=room-status]").text()).toBe("Connecting");
+		expect(wrapper.find("[data-test=room-led]").attributes("data-state")).toBe("connecting");
 		expect(wrapper.find("[data-test=room-banner]").exists()).toBe(false);
 
 		vi.advanceTimersByTime(1500);
@@ -244,6 +247,42 @@ describe("RoomScreen: timeline", () => {
 		expect(wrapper.text()).toContain("hello from the phone");
 		expect(wrapper.find("[data-test=arrival]").text()).toContain("RECEIVING 40%");
 		expect(wrapper.find("[data-test=arrival]").text()).toContain("Mac");
+		expect(wrapper.find("[data-test=arrival] [role=meter]").attributes("aria-valuenow")).toBe("40");
+		expect(wrapper.findAll("[data-test=arrival] [role=meter] span.on")).toHaveLength(8);
+	});
+
+	it("shows an empty board until something arrives, and counts pastes as a readout", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper, timeline } = setup(session);
+		expect(wrapper.find("[data-test=empty-timeline]").text()).toMatch(/no pastes yet/i);
+		expect(wrapper.find("[data-test=timeline-count]").text()).toBe("00");
+
+		timeline.addReceived({ id: "t", paste_type: "text", text_content: "hi", live_paste: true }, "a", "Phone");
+		await flushPromises();
+		expect(wrapper.find("[data-test=empty-timeline]").exists()).toBe(false);
+		expect(wrapper.find("[data-test=timeline-count]").text()).toBe("01");
+	});
+
+	it("says on the status line when a retry has nowhere to go, then clears it", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		session.reply(async (paste, options) => {
+			if (options?.to) options.onPeerProgress?.(options.to, 0, "failed");
+			return "failed";
+		});
+		const { wrapper } = setup(session);
+		await type(wrapper, "hello");
+		session.state.connected = [];
+		await flushPromises();
+
+		vi.useFakeTimers();
+		await wrapper.find("[data-test=retry]").trigger("click");
+		expect(wrapper.find("[data-test=room-notice]").text()).toBe("Not connected");
+
+		vi.advanceTimersByTime(4000);
+		await wrapper.vm.$nextTick();
+		expect(wrapper.find("[data-test=room-notice]").exists()).toBe(false);
 	});
 
 	it("views an image and closes it with Escape", async () => {

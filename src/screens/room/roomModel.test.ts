@@ -98,6 +98,11 @@ describe("statusLine", () => {
 		).toBe("4 devices · 1 relayed · 1 connecting");
 	});
 
+	it("formats the counts as asked (readouts)", () => {
+		const pad = (n: number) => String(n).padStart(2, "0");
+		expect(statusLine(base, [{ id: "a", name: "A", link: "relayed" }], pad)).toBe("02 devices · 01 relayed");
+	});
+
 	it("says when it is reconnecting, refused, connecting or full", () => {
 		expect(statusLine({ ...base, status: "reconnecting", attempt: 3 }, [])).toBe("Connection lost · reconnecting (attempt 3)");
 		expect(statusLine({ ...base, status: "refused", refusal: "too-many" }, [])).toBe("Too many connection attempts · wait a minute");

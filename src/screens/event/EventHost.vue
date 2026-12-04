@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="ev-host" :class="expanded ? 'expanded' : 'compact'">
+  <div ref="root" class="ev-host" :class="[expanded ? 'expanded' : 'compact', { 'sheet-open': sheetShown }]">
     <!-- Deleted: replaces everything -->
     <section v-if="deleted" class="full-panel" data-test="event-deleted">
       <div class="gone-pic" aria-hidden="true">
@@ -37,51 +37,51 @@
     <template v-else>
       <!-- Expanded: the event panel on the left -->
       <aside v-if="expanded && state.host" class="panel" aria-label="Event">
-        <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" />
+        <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" @notify="notify" />
       </aside>
 
       <section class="sky-col" aria-label="Your event">
         <header class="bar">
           <div class="title">
-            <h1>Event</h1>
-            <p class="status" role="status" data-test="event-status">
-              <span class="state-dot" :class="{ live: phase === 'live' && state.status === 'connected' }" aria-hidden="true"></span>
-              <template v-if="state.status === 'connected' && phase === 'live' && !deleted">Live · <CountFade :value="state.attendees" /> connected</template>
-              <template v-else-if="state.status === 'connected' && phase === 'ended'">Ended · <CountFade :value="state.attendees" /> connected</template>
-              <template v-else>{{ status }}</template>
+            <h1 class="pd-caps">Event</h1>
+            <p class="status pd-caps" role="status" data-test="event-status">
+              <Led :state="led" data-test="event-led" />
+              <template v-if="state.status === 'connected' && (phase === 'live' || phase === 'ended')"><CountFade :value="state.attendees" :width="3" /> connected</template>
+              <template v-else>{{ statusRest }}</template>
               <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="link-btn" data-test="retry-now"
                 @click="session.retryNow()">Try now</button>
             </p>
             <p v-if="expiry" class="expiry" :class="{ urgent: expiry.urgent }" data-test="expires">
               <PIcon v-if="expiry.urgent" name="alert" :size="15" />{{ expiry.text }}
             </p>
-            <p v-if="state.notice" class="notice-line" role="alert" data-test="event-notice"><PIcon name="alert" :size="15" />{{ state.notice }}</p>
           </div>
-          <button v-if="!expanded && state.host" type="button" class="event-btn" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
+          <button v-if="!expanded && state.host" type="button" class="event-btn pd-caps" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
             <PIcon name="qr" :size="18" /> Event
           </button>
           <button type="button" class="icon-btn" aria-label="Settings" data-test="settings" @click="$emit('settings')"><PIcon name="settings" :size="20" /></button>
-          <button v-if="!state.host" type="button" class="event-btn" data-test="leave-event" @click="leave">Leave</button>
+          <button v-if="!state.host" type="button" class="event-btn pd-caps" data-test="leave-event" @click="leave">Leave</button>
         </header>
 
-        <div class="stage-box">
+        <div class="stage-box pd-grid">
           <EventStage :variant="expanded ? 'full' : 'compact'" centre-label="You" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
             :kept="kept" :live-files="liveFiles" :upload="upload" :refused-key="refusedKey" />
         </div>
 
         <template v-if="!expanded">
-          <div class="posts-head"><b>Your posts</b><span class="pill-count pd-num" data-test="post-count">{{ kept }}</span></div>
+          <div class="posts-head pd-legend"><b>Your posts</b><span class="pill-count pd-readout" data-test="post-count">{{ postCount }}</span></div>
           <div class="list" data-test="posts">
-            <p v-if="!timeline.items.length" class="empty">Nothing posted yet</p>
+            <EmptyBoard v-if="!timeline.items.length" label="No posts yet" data-test="empty" />
             <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :now="now" :names="NAMES" data-test="post" @open="viewing = $event" @retry="retry" />
           </div>
         </template>
+
+        <StatusToast :text="toastText" data-test="event-notice" />
       </section>
 
       <section v-if="expanded" class="posts-col" aria-label="Your posts">
-        <div class="posts-head"><b>Your posts</b><span class="pill-count pd-num" data-test="post-count">{{ kept }}</span></div>
+        <div class="posts-head pd-legend pd-via-start"><b>Your posts</b><span class="pill-count pd-readout" data-test="post-count">{{ postCount }}</span></div>
         <div class="list" data-test="posts">
-          <p v-if="!timeline.items.length" class="empty">Nothing posted yet</p>
+          <EmptyBoard v-if="!timeline.items.length" label="No posts yet" data-test="empty" />
           <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :now="now" :names="NAMES" data-test="post" @open="viewing = $event" @retry="retry" />
         </div>
       </section>
@@ -96,16 +96,18 @@
     </template>
 
     <!-- Phone: the panel in a sheet -->
-    <div v-if="sheet && !expanded && saved && !deleted && state.host" class="scrim bottom" @click.self="sheet = false" @keydown.esc="sheet = false">
+    <div v-if="sheetShown" class="scrim bottom" @click.self="sheet = false" @keydown.esc="sheet = false">
       <div class="sheet" role="dialog" aria-label="Event" aria-modal="true" data-test="panel-sheet">
-        <div class="sheet-head"><b>Event</b><button type="button" class="icon-btn" aria-label="Close" @click="sheet = false"><PIcon name="x" :size="20" /></button></div>
-        <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" />
+        <MountHoles />
+        <div class="sheet-head pd-pads"><b class="pd-caps">Event</b><button type="button" class="icon-btn" aria-label="Close" @click="sheet = false"><PIcon name="x" :size="20" /></button></div>
+        <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" @notify="notify" />
       </div>
     </div>
 
     <!-- Confirmations: focus starts on Cancel -->
     <div v-if="confirming" class="scrim" @click.self="confirming = null" @keydown.esc="confirming = null">
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-body" data-test="confirm">
+        <MountHoles />
         <template v-if="confirming === 'end'">
           <h2 id="cf-title">End the event?</h2>
           <p id="cf-body">Posting stops. Deleted <b>{{ endDeletes }}</b>. Can’t be restarted.</p>
@@ -135,6 +137,7 @@
     <!-- Post from your phone: a private reveal, never on the projector -->
     <div v-if="phone" class="scrim" @click.self="closePhone" @keydown.esc="closePhone">
       <div ref="phoneDialog" class="dialog phone" role="dialog" aria-modal="true" aria-labelledby="ph-title" tabindex="-1" data-test="phone-dialog">
+        <MountHoles />
         <h2 id="ph-title">Post from your phone</h2>
         <template v-if="phone === 'warn'">
           <p class="warn-line"><PIcon name="alert" :size="18" />Host link. Anyone who scans it can post as you.</p>
@@ -145,7 +148,8 @@
         </template>
         <template v-else>
           <div class="phone-qr" data-test="phone-qr"><PQr :value="hostLink" label="QR code for your host link" /></div>
-          <p class="fine">Hides in {{ phoneLeft }} s</p>
+          <p class="fine">Hides in <span class="pd-readout" data-test="phone-left">{{ clock(phoneLeft) }}</span></p>
+          <BoardMeter :used="phoneLeft" :max="PHONE_SECONDS" label="Hides in" :text="`${phoneLeft} seconds`" />
           <div class="row-btns end"><button type="button" class="btn" @click="closePhone">Done</button></div>
         </template>
       </div>
@@ -179,7 +183,14 @@ import type { Paste, SendResult } from "../../pastes/types";
 import type { Timeline } from "../../timeline/timeline";
 import type { TimelineEntry } from "../../timeline/types";
 import { formatBytes } from "../../utils/index";
+import BoardMeter from "../../ui/board/BoardMeter.vue";
+import EmptyBoard from "../../ui/board/EmptyBoard.vue";
+import Led, { type LedState } from "../../ui/board/Led.vue";
+import MountHoles from "../../ui/board/MountHoles.vue";
+import StatusToast from "../../ui/board/StatusToast.vue";
+import { clock, ofMax } from "../../ui/board/readout";
 import CountFade from "./CountFade.vue";
+import { eventLed, ledRest } from "./eventLed";
 import EventPanel from "./EventPanel.vue";
 import EventPresenter from "./EventPresenter.vue";
 import EventStage, { type StageUpload } from "./EventStage.vue";
@@ -187,6 +198,10 @@ import { EVENT_PEER, postToEvent } from "./hostPost";
 import { endDeletesAt, expiryLine, isDeleted, postTitle, statusLine, usageRows, whenLabel, type UsageRow } from "./wording";
 
 const NAMES = { [EVENT_PEER]: "Event" };
+/** How long the host link's QR stays up for a phone. */
+const PHONE_SECONDS = 60;
+/** How long a copy result stays on the status line. */
+const TOAST_MS = 3000;
 
 /** Remembered per event: the host saved the host link, so the first-run step doesn't come back. */
 export const savedKey = (eventId: string) => `pd-event-saved:${eventId}`;
@@ -209,7 +224,7 @@ function toPaste(entry: TimelineEntry): Paste {
 }
 
 export default defineComponent({
-  components: { Composer, CountFade, EventPanel, EventPresenter, EventStage, PasteCard, PIcon, PQr },
+  components: { BoardMeter, Composer, CountFade, EmptyBoard, EventPanel, EventPresenter, EventStage, Led, MountHoles, PasteCard, PIcon, PQr, StatusToast },
   props: {
     link: { type: Object as PropType<EventLink>, required: true },
     session: { type: Object as PropType<EventSession>, required: true },
@@ -220,13 +235,16 @@ export default defineComponent({
   data() {
     return {
       NAMES,
+      PHONE_SECONDS,
       width: 0,
       now: Date.now(),
       saved: readSaved(this.link.eventId),
       sheet: false,
       confirming: null as "end" | "delete" | "leave" | null,
       phone: null as "warn" | "shown" | null,
-      phoneLeft: 60,
+      phoneLeft: PHONE_SECONDS,
+      /** A transient message for the status line (copy results); the event's own notice shows when there is none. */
+      toast: "",
       presenting: false,
       hostCopied: false,
       copyFailed: false,
@@ -238,7 +256,7 @@ export default defineComponent({
       viewing: null as TimelineEntry | null,
       canShare: typeof navigator !== "undefined" && typeof navigator.share === "function",
       observer: null as ResizeObserver | null,
-      timers: { tick: 0, phone: 0 } as Record<"tick" | "phone", ReturnType<typeof setInterval> | 0>,
+      timers: { tick: 0, phone: 0, toast: 0 } as Record<"tick" | "phone" | "toast", ReturnType<typeof setInterval> | 0>,
     };
   },
   computed: {
@@ -271,6 +289,21 @@ export default defineComponent({
     },
     status(): string {
       return statusLine(this.state, "host");
+    },
+    led(): LedState {
+      return eventLed(this.state);
+    },
+    statusRest(): string {
+      return ledRest(this.state, "host");
+    },
+    postCount(): string {
+      return ofMax(this.kept, this.limits.maxPosts);
+    },
+    toastText(): string {
+      return this.toast || this.state.notice;
+    },
+    sheetShown(): boolean {
+      return this.sheet && !this.expanded && this.saved && !this.deleted && this.state.host;
     },
     expiry(): { text: string; urgent: boolean } | null {
       return expiryLine(this.state, this.limits, this.now);
@@ -358,9 +391,20 @@ export default defineComponent({
     this.observer?.disconnect();
     if (this.timers.tick) clearInterval(this.timers.tick);
     if (this.timers.phone) clearInterval(this.timers.phone);
+    if (this.timers.toast) clearTimeout(this.timers.toast);
     removeEventListener("keydown", this.onKey);
   },
   methods: {
+    clock,
+    /** Shows a transient message on the status line. */
+    notify(text: string) {
+      this.toast = text;
+      if (this.timers.toast) clearTimeout(this.timers.toast);
+      this.timers.toast = setTimeout(() => {
+        this.toast = "";
+        this.timers.toast = 0;
+      }, TOAST_MS);
+    },
     post(paste: Paste) {
       return postToEvent(this.session, this.timeline, paste);
     },
@@ -418,7 +462,7 @@ export default defineComponent({
     },
     revealPhone() {
       this.phone = "shown";
-      this.phoneLeft = 60;
+      this.phoneLeft = PHONE_SECONDS;
       this.timers.phone = setInterval(() => {
         this.phoneLeft--;
         if (this.phoneLeft <= 0) this.closePhone();
@@ -501,6 +545,10 @@ h1 {
 .compact .sky-col {
   flex: 1;
 }
+/* With the phone sheet open, the status line docks along the screen's bottom edge, over the sheet. */
+.compact.sheet-open .sky-col {
+  position: static;
+}
 .bar {
   display: flex;
   align-items: flex-start;
@@ -517,8 +565,7 @@ h1 {
   flex-direction: column;
 }
 .status,
-.expiry,
-.notice-line {
+.expiry {
   margin: 2px 0 0;
   font-size: var(--pd-type-footnote-size);
   line-height: var(--pd-type-footnote-line);
@@ -530,25 +577,18 @@ h1 {
 }
 .status {
   color: var(--pd-color-text);
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
   gap: 4px;
 }
-.state-dot {
-  width: 8px;
-  height: 8px;
-  margin-right: 3px;
-  background: var(--pd-color-text-secondary);
+.bar h1 {
+  letter-spacing: 0.12em;
 }
-.state-dot.live {
-  background: var(--pd-color-success);
-}
-.expiry.urgent,
-.notice-line {
+.expiry.urgent {
   color: var(--pd-color-text);
   font-weight: 650;
 }
-.expiry.urgent :deep(svg),
-.notice-line :deep(svg) {
+.expiry.urgent :deep(svg) {
   color: var(--pd-color-warning);
 }
 .link-btn {
@@ -599,18 +639,10 @@ h1 {
   border-left: 1px solid var(--pd-color-border-strong);
 }
 .posts-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 22px var(--pd-size-margin, 16px) 10px;
+  padding: 16px var(--pd-size-margin, 16px);
 }
 .compact .posts-head {
-  padding-top: 12px;
-  border-top: 1px solid var(--pd-color-border-strong);
-}
-.posts-head b {
-  font-family: var(--pd-font-display);
-  font-size: var(--pd-type-headline-size, 17px);
+  padding-block: 10px;
 }
 .pill-count {
   font-size: var(--pd-type-caption-size);
@@ -631,12 +663,6 @@ h1 {
 }
 .list > * {
   flex: none;
-}
-.empty {
-  margin: 8px 0;
-  font-size: var(--pd-type-footnote-size);
-  color: var(--pd-color-text-secondary);
-  text-align: center;
 }
 /* Expanded: the composer docks under the posts column. */
 .composer-slot.docked {
@@ -788,9 +814,11 @@ h1 {
   padding: 0;
 }
 .sheet {
+  --legend-bg: var(--pd-color-surface-overlay);
+  position: relative;
   max-height: 88%;
   overflow-y: auto;
-  padding: 8px var(--pd-size-margin, 16px) calc(20px + env(safe-area-inset-bottom));
+  padding: 0 var(--pd-size-margin, 16px) calc(20px + env(safe-area-inset-bottom));
   background: var(--pd-color-surface-overlay);
   border-top: 1px solid var(--pd-color-border-strong);
 }
@@ -799,16 +827,18 @@ h1 {
   align-items: center;
   justify-content: space-between;
   position: sticky;
-  top: -8px;
-  z-index: 1;
+  top: 0;
+  z-index: 3;
+  padding-top: 10px;
   background: var(--pd-color-surface-overlay);
   border-bottom: 1px solid var(--pd-color-border-subtle);
 }
 .sheet-head b {
-  font-family: var(--pd-font-display);
-  font-size: var(--pd-type-headline-size, 17px);
+  font-size: 12px;
+  font-weight: 700;
 }
 .dialog {
+  position: relative;
   width: min(420px, 100%);
   padding: 20px;
   background: var(--pd-color-surface-overlay);

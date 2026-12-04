@@ -152,7 +152,8 @@ export function shortName(name: string, max: number): string {
 }
 
 /** The line under the room's words. */
-export function statusLine(room: Pick<RoomState, "status" | "attempt" | "refusal">, devices: StageDevice[]): string {
+/** `num` formats the device counts (the room screen shows them as zero-padded readouts). */
+export function statusLine(room: Pick<RoomState, "status" | "attempt" | "refusal">, devices: StageDevice[], num: (n: number) => string = String): string {
 	switch (room.status) {
 		case "connecting":
 			return "Connecting…";
@@ -169,9 +170,9 @@ export function statusLine(room: Pick<RoomState, "status" | "attempt" | "refusal
 			if (!n) return "Just you so far";
 			const relayed = devices.filter((x) => x.link === "relayed").length;
 			const connecting = devices.filter((x) => x.link === "connecting").length;
-			const parts = [`${n + 1} devices`];
-			if (relayed) parts.push(`${relayed} relayed`);
-			if (connecting) parts.push(`${connecting} connecting`);
+			const parts = [`${num(n + 1)} devices`];
+			if (relayed) parts.push(`${num(relayed)} relayed`);
+			if (connecting) parts.push(`${num(connecting)} connecting`);
 			return parts.join(" · ");
 		}
 	}

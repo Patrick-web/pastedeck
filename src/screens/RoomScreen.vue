@@ -7,7 +7,7 @@
           <h1 class="words" data-test="room-code" :title="words.join(' ')">
             <template v-for="(w, i) in words" :key="i"><span v-if="i" class="sep">-</span><span>{{ w }}</span></template>
           </h1>
-          <span class="status pd-num" role="status" data-test="room-status">{{ status }}</span>
+          <span class="status pd-caps" role="status" data-test="room-status"><Led :state="led" data-test="room-led" /> {{ statusRest }}</span>
         </div>
         <button v-if="!alone" type="button" class="icon-btn" aria-label="Add a device" data-test="add-device" @click="showAdd = true">
           <PIcon name="qr" :size="20" />
@@ -20,11 +20,11 @@
 
       <div v-if="banner" class="banner" role="status" data-test="room-banner">
         <PIcon :name="banner.icon" :size="18" />
-        <span class="pd-num">{{ banner.text }}</span>
+        <span class="pd-caps pd-readout">{{ banner.text }}</span>
         <button v-if="banner.retry" type="button" class="link-btn" data-test="retry-now" @click="session.retryNow()">Try now</button>
       </div>
 
-      <div ref="wrap" class="wrap">
+      <div ref="wrap" class="wrap pd-grid">
         <div class="layer" :class="{ tucked }" :style="layerStyle">
           <RoomStage :devices="devices" :self-name="deviceName" :code="code" :recipient="recipient" :items="timeline.items"
             :arrivals="timeline.arrivals" :width="box.w" :height="box.h" :dense="!expanded" :offline="offline"
@@ -48,27 +48,28 @@
         </div>
 
         <!-- Compact: the timeline is a sheet over the board -->
-        <section v-if="!expanded && !(alone && !count)" class="sheet" :class="{ dragging: dragY !== null }" :style="sheetStyle"
+        <section v-if="!expanded && !(alone && !count)" class="sheet pd-pads" :class="{ dragging: dragY !== null }" :style="sheetStyle"
           aria-label="Timeline">
+          <MountHoles />
           <div class="handle" role="button" tabindex="0" :aria-expanded="shown !== 'peek'"
             :aria-label="`Timeline, ${count} pastes. ${shown === 'full' ? 'Show the room' : 'Show more'}`"
             @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"
             @keydown.up.prevent="nudge(1)" @keydown.down.prevent="nudge(-1)" @keydown.enter.prevent="cycle" @keydown.space.prevent="cycle">
             <span class="grabber" aria-hidden="true"></span>
-            <span class="sheet-head">
+            <span class="sheet-head pd-legend">
               <b>Timeline</b>
-              <span class="count pd-num">{{ count }}</span>
+              <span class="count pd-readout" data-test="timeline-count">{{ countText }}</span>
               <span class="latest">{{ latestLine }}</span>
             </span>
           </div>
           <div ref="list" class="list">
-            <p v-if="!count && !timeline.arrivals.length" class="empty-list">Nothing yet</p>
+            <EmptyBoard v-if="!count && !timeline.arrivals.length" label="No pastes yet" data-test="empty-timeline" />
             <div v-for="a in arrivalsShown" :key="`a-${a.id}`" class="item">
               <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
                 <span class="arr-name">{{ a.name }}</span>
                 <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
-                <span class="steps" aria-hidden="true"><i v-for="i in 20" :key="i" :class="{ on: i <= arrivalSteps(a) }"></i></span>
-                <span class="arr-word pd-num">{{ arrivalWord(a) }}</span>
+                <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'default'" />
+                <span class="arr-word pd-readout">{{ arrivalWord(a) }}</span>
               </div>
             </div>
             <div v-for="(e, i) in newestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
@@ -78,13 +79,14 @@
         </section>
       </div>
 
+      <StatusToast :text="notice" data-test="room-notice" />
     </section>
 
     <!-- Expanded: the timeline beside the board, oldest first, pinned to the end -->
     <section v-if="expanded" class="timeline-col" aria-label="Timeline">
-      <header class="tl-head"><b>Timeline</b><span class="count pd-num">{{ count }}</span></header>
+      <header class="tl-head pd-legend pd-via-start"><b>Timeline</b><span class="count pd-readout" data-test="timeline-count">{{ countText }}</span></header>
       <div ref="list" class="list" @scroll="onScroll">
-        <p v-if="!count && !timeline.arrivals.length" class="empty-list">Nothing yet</p>
+        <EmptyBoard v-if="!count && !timeline.arrivals.length" label="No pastes yet" data-test="empty-timeline" />
         <div v-for="(e, i) in oldestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
           <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(oldestFirst, i)" :number="i + 1" :devices="Object.keys(names)" @open="viewing = $event" @retry="retry" />
         </div>
@@ -92,8 +94,8 @@
           <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
             <span class="arr-name">{{ a.name }}</span>
             <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
-            <span class="steps" aria-hidden="true"><i v-for="i in 20" :key="i" :class="{ on: i <= arrivalSteps(a) }"></i></span>
-            <span class="arr-word pd-num">{{ arrivalWord(a) }}</span>
+            <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'default'" />
+            <span class="arr-word pd-readout">{{ arrivalWord(a) }}</span>
           </div>
         </div>
       </div>
@@ -103,13 +105,10 @@
     <Composer v-if="showComposer" class="composer-slot" :send="sendPaste" :blocked="blocked" :status="composerStatus"
       :status-action="composerAction" @status-action="pick('everyone')" @sent="onSent" />
 
-    <div v-if="notice" class="notice" role="status" data-test="room-notice">
-      <PIcon name="alert" :size="18" />
-      <span>{{ notice }}</span>
-    </div>
 
     <div v-if="showAdd" class="scrim" @click.self="showAdd = false">
       <div class="dialog" role="dialog" aria-label="Add a device" data-test="add-dialog">
+        <MountHoles />
         <button type="button" class="icon-btn close" aria-label="Close" @click="showAdd = false"><PIcon name="x" :size="20" /></button>
         <Pairing :code="code" small />
       </div>
@@ -147,6 +146,12 @@ import PasteCard from "../ui/PasteCard.vue";
 import Composer from "../ui/Composer.vue";
 import Pairing from "../ui/Pairing.vue";
 import RoomStage from "./room/RoomStage.vue";
+import BoardMeter from "../ui/board/BoardMeter.vue";
+import EmptyBoard from "../ui/board/EmptyBoard.vue";
+import Led, { type LedState } from "../ui/board/Led.vue";
+import MountHoles from "../ui/board/MountHoles.vue";
+import StatusToast from "../ui/board/StatusToast.vue";
+import { pad } from "../ui/board/readout";
 import type { IconName } from "../ui/icons";
 import { relativeTime } from "../ui/delivery";
 import { devicesOf, outgoingFor, statusLine, type StageDevice } from "./room/roomModel";
@@ -172,7 +177,7 @@ function toPaste(p: ListedPaste): Paste {
 }
 
 export default defineComponent({
-  components: { PIcon, PasteCard, Composer, Pairing, RoomStage },
+  components: { BoardMeter, Composer, EmptyBoard, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, StatusToast },
   props: {
     code: { type: String, required: true },
     session: { type: Object as PropType<RoomSession>, required: true },
@@ -222,8 +227,22 @@ export default defineComponent({
     count(): number {
       return this.timeline.items.length;
     },
-    status(): string {
-      return statusLine(this.session.state.room, this.devices);
+    countText(): string {
+      return pad(this.count);
+    },
+    /** The header LED: the room's connection, then how the devices are linked. */
+    led(): LedState {
+      const s = this.session.state.room.status;
+      if (s === "connecting") return "connecting";
+      if (s === "closed") return "ended";
+      if (s !== "connected") return "offline";
+      if (this.devices.some((d) => d.link === "connecting")) return "connecting";
+      if (this.devices.some((d) => d.link === "relayed")) return "relay";
+      return "live";
+    },
+    /** The status words the LED doesn't already say. */
+    statusRest(): string {
+      return this.session.state.room.status === "connecting" ? "" : statusLine(this.session.state.room, this.devices, pad);
     },
     offline(): boolean {
       const s = this.session.state.room.status;
@@ -452,10 +471,6 @@ export default defineComponent({
         }),
       );
     },
-    arrivalSteps(a: Arrival): number {
-      const p = a.size > 0 ? a.received / a.size : 0;
-      return p >= 1 ? 20 : Math.min(19, Math.floor(p * 20));
-    },
     arrivalWord(a: Arrival): string {
       if (a.failed) return "FAILED";
       const p = a.size > 0 ? a.received / a.size : 0;
@@ -604,8 +619,12 @@ export default defineComponent({
   user-select: all;
 }
 .status {
-  font-family: var(--pd-font-display);
-  font-size: var(--pd-type-footnote-size, 13px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
   color: var(--pd-color-text-secondary);
 }
 .icon-btn {
@@ -739,6 +758,7 @@ export default defineComponent({
 
 /* ---------- Sheet (compact) ---------- */
 .sheet {
+  --legend-bg: var(--pd-color-surface-overlay);
   position: absolute;
   left: 0;
   right: 0;
@@ -770,22 +790,16 @@ export default defineComponent({
   outline: 2px solid var(--pd-color-focus);
   outline-offset: -2px;
 }
+/* The grabber is a strip of edge pads (15). */
 .grabber {
   align-self: center;
-  width: 40px;
-  height: 4px;
-  background: var(--pd-color-text-muted);
+  width: 46px;
+  height: 6px;
+  margin-top: 4px;
+  background: repeating-linear-gradient(90deg, var(--pd-color-text-muted) 0 6px, transparent 6px 10px);
 }
 .sheet-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
   min-width: 0;
-}
-.sheet-head b,
-.tl-head b {
-  font-family: var(--pd-font-display);
-  font-size: var(--pd-type-headline-size, 17px);
 }
 .count {
   font-family: var(--pd-font-display);
@@ -797,6 +811,7 @@ export default defineComponent({
 }
 .latest {
   margin-left: auto;
+  padding-left: 6px;
   font-size: var(--pd-type-footnote-size, 13px);
   color: var(--pd-color-text-secondary);
   white-space: nowrap;
@@ -823,13 +838,6 @@ export default defineComponent({
   outline: 2px solid var(--pd-color-text);
   outline-offset: 2px;
 }
-.empty-list {
-  margin: 8px 0;
-  color: var(--pd-color-text-secondary);
-  font-family: var(--pd-font-display);
-  font-size: var(--pd-type-footnote-size, 13px);
-  text-align: center;
-}
 .arrival {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -850,18 +858,8 @@ export default defineComponent({
   color: var(--pd-color-text-secondary);
   text-align: right;
 }
-.arrival .steps {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-}
-.arrival .steps i {
-  width: 3px;
-  height: 10px;
-  background: var(--pd-color-border);
-}
-.arrival .steps i.on {
-  background: var(--pd-color-text);
+.arr-meter {
+  align-self: center;
 }
 .arr-word {
   letter-spacing: 0.04em;
@@ -901,11 +899,7 @@ export default defineComponent({
   border-left: 1px solid var(--pd-color-border-strong);
 }
 .tl-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 22px var(--pd-size-margin, 16px) 12px;
-  border-bottom: 1px solid var(--pd-color-border-subtle);
+  padding: 16px var(--pd-size-margin, 16px);
 }
 .timeline-col .list > :first-child {
   margin-top: auto;
@@ -919,24 +913,6 @@ export default defineComponent({
 }
 
 /* ---------- Overlays ---------- */
-.notice {
-  position: absolute;
-  left: 50%;
-  bottom: 96px;
-  z-index: 12;
-  translate: -50% 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: max-content;
-  max-width: calc(100% - 32px);
-  padding: 10px 14px;
-  background: var(--pd-color-surface-inverse);
-  color: var(--pd-color-on-inverse);
-  border: 1px solid var(--pd-color-border-strong);
-  font-family: var(--pd-font-display);
-  font-size: var(--pd-type-footnote-size, 13px);
-}
 .scrim {
   position: absolute;
   inset: 0;
