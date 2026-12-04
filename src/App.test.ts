@@ -229,6 +229,36 @@ describe("App", () => {
 			await vi.waitFor(() => expect(wrapper.find("[data-test=event-file]").text()).toContain("talk.pdf"));
 		});
 
+		it("lets the host end the event", async () => {
+			history.replaceState(null, "", `/#event=${eventId}.${key}.${newSecret()}`);
+			const wrapper = mountApp();
+			await flushPromises();
+			lastSocket().emit("open");
+			lastSocket().receive({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0 });
+			await flushPromises();
+
+			await wrapper.find("[data-test=end-event]").trigger("click");
+
+			expect(lastSocket().sent.at(-1)).toEqual({ type: "end" });
+		});
+
+		it("clears the posts and says so when the event expires", async () => {
+			history.replaceState(null, "", `/#event=${eventId}.${key}`);
+			const wrapper = mountApp();
+			await flushPromises();
+			lastSocket().emit("open");
+			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+			const data = await encryptJson(await importEventKey(key), { paste_type: "text", text_content: "slides here" });
+			lastSocket().receive({ type: "item", item: { id: crypto.randomUUID(), data, at: 1 } });
+			await vi.waitFor(() => expect(wrapper.text()).toContain("slides here"));
+
+			lastSocket().receive({ type: "state", state: "expired", expiresAt: 1 });
+			await flushPromises();
+
+			expect(wrapper.text()).not.toContain("slides here");
+			expect(wrapper.find("[data-test=event-status]").text()).toMatch(/expired/i);
+		});
+
 		it("gives the host the upload panel", async () => {
 			history.replaceState(null, "", `/#event=${eventId}.${key}.${newSecret()}`);
 			const wrapper = mountApp();

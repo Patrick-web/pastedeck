@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hashToken, newSecret } from "../shared/eventIds";
 import { encryptedSize, PART_BYTES } from "../shared/eventFiles";
 import { type EventMeta, newEvent } from "./eventLogic";
-import { checkPart, downloadable, finishFile, startFile, type FileStore, type StoredFile } from "./eventFiles";
+import { checkPart, checkUpload, downloadable, finishFile, startFile, type FileStore, type StoredFile } from "./eventFiles";
 import { planLimits } from "./plans";
 
 const HOST = newSecret();
@@ -118,5 +118,20 @@ describe("finishing and downloading", () => {
 		await finishFile(store, { hostToken: HOST, fileId, actualSize: 500 }, 0);
 
 		expect(downloadable(store, fileId, (store.getMeta() as EventMeta).expiresAt)).toBe(false);
+	});
+});
+
+describe("checkUpload (before completing in R2)", () => {
+	it("is ok only for the host, for a started file that isn't finished", async () => {
+		const { store, files } = await setup();
+		const fileId = crypto.randomUUID();
+		await startFile(store, { hostToken: HOST, fileId, size: 500 }, 0);
+		files.set(fileId, { size: 500, uploadId: "u1", done: false });
+
+		expect(await checkUpload(store, { hostToken: HOST, fileId }, 0)).toEqual({ ok: true });
+		expect(await checkUpload(store, { hostToken: newSecret(), fileId }, 0)).toEqual({ ok: false, status: 403 });
+		expect(await checkUpload(store, { hostToken: HOST, fileId: crypto.randomUUID() }, 0)).toEqual({ ok: false, status: 404 });
+		files.set(fileId, { size: 500, uploadId: "u1", done: true });
+		expect(await checkUpload(store, { hostToken: HOST, fileId }, 0)).toEqual({ ok: false, status: 404 });
 	});
 });

@@ -72,6 +72,18 @@ export async function checkPart(
 	return length === expected ? { ok: true } : refuse(400);
 }
 
+/** Before completing an upload in R2: only the host, only a started, unfinished file. No side effects. */
+export async function checkUpload(
+	store: FileStore,
+	{ hostToken, fileId }: { hostToken: string; fileId: string },
+	now: number,
+): Promise<Check> {
+	const host = await hostCheck(store, hostToken, now);
+	if (!host.ok) return host;
+	const file = store.getFile(fileId);
+	return file && !file.done && file.uploadId ? { ok: true } : refuse(404);
+}
+
 /** The upload is complete: R2 must hold exactly the reserved size. */
 export async function finishFile(
 	store: FileStore,

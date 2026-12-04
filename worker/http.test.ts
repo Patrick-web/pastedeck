@@ -170,7 +170,7 @@ describe("creating an event", () => {
 		const { eventId } = (await response.json()) as { eventId: string };
 		expect(isEventId(eventId)).toBe(true);
 		expect(eventsAsked).toEqual([
-			{ id: eventId, method: "POST", path: "/create", body: JSON.stringify({ hostHash: HOST_HASH }), upgrade: null },
+			{ id: eventId, method: "POST", path: "/create", body: JSON.stringify({ eventId, hostHash: HOST_HASH }), upgrade: null },
 		]);
 	});
 
@@ -242,13 +242,29 @@ describe("event files", () => {
 		expect(eventsAsked).toMatchObject([{ id, method: "GET", path: `/api/events/${id}/files/${fileId}` }]);
 	});
 
+	it("forwards only the file routes it knows, so odd paths can't skip the origin check", async () => {
+		const { env, eventsAsked } = fakeEnv();
+		const get = (path: string) => new Request(`https://pastedeck.example${path}`, { headers: { Upgrade: "websocket" } });
+
+		for (const path of [
+			`/api/events/${id}/files/${fileId}/x/y`,
+			`/api/events/${id}/files/${fileId}/parts/1`,
+			`/api/events/${id}/files/${fileId}/complete`,
+			`/api/events/${id}/files`,
+			`/api/events/${id}/files/not-a-uuid`,
+		]) {
+			expect((await handleRequest(get(path), env)).status).toBe(404);
+		}
+		expect(eventsAsked).toEqual([]);
+	});
+
 	it("still checks the origin for uploads, and the event id", async () => {
 		const { env, eventsAsked } = fakeEnv();
 		const upload = (path: string, origin = "https://evil.example") =>
 			new Request(`https://pastedeck.example${path}`, { method: "PUT", headers: { Origin: origin }, body: "x" });
 
 		expect((await handleRequest(upload(`/api/events/${id}/files/${fileId}/parts/1`), env)).status).toBe(403);
-		expect((await handleRequest(upload(`/api/events/nope/files`, "https://pastedeck.example"), env)).status).toBe(400);
+		expect((await handleRequest(upload(`/api/events/nope/files/${fileId}/parts/1`, "https://pastedeck.example"), env)).status).toBe(400);
 		expect(eventsAsked).toEqual([]);
 	});
 });

@@ -85,6 +85,47 @@ describe("event connection", () => {
 		expect(sockets).toHaveLength(1);
 	});
 
+	it("follows the event ending, and lets only the host end or delete it", () => {
+		const attendee = connect();
+		socket().open();
+		say({ type: "welcome", host: false, state: "live", expiresAt: 5, attendees: 1 });
+		expect(attendee.end()).toBe(false);
+		expect(attendee.deleteEvent()).toBe(false);
+
+		const host = connect(newSecret());
+		socket().open();
+		say({ type: "welcome", host: true, state: "live", expiresAt: 5, attendees: 1 });
+		expect(host.end()).toBe(true);
+		expect(host.deleteEvent()).toBe(true);
+		expect(socket().sent.slice(-2)).toEqual([{ type: "end" }, { type: "delete" }]);
+
+		say({ type: "state", state: "ended", expiresAt: 99 });
+		expect(host.state).toMatchObject({ event: "ended", expiresAt: 99, status: "connected" });
+	});
+
+	it("stops for good once the event has expired", () => {
+		const connection = connect();
+		socket().open();
+		say({ type: "welcome", host: false, state: "expired", expiresAt: 5, attendees: 0 });
+		socket().drop(4410);
+
+		expect(connection.state).toMatchObject({ status: "expired", event: "expired" });
+		vi.advanceTimersByTime(60_000);
+		expect(sockets).toHaveLength(1);
+	});
+
+	it("stops when the event expires while connected", () => {
+		const connection = connect();
+		socket().open();
+		say({ type: "welcome", host: false, state: "live", expiresAt: 5, attendees: 0 });
+		say({ type: "state", state: "expired", expiresAt: 5 });
+		socket().drop(4410);
+
+		expect(connection.state.status).toBe("expired");
+		vi.advanceTimersByTime(60_000);
+		expect(sockets).toHaveLength(1);
+	});
+
 	it("closes when asked and doesn't come back", () => {
 		const connection = connect();
 		connection.close();

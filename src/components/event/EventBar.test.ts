@@ -36,6 +36,40 @@ describe("EventBar", () => {
 		expect(mountBar({ status }).find("[data-test=event-status]").text()).toMatch(text);
 	});
 
+	it("says when the event has ended", () => {
+		expect(mountBar({ event: "ended" }).find("[data-test=event-status]").text()).toMatch(/ended/i);
+	});
+
+	it("says the event's things have expired, and hides the QR code and the deletion date", () => {
+		const bar = mountBar({ status: "expired", event: "expired" });
+
+		expect(bar.find("[data-test=event-status]").text()).toMatch(/resources have expired/i);
+		expect(bar.find("[data-test=expires]").exists()).toBe(false);
+		expect(bar.find("[data-test=qr]").exists()).toBe(false);
+	});
+
+	it("lets the host end the event, then delete it after confirming", async () => {
+		const bar = mountBar();
+		await bar.find("[data-test=end-event]").trigger("click");
+		expect(bar.emitted("end")).toHaveLength(1);
+
+		const confirm = vi.fn(() => false);
+		vi.stubGlobal("confirm", confirm);
+		await bar.find("[data-test=delete-event]").trigger("click");
+		expect(bar.emitted("delete")).toBeUndefined();
+		confirm.mockReturnValue(true);
+		await bar.find("[data-test=delete-event]").trigger("click");
+		expect(bar.emitted("delete")).toHaveLength(1);
+	});
+
+	it("hides End once ended, and both buttons from attendees", () => {
+		expect(mountBar({ event: "ended" }).find("[data-test=end-event]").exists()).toBe(false);
+		expect(mountBar({ event: "ended" }).find("[data-test=delete-event]").exists()).toBe(true);
+		const attendee = mountBar({}, false);
+		expect(attendee.find("[data-test=end-event]").exists()).toBe(false);
+		expect(attendee.find("[data-test=delete-event]").exists()).toBe(false);
+	});
+
 	it("shows when everything will be deleted", () => {
 		expect(mountBar().find("[data-test=expires]").text()).toMatch(/deleted/i);
 	});

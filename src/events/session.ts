@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { reactive, watch } from "vue";
 import { type EventItem, MAX_ITEM_DATA } from "../../shared/eventMessages";
 import { readIncomingPaste } from "../pastes/incoming";
 import { isFilePaste, type Paste, type PasteChannel } from "../pastes/types";
@@ -35,6 +35,10 @@ export interface EventSession extends PasteChannel {
 	readonly files: RemoteFile[];
 	/** Download and decrypt a posted file; it then arrives through onPaste. */
 	download(id: string): Promise<void>;
+	/** Host: end the event (deleted after the retention period). */
+	end(): boolean;
+	/** Host: delete everything now. */
+	deleteEvent(): boolean;
 	close(): void;
 }
 
@@ -121,8 +125,22 @@ export function createEventSession({ url, link, maxBytes, onPaste, openSocket, f
 		},
 	});
 
+	// Once expired, nothing posted can be downloaded any more.
+	watch(
+		() => connection.state.event,
+		(event) => {
+			if (event === "expired") {
+				files.splice(0);
+				sentFiles.clear();
+			}
+		},
+		{ flush: "sync" },
+	);
+
 	return {
 		state: reactive(connection.state),
+		end: () => connection.end(),
+		deleteEvent: () => connection.deleteEvent(),
 		get connected() {
 			return connection.state.status === "connected" && connection.state.host;
 		},

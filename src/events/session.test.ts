@@ -106,6 +106,27 @@ describe("event session", () => {
 		expect(await session.send(text("x".repeat(MAX_ITEM_DATA)))).toBe("too-big");
 	});
 
+	it("lets the host end and delete the event", () => {
+		const host = open();
+		expect(host.end()).toBe(true);
+		expect(host.deleteEvent()).toBe(true);
+		expect(socket().sent.slice(-2)).toEqual([{ type: "end" }, { type: "delete" }]);
+	});
+
+	it("forgets posted files once the event expires", async () => {
+		const attendee = open(false);
+		const key = await importEventKey(link.key);
+		const meta = { paste_type: "file", file_name: "x.pdf", file_type: "application/pdf", file_size: 10, file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 10 } };
+		say({ type: "item", item: { id: crypto.randomUUID(), data: await encryptJson(key, meta), at: 1 } });
+		await settle();
+		expect(attendee.files).toHaveLength(1);
+
+		say({ type: "state", state: "expired", expiresAt: 1 });
+		await settle();
+
+		expect(attendee.files).toEqual([]);
+	});
+
 	describe("files", () => {
 		const filePaste = (size: number, type: "image" | "file" = "file", mime = "application/pdf"): Paste => ({
 			id: crypto.randomUUID(),

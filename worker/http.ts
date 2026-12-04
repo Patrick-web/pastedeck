@@ -24,8 +24,14 @@ export interface RoomRouterEnv {
 const ROOM_PATH = /^\/ws\/([^/]+)$/;
 const EVENT_PATH = /^\/ws\/event\/([^/]+)$/;
 const HOST_HASH = /^[0-9a-f]{64}$/;
-/** /api/events/<id>/files, and anything below it: handled by the event's Durable Object. */
-const EVENT_FILES_PATH = /^\/api\/events\/([^/]+)\/files(?:\/.*)?$/;
+/** Event file routes, handled by the event's Durable Object. Only these method/path pairs are forwarded. */
+const FILE_ID = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+const EVENT_FILE_ROUTES: ReadonlyArray<[string, RegExp]> = [
+	["POST", /^\/api\/events\/([^/]+)\/files$/],
+	["PUT", new RegExp(`^/api/events/([^/]+)/files/${FILE_ID}/parts/[1-9]\\d{0,4}$`)],
+	["POST", new RegExp(`^/api/events/([^/]+)/files/${FILE_ID}/complete$`)],
+	["GET", new RegExp(`^/api/events/([^/]+)/files/${FILE_ID}$`)],
+];
 
 /**
  * Route a request:
@@ -49,10 +55,11 @@ export async function handleRequest(request: Request, env: RoomRouterEnv): Promi
 		// Downloads are plain GETs, which pages don't send an Origin with; the files are encrypted anyway.
 		if (!originOk && request.method !== "GET") return new Response("Forbidden", { status: 403 });
 		if (url.pathname === "/api/events") return originOk ? createEvent(request, env) : new Response("Forbidden", { status: 403 });
-		const files = EVENT_FILES_PATH.exec(url.pathname);
-		if (files?.[1] !== undefined) {
-			if (!isEventId(files[1])) return new Response("Unknown event", { status: 400 });
-			const event = env.EVENTS.get(env.EVENTS.idFromName(files[1]) as never);
+		for (const [method, route] of EVENT_FILE_ROUTES) {
+			const eventId = request.method === method ? route.exec(url.pathname)?.[1] : undefined;
+			if (eventId === undefined) continue;
+			if (!isEventId(eventId)) return new Response("Unknown event", { status: 400 });
+			const event = env.EVENTS.get(env.EVENTS.idFromName(eventId) as never);
 			return event.fetch(request);
 		}
 		return new Response("Not found", { status: 404 });
@@ -100,7 +107,7 @@ async function createEvent(request: Request, env: RoomRouterEnv): Promise<Respon
 	const eventId = newEventId();
 	const event = env.EVENTS.get(env.EVENTS.idFromName(eventId) as never);
 	const created = await event.fetch(
-		new Request("https://event.internal/create", { method: "POST", body: JSON.stringify({ hostHash }) }),
+		new Request("https://event.internal/create", { method: "POST", body: JSON.stringify({ eventId, hostHash }) }),
 	);
 	if (created.status !== 201) return new Response("Could not create the event", { status: 500 });
 	return Response.json({ eventId }, { status: 201 });

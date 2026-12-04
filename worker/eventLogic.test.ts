@@ -5,6 +5,8 @@ import {
 	type EventConnection,
 	type EventItem,
 	type EventMeta,
+	EXPIRED_RECORD_MS,
+	expireEvent,
 	MAX_HISTORY_CHUNK,
 	newEvent,
 	newEventConnectionState,
@@ -34,11 +36,18 @@ type TestConnection = ReturnType<typeof connection>;
 async function setup() {
 	let meta: EventMeta | undefined = newEvent(await hashToken(HOST_TOKEN), 0);
 	const items: EventItem[] = [];
+	const alarms: number[] = [];
+	let cleared = 0;
 	const store = {
 		getMeta: () => meta,
 		putMeta: (m: EventMeta) => void (meta = m),
 		getItems: () => [...items],
 		addItem: (item: EventItem) => void items.push(item),
+		setAlarm: (at: number) => alarms.push(at),
+		clearContent: async () => {
+			cleared++;
+			items.length = 0;
+		},
 	};
 	const everyone: TestConnection[] = [];
 	const join = async (hostToken?: string) => {
@@ -49,7 +58,17 @@ async function setup() {
 	};
 	const send = (conn: TestConnection, message: unknown, now = 0) =>
 		onEventMessage(conn, JSON.stringify(message), everyone, store, now);
-	return { store, everyone, join, send, items, clearMeta: () => void (meta = undefined) };
+	return {
+		store,
+		everyone,
+		join,
+		send,
+		items,
+		alarms,
+		cleared: () => cleared,
+		meta: () => meta as EventMeta,
+		clearMeta: () => void (meta = undefined),
+	};
 }
 
 describe("newEvent", () => {
@@ -217,5 +236,83 @@ describe("posting", () => {
 			expect(size).toBeLessThanOrEqual(MAX_HISTORY_CHUNK);
 		}
 		expect(late.inbox[0]).toMatchObject({ type: "welcome" });
+	});
+});
+
+describe("ending and expiry", () => {
+	const DAY = 24 * 3600_000;
+
+	it("ends the event: no more posts, everything deleted 24 hours later, everyone told", async () => {
+		const { join, send, alarms, meta } = await setup();
+		const host = await join(HOST_TOKEN);
+		const a = await join();
+
+		await send(host, { type: "end" }, 5000);
+
+		expect(meta()).toMatchObject({ state: "ended", endedAt: 5000, expiresAt: 5000 + DAY });
+		expect(alarms.at(-1)).toBe(5000 + DAY);
+		expect(a.inbox.at(-1)).toEqual({ type: "state", state: "ended", expiresAt: 5000 + DAY });
+
+		await send(host, { type: "post", item: { id: crypto.randomUUID(), data: "abc" } }, 6000);
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "event-ended" });
+	});
+
+	it("only lets the host end or delete", async () => {
+		const { join, send, meta, cleared } = await setup();
+		const a = await join();
+
+		await send(a, { type: "end" });
+		await send(a, { type: "delete" });
+
+		expect(meta().state).toBe("live");
+		expect(cleared()).toBe(0);
+		expect(a.inbox.at(-1)).toEqual({ type: "error", error: "not-host" });
+	});
+
+	it("deletes everything now when the host asks, and closes every connection", async () => {
+		const { join, send, meta, cleared, alarms, items } = await setup();
+		const host = await join(HOST_TOKEN);
+		const a = await join();
+		await send(host, { type: "post", item: { id: crypto.randomUUID(), data: "abc" } });
+
+		await send(host, { type: "delete" }, 7000);
+
+		expect(cleared()).toBe(1);
+		expect(items).toEqual([]);
+		expect(meta()).toMatchObject({ state: "expired", expiresAt: 7000 });
+		expect(alarms.at(-1)).toBe(7000 + EXPIRED_RECORD_MS);
+		expect(a.inbox.at(-1)).toEqual({ type: "state", state: "expired", expiresAt: 7000 });
+		expect(a.closed?.code).toBe(4410);
+		expect(host.closed?.code).toBe(4410);
+	});
+
+	it("expireEvent does the same when the alarm fires", async () => {
+		const { join, store, everyone, meta, cleared } = await setup();
+		const a = await join();
+
+		await expireEvent(everyone, store, 9000);
+
+		expect(cleared()).toBe(1);
+		expect(meta().state).toBe("expired");
+		expect(a.closed?.code).toBe(4410);
+	});
+
+	it("tells anyone joining after expiry that it has expired, with no history", async () => {
+		const { join, send, meta } = await setup();
+		const host = await join(HOST_TOKEN);
+		await send(host, { type: "post", item: { id: crypto.randomUUID(), data: "abc" } });
+
+		// Past expiresAt, even if the alarm hasn't run yet.
+		const late = connection();
+		const { everyone, store } = await setup();
+		everyone.push(late);
+		await onEventMessage(late, JSON.stringify({ type: "join" }), everyone, store, meta().expiresAt);
+
+		expect(late.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: meta().expiresAt, attendees: 0 }]);
+		expect(late.closed?.code).toBe(4410);
+	});
+
+	it("schedules the alarm when the event is created", () => {
+		expect(newEvent("h", 0).expiresAt).toBe(planLimits("free").maxEventLifetime);
 	});
 });

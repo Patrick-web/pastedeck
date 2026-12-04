@@ -17,7 +17,8 @@ beforeAll(async () => {
 	if (!existsSync("dist/index.html")) throw new Error("Run `bun run build` first: the Worker serves dist/.");
 	worker = await unstable_startWorker({
 		config: "wrangler.jsonc",
-		dev: { server: { port: 0 }, inspector: false, watch: false },
+		// In-memory storage: test runs and the dev Worker don't share .wrangler/state.
+		dev: { server: { port: 0 }, inspector: false, watch: false, persist: false },
 	});
 	base = await worker.url;
 }, 60_000);

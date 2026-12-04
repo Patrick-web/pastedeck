@@ -27,7 +27,11 @@ export interface EventItem {
 /** Browser → event. */
 export type EventClientMessage =
 	| { type: "join"; hostToken?: string }
-	| { type: "post"; item: { id: string; data: string } };
+	| { type: "post"; item: { id: string; data: string } }
+	/** Host: stop posting; everything is deleted after the plan's retention. */
+	| { type: "end" }
+	/** Host: delete everything now. */
+	| { type: "delete" };
 
 export type EventError =
 	| "bad-message"
@@ -38,12 +42,15 @@ export type EventError =
 	| "unknown-event"
 	| "not-host"
 	| "event-full"
-	| "too-many-posts";
+	| "too-many-posts"
+	| "event-ended";
 
 /** Event → browser. */
 export type EventServerMessage =
 	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number }
 	| { type: "count"; attendees: number }
+	/** The event ended or expired. */
+	| { type: "state"; state: EventState; expiresAt: number }
 	/** One new post. */
 	| { type: "item"; item: EventItem }
 	/** Part of the history, sent after the welcome. */
@@ -61,6 +68,7 @@ const ERRORS: readonly EventError[] = [
 	"not-host",
 	"event-full",
 	"too-many-posts",
+	"event-ended",
 ];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
@@ -77,6 +85,7 @@ export function parseEventClientMessage(
 			return { ok: true, message: { type: "join", hostToken: value.hostToken } };
 		}
 	}
+	if (value.type === "end" || value.type === "delete") return { ok: true, message: { type: value.type } };
 	if (value.type === "post" && isObject(value.item)) {
 		const { id, data } = value.item;
 		if (isItemId(id) && isItemData(data)) return { ok: true, message: { type: "post", item: { id, data } } };
@@ -103,6 +112,9 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 			const items = value.items.map(readItem);
 			return items.every((item) => item !== null) ? { type: "items", items: items as EventItem[] } : null;
 		}
+		case "state":
+			if (!STATES.includes(value.state as EventState) || !isCount(value.expiresAt)) return null;
+			return { type: "state", state: value.state as EventState, expiresAt: value.expiresAt };
 		case "count":
 			return isCount(value.attendees) ? { type: "count", attendees: value.attendees } : null;
 		case "error":

@@ -20,7 +20,8 @@ beforeAll(async () => {
 	if (!existsSync("dist/index.html")) throw new Error("Run `bun run build` first: the Worker serves dist/.");
 	worker = await unstable_startWorker({
 		config: "wrangler.jsonc",
-		dev: { server: { port: 0 }, inspector: false, watch: false },
+		// In-memory storage: test runs and the dev Worker don't share .wrangler/state.
+		dev: { server: { port: 0 }, inspector: false, watch: false, persist: false },
 	});
 	base = await worker.url;
 }, 60_000);
@@ -148,5 +149,50 @@ describe("event files (real Worker, local R2)", () => {
 
 		expect(await uploadEventFile({ eventId, hostToken: newSecret(), key, data: new Uint8Array(10), fetcher })).toBeNull();
 		expect((await fetcher(`/api/events/${eventId}/files/${crypto.randomUUID()}`)).status).toBe(404);
+	});
+
+	it("deletes the files and posts when the host deletes the event", async () => {
+		const { eventId, hostToken } = await createEvent();
+		const key = await importEventKey(newSecret());
+		const file = await uploadEventFile({ eventId, hostToken, key, data: new Uint8Array(5000), fetcher });
+		expect((await fetcher(`/api/events/${eventId}/files/${file?.fileId}`)).status).toBe(200);
+		const host = join(eventId, hostToken);
+		await host.next("welcome");
+		host.send({ type: "post", item: { id: crypto.randomUUID(), data: "ZW5jcnlwdGVk" } });
+		await host.next("item");
+
+		host.send({ type: "delete" });
+		expect(await host.next("state")).toMatchObject({ type: "state", state: "expired" });
+
+		expect((await fetcher(`/api/events/${eventId}/files/${file?.fileId}`)).status).toBe(404);
+		const late = join(eventId);
+		expect(await late.next("welcome")).toMatchObject({ state: "expired" });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(late.inbox.some((m) => m.type === "items")).toBe(false);
+	});
+
+	it("doesn't let anyone but the host complete (or wreck) an upload", async () => {
+		const { eventId, hostToken } = await createEvent();
+		const fileId = crypto.randomUUID();
+		const as = (token: string) => ({ Authorization: `Bearer ${token}` });
+		const base = `/api/events/${eventId}/files`;
+		await fetcher(base, { method: "POST", headers: { ...as(hostToken), "Content-Type": "application/json" }, body: JSON.stringify({ fileId, size: 100 }) });
+		expect((await fetcher(`${base}/${fileId}/parts/1`, { method: "PUT", headers: as(hostToken), body: new Uint8Array(100) })).status).toBe(200);
+
+		expect((await fetcher(`${base}/${fileId}/complete`, { method: "POST", headers: as(newSecret()) })).status).toBe(403);
+		expect((await fetcher(`${base}/${fileId}/complete`, { method: "POST", headers: as(hostToken) })).status).toBe(200);
+		expect((await fetcher(`${base}/${fileId}`)).status).toBe(200);
+	});
+
+	it("never opens a WebSocket on an API path", async () => {
+		const { eventId } = await createEvent();
+		const url = new URL(`/api/events/${eventId}/files/${crypto.randomUUID()}/x`, base);
+		url.protocol = "ws:";
+		const ws = new WebSocket(url.href, { headers: { Origin: "https://evil.example" } } as unknown as string[]);
+		const opened = await new Promise((resolve) => {
+			ws.addEventListener("open", () => resolve(true));
+			ws.addEventListener("error", () => resolve(false));
+		});
+		expect(opened).toBe(false);
 	});
 });

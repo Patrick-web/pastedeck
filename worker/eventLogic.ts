@@ -3,6 +3,9 @@ import { type EventItem, type EventServerMessage, type EventState, parseEventCli
 
 export type { EventItem };
 
+/** How long the small "this event has expired" record is kept after everything else is deleted. */
+export const EXPIRED_RECORD_MS = 30 * 24 * 3600_000;
+
 /** Most post data per history message, in characters, so a late joiner gets it in pieces. */
 export const MAX_HISTORY_CHUNK = 256 * 1024;
 import { planLimits, type PlanName } from "./plans";
@@ -31,6 +34,10 @@ export interface EventStore {
 	/** Every post, oldest first. */
 	getItems(): EventItem[];
 	addItem(item: EventItem): void;
+	/** Run expiry (or the final clean-up) at this time: the Durable Object alarm. */
+	setAlarm(at: number): void;
+	/** Delete every post and file, here and in R2. Keeps the meta. */
+	clearContent(): Promise<void>;
 }
 
 /** What the event remembers about one connection (stored on the WebSocket). */
@@ -92,9 +99,15 @@ export async function onEventMessage(
 	}
 
 	const message = parsed.message;
+	const expired = meta.state === "expired" || now >= meta.expiresAt;
 	if (message.type === "join") {
 		if (sender.state.joined) {
 			sender.send({ type: "error", error: "already-joined" });
+			return;
+		}
+		if (expired) {
+			sender.send({ type: "welcome", host: false, state: "expired", expiresAt: meta.expiresAt, attendees: 0 });
+			sender.close(4410, "event expired");
 			return;
 		}
 		const host = message.hostToken !== undefined;
@@ -125,6 +138,23 @@ export async function onEventMessage(
 		return;
 	}
 
+	if (message.type === "delete") {
+		await expireEvent(everyone, store, now);
+		return;
+	}
+	if (meta.state !== "live" || expired) {
+		sender.send({ type: "error", error: "event-ended" });
+		return;
+	}
+	if (message.type === "end") {
+		const ended: EventMeta = { ...meta, state: "ended", endedAt: now, expiresAt: now + planLimits(meta.plan).retentionAfterEnd };
+		store.putMeta(ended);
+		store.setAlarm(ended.expiresAt);
+		for (const conn of everyone) {
+			if (conn.state.joined) conn.send({ type: "state", state: "ended", expiresAt: ended.expiresAt });
+		}
+		return;
+	}
 	if (message.type === "post") {
 		const items = store.getItems();
 		if (items.some((item) => item.id === message.item.id)) {
@@ -157,6 +187,24 @@ function historyChunks(items: EventItem[]): EventItem[][] {
 	}
 	if (current.length) chunks.push(current);
 	return chunks;
+}
+
+/**
+ * Delete everything the event holds and close every connection. Runs when
+ * the alarm fires at expiresAt, or when the host deletes the event. A small
+ * "expired" record stays for EXPIRED_RECORD_MS so the link can say so.
+ */
+export async function expireEvent(everyone: EventConnection[], store: EventStore, now: number): Promise<void> {
+	const meta = store.getMeta();
+	if (!meta) return;
+	await store.clearContent();
+	const expired: EventMeta = { ...meta, state: "expired", expiresAt: Math.min(meta.expiresAt, now) };
+	store.putMeta(expired);
+	store.setAlarm(now + EXPIRED_RECORD_MS);
+	for (const conn of everyone) {
+		if (conn.state.joined) conn.send({ type: "state", state: "expired", expiresAt: expired.expiresAt });
+		conn.close(4410, "event expired");
+	}
 }
 
 /** A connection closed. `others` excludes it. */

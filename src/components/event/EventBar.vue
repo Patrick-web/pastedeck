@@ -4,17 +4,27 @@
       <div class="min-w-0">
         <p class="font-semibold">{{ state.host ? "Your event" : "Event" }}</p>
         <p data-test="event-status" role="status" class="text-xs opacity-70">{{ statusText }}</p>
-        <p v-if="state.expiresAt" data-test="expires" class="text-xs opacity-70">
+        <p v-if="state.expiresAt && !expired" data-test="expires" class="text-xs opacity-70">
           Everything here is deleted {{ expiresText }}.
         </p>
       </div>
-      <button data-test="leave-event" type="button" class="bg-primary-light rounded-full px-4 py-2 text-sm shadow"
-        @click="$emit('leave')">
-        Leave
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button v-if="canManage && state.event === 'live'" data-test="end-event" type="button"
+          class="bg-btn-color rounded-full px-4 py-2 text-sm shadow" @click="$emit('end')">
+          End event
+        </button>
+        <button v-if="canManage" data-test="delete-event" type="button"
+          class="bg-primary-light text-red-700 rounded-full px-4 py-2 text-sm shadow" @click="confirmDelete">
+          Delete now
+        </button>
+        <button data-test="leave-event" type="button" class="bg-primary-light rounded-full px-4 py-2 text-sm shadow"
+          @click="$emit('leave')">
+          Leave
+        </button>
+      </div>
     </div>
 
-    <div v-if="state.host" class="flex flex-wrap items-center gap-4 bg-base-color rounded-2xl p-4">
+    <div v-if="state.host && !expired" class="flex flex-wrap items-center gap-4 bg-base-color rounded-2xl p-4">
       <!-- The SVG is generated locally from our own link. -->
       <div data-test="qr" class="w-32 h-32 shrink-0 bg-white rounded-xl p-1" aria-label="QR code of the attendee link"
         v-html="qrSvg"></div>
@@ -49,6 +59,7 @@ const STATUS: Record<string, string> = {
   "wrong-host-link": "This host link isn't valid for this event.",
   "not-found": "This event doesn't exist.",
   full: "This event is full. Try again later.",
+  expired: "This event's resources have expired.",
 };
 
 export default defineComponent({
@@ -58,11 +69,17 @@ export default defineComponent({
     origin: { type: String, required: true },
     state: { type: Object as PropType<EventConnectionState>, required: true },
   },
-  emits: ["leave"],
+  emits: ["leave", "end", "delete"],
   data() {
     return { qrSvg: "", copied: false };
   },
   computed: {
+    expired(): boolean {
+      return this.state.status === "expired" || this.state.event === "expired";
+    },
+    canManage(): boolean {
+      return this.state.host && this.state.status === "connected" && !this.expired;
+    },
     attendeeLink(): string {
       return eventLink(this.origin, { eventId: this.link.eventId, key: this.link.key });
     },
@@ -70,6 +87,7 @@ export default defineComponent({
       return this.state.host ? this.attendeeLink : "";
     },
     statusText(): string {
+      if (this.expired) return STATUS.expired ?? "";
       if (this.state.status !== "connected") return STATUS[this.state.status] ?? "";
       const watching = `${this.state.attendees} watching`;
       return this.state.event === "live" ? `Live · ${watching}` : `Ended · ${watching}`;
@@ -89,6 +107,9 @@ export default defineComponent({
     },
   },
   methods: {
+    confirmDelete() {
+      if (window.confirm("Delete every post and file in this event now? This can't be undone.")) this.$emit("delete");
+    },
     async copyLink() {
       await navigator.clipboard.writeText(this.attendeeLink);
       this.copied = true;
