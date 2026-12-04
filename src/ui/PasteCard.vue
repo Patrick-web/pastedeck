@@ -7,9 +7,10 @@
     </header>
 
     <div class="body">
-      <!-- Copy sits in the corner of the box; on a screen with hover it shows on hover or focus -->
+      <!-- Copy sits in the corner of the box, which keeps room for it so it never covers the text.
+           With a mouse it shows on hover or focus; on touch it is always there, as an icon. -->
       <button v-if="cornerCopy" class="corner-copy" :class="{ shown: copied || copyFailed }" type="button" data-test="copy" @click="copy">
-        <PIcon :name="copied ? 'check' : 'copy'" :size="14" /> {{ copyLabel }}
+        <PIcon :name="copied ? 'check' : 'copy'" :size="14" /> <span class="copy-word">{{ copyLabel }}</span>
       </button>
 
       <!-- One-time code -->
@@ -340,6 +341,46 @@ export default defineComponent({
   text-transform: uppercase;
   letter-spacing: 0.06em;
   cursor: pointer;
+}
+/* The box keeps the corner free for Copy, so the button never sits on the text. */
+.body:has(> .corner-copy) > .box:not(.code) {
+  padding-right: 96px;
+}
+.body:has(> .corner-copy) > .code .src {
+  padding-right: 96px;
+}
+/* Touch screens: always shown, as a 40 px icon (its name stays for screen readers), so the text keeps its width. */
+@media (hover: none) {
+  .corner-copy {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+    top: 4px;
+    right: 4px;
+  }
+  .copy-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .corner-copy.shown {
+    min-width: 0;
+    padding: 0 10px;
+  }
+  .corner-copy.shown .copy-word {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .body:has(> .corner-copy) > .box:not(.code),
+  .body:has(> .corner-copy) > .code .src {
+    padding-right: 52px;
+  }
 }
 /* With a mouse: out of the way until you point at the post (or tab to it). Touch screens always show it. */
 @media (hover: hover) {
