@@ -234,9 +234,6 @@ export default defineComponent({
 </script>
 
 <style lang="scss">
-@import url("https://fonts.googleapis.com/css2?family=Roboto:wght@100;300;400;500;700;900&display=swap");
-@import url("https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css");
-
 * {
   transition: 0.3s ease-in-out;
   color: var(--text-color);
@@ -251,7 +248,8 @@ img {
 }
 
 :root {
-  font-family: "Roboto", sans-serif;
+  /* The device's own font: nothing to download, and no third-party font host. */
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --base-hue: 0;
   --standout-hue: calc(var(--base-hue) + 65);
   --base-color: hsl(var(--base-hue) 100% 99%);
