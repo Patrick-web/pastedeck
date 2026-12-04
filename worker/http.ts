@@ -1,5 +1,4 @@
 import { isEventId, newEventId } from "../shared/eventIds";
-import { isRoomCode } from "../shared/roomCode";
 import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../shared/closeCodes";
 
 interface DurableNamespace {
@@ -63,25 +62,33 @@ const defaultDeps: RouterDeps = {
 };
 
 const ROOM_PATH = /^\/ws\/([^/]+)$/;
-const EVENT_PATH = /^\/ws\/event\/([^/]+)$/;
+/**
+ * Named events (whose id the browser chose: the hash of the name) live apart from random
+ * ones: their paths carry "n/" before the id and their Durable Objects are named
+ * "named:<id>". So a chosen id can never land on a random event's Durable Object, even
+ * one whose id is in a link someone has seen.
+ */
+const EVENT_ROUTE = "(n/)?([^/]+)";
+const EVENT_PATH = new RegExp(`^/ws/event/${EVENT_ROUTE}$`);
 const HOST_HASH = /^[0-9a-f]{64}$/;
-const TAKEDOWN_PATH = /^\/api\/admin\/events\/([^/]+)\/delete$/;
+const TAKEDOWN_PATH = new RegExp(`^/api/admin/events/${EVENT_ROUTE}/delete$`);
 const LOCALHOST = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Event file routes, handled by the event's Durable Object. Only these method/path pairs are forwarded. */
 const FILE_ID = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const EVENT_FILE_ROUTES: ReadonlyArray<[string, RegExp]> = [
-	["POST", /^\/api\/events\/([^/]+)\/files$/],
-	["PUT", new RegExp(`^/api/events/([^/]+)/files/${FILE_ID}/parts/[1-9]\\d{0,4}$`)],
-	["POST", new RegExp(`^/api/events/([^/]+)/files/${FILE_ID}/complete$`)],
-	["GET", new RegExp(`^/api/events/([^/]+)/files/${FILE_ID}$`)],
+	["POST", new RegExp(`^/api/events/${EVENT_ROUTE}/files$`)],
+	["PUT", new RegExp(`^/api/events/${EVENT_ROUTE}/files/${FILE_ID}/parts/[1-9]\\d{0,4}$`)],
+	["POST", new RegExp(`^/api/events/${EVENT_ROUTE}/files/${FILE_ID}/complete$`)],
+	["GET", new RegExp(`^/api/events/${EVENT_ROUTE}/files/${FILE_ID}$`)],
 ];
 
 /**
  * Route a request:
  * - `POST /api/events` creates an event;
- * - `/api/events/<id>/files/...` uploads and downloads that event's encrypted files;
- * - `/ws/event/<id>` opens a WebSocket to that event's Durable Object;
- * - `/ws/<room-code>` opens a WebSocket to that room's Durable Object;
+ * - `/api/events/[n/]<id>/files/...` uploads and downloads that event's encrypted files;
+ * - `/ws/event/[n/]<id>` opens a WebSocket to that event's Durable Object ("n/": a named event);
+ * - `/ws/<room-id>` opens a WebSocket to that room's Durable Object (the id is a hash of the
+ *   room's name, `phraseId`, so the server never sees the name);
  * - everything else is the app's static files.
  */
 export async function handleRequest(request: Request, env: RoomRouterEnv, deps: RouterDeps = defaultDeps): Promise<Response> {
@@ -97,25 +104,27 @@ export async function handleRequest(request: Request, env: RoomRouterEnv, deps: 
 	if (isApi) {
 		if (url.pathname === "/api/config" && request.method === "GET") return publicConfig(env);
 		// Admins use this from a terminal, so it has no Origin; the token is the check.
-		const takedownId = TAKEDOWN_PATH.exec(url.pathname)?.[1];
-		if (takedownId !== undefined && request.method === "POST") return takedown(request, env, takedownId);
+		const takedownMatch = TAKEDOWN_PATH.exec(url.pathname);
+		if (takedownMatch && request.method === "POST") return takedown(request, env, takedownMatch[2] ?? "", Boolean(takedownMatch[1]));
 		// Downloads are plain GETs, which pages don't send an Origin with; the files are encrypted anyway.
 		if (!originOk && request.method !== "GET") return new Response("Forbidden", { status: 403 });
 		if (url.pathname === "/api/events") return originOk ? createEvent(request, env, deps) : new Response("Forbidden", { status: 403 });
 		for (const [method, route] of EVENT_FILE_ROUTES) {
-			const eventId = request.method === method ? route.exec(url.pathname)?.[1] : undefined;
-			if (eventId === undefined) continue;
+			const match = request.method === method ? route.exec(url.pathname) : null;
+			if (!match) continue;
+			const eventId = match[2] ?? "";
 			if (!isEventId(eventId)) return new Response("Unknown event", { status: 400 });
-			const event = env.EVENTS.get(env.EVENTS.idFromName(eventId) as never);
-			return event.fetch(request);
+			return eventObject(env, eventId, Boolean(match[1])).fetch(request);
 		}
 		return new Response("Not found", { status: 404 });
 	}
 
-	const eventId = EVENT_PATH.exec(url.pathname)?.[1];
-	const code = eventId === undefined ? ROOM_PATH.exec(url.pathname)?.[1] : undefined;
-	if (eventId !== undefined ? !isEventId(eventId) : !code || !isRoomCode(code)) {
-		return new Response(eventId !== undefined ? "Unknown event" : "Unknown room code", { status: 400 });
+	const eventMatch = EVENT_PATH.exec(url.pathname);
+	const eventId = eventMatch ? (eventMatch[2] ?? "") : undefined;
+	const roomId = eventId === undefined ? ROOM_PATH.exec(url.pathname)?.[1] : undefined;
+	// A room id has the same shape as an event id: 16 bytes as base64url.
+	if (eventId !== undefined ? !isEventId(eventId) : !roomId || !isEventId(roomId)) {
+		return new Response(eventId !== undefined ? "Unknown event" : "Unknown room", { status: 400 });
 	}
 	const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 	if (!originOk) return isWebSocket ? deps.refuseSocket(CLOSE_NOT_ALLOWED, "not allowed from this site") : new Response("Forbidden", { status: 403 });
@@ -128,15 +137,21 @@ export async function handleRequest(request: Request, env: RoomRouterEnv, deps: 
 		if (!success) return deps.refuseSocket(CLOSE_TOO_MANY, "too many connections; try again in a minute");
 	}
 
-	// The same code or id always reaches the same Durable Object, wherever the device is.
-	const namespace = eventId !== undefined ? env.EVENTS : env.ROOMS;
-	const target = namespace.get(namespace.idFromName((eventId ?? code) as string) as never);
-	return target.fetch(request);
+	// The same id always reaches the same Durable Object, wherever the device is.
+	if (eventId !== undefined) return eventObject(env, eventId, Boolean(eventMatch?.[1])).fetch(request);
+	return env.ROOMS.get(env.ROOMS.idFromName(roomId as string) as never).fetch(request);
+}
+
+/** The event's Durable Object. Named events have their own ("named:<id>"), apart from random ones. */
+function eventObject(env: RoomRouterEnv, eventId: string, named: boolean) {
+	return env.EVENTS.get(env.EVENTS.idFromName(named ? `named:${eventId}` : eventId) as never);
 }
 
 /**
- * POST /api/events {hostHash}: make a new event and return its id. The
+ * POST /api/events {hostHash, eventId?}: make a new event and return its id. The
  * browser keeps the key and the host token; the event only gets the token's hash.
+ * A named event brings its own id (the hash of its name, shared/phrase.ts); if a
+ * live event already has it, the answer is 409. Without one, the id is random.
  */
 async function createEvent(request: Request, env: RoomRouterEnv, deps: RouterDeps): Promise<Response> {
 	if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -153,19 +168,23 @@ async function createEvent(request: Request, env: RoomRouterEnv, deps: RouterDep
 	} catch {
 		body = null;
 	}
-	const hostHash = typeof body === "object" && body !== null ? (body as Record<string, unknown>).hostHash : undefined;
+	const fields = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+	const { hostHash, eventId: chosenId } = fields;
 	if (typeof hostHash !== "string" || !HOST_HASH.test(hostHash)) return new Response("Bad request", { status: 400 });
+	if (chosenId !== undefined && (typeof chosenId !== "string" || !isEventId(chosenId))) return new Response("Bad request", { status: 400 });
 	if (env.TURNSTILE_SECRET) {
-		const token = (body as Record<string, unknown>).turnstileToken;
+		const token = fields.turnstileToken;
 		if (typeof token !== "string" || !token || token.length > 2048) return new Response("Bot check failed", { status: 403 });
 		if (!(await deps.verifyTurnstile(token, env.TURNSTILE_SECRET, ip))) return new Response("Bot check failed", { status: 403 });
 	}
 
-	const eventId = newEventId();
-	const event = env.EVENTS.get(env.EVENTS.idFromName(eventId) as never);
-	const created = await event.fetch(
-		new Request("https://event.internal/create", { method: "POST", body: JSON.stringify({ eventId, hostHash }) }),
+	// A chosen id only ever goes to a named event's Durable Object, never a random one's.
+	const named = typeof chosenId === "string";
+	const eventId = named ? chosenId : newEventId();
+	const created = await eventObject(env, eventId, named).fetch(
+		new Request("https://event.internal/create", { method: "POST", body: JSON.stringify({ eventId, hostHash, ...(named ? { named } : {}) }) }),
 	);
+	if (created.status === 409) return new Response("Name in use", { status: 409 });
 	if (created.status !== 201) return new Response("Could not create the event", { status: 500 });
 	return Response.json({ eventId }, { status: 201 });
 }
@@ -178,14 +197,13 @@ function publicConfig(env: RoomRouterEnv): Response {
 	);
 }
 
-/** POST /api/admin/events/<id>/delete with the admin token: delete an event now (abuse reports). */
-async function takedown(request: Request, env: RoomRouterEnv, eventId: string): Promise<Response> {
+/** POST /api/admin/events/[n/]<id>/delete with the admin token: delete an event now (abuse reports), and for good: its id is never free again. */
+async function takedown(request: Request, env: RoomRouterEnv, eventId: string, named: boolean): Promise<Response> {
 	if (!env.ADMIN_TOKEN) return new Response("Not found", { status: 404 });
 	const given = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
 	if (!(await sameSecret(given, env.ADMIN_TOKEN))) return new Response("Forbidden", { status: 403 });
 	if (!isEventId(eventId)) return new Response("Unknown event", { status: 400 });
-	const event = env.EVENTS.get(env.EVENTS.idFromName(eventId) as never);
-	const done = await event.fetch(new Request("https://event.internal/takedown", { method: "POST" }));
+	const done = await eventObject(env, eventId, named).fetch(new Request("https://event.internal/takedown", { method: "POST" }));
 	return new Response(done.ok ? "Deleted" : "Unknown event", { status: done.ok ? 200 : 404 });
 }
 

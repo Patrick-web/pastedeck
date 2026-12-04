@@ -8,15 +8,20 @@ describe("device identity", () => {
 		expect(newDeviceKey()).not.toBe(a);
 	});
 
-	it("gives the same id for the same key, and a different one for another key", async () => {
+	it("gives the same id for the same key in the same room, and a different one for another key", async () => {
 		const key = newDeviceKey();
-		expect(await deviceIdFor(key)).toBe(await deviceIdFor(key));
-		expect(await deviceIdFor(newDeviceKey())).not.toBe(await deviceIdFor(key));
+		expect(await deviceIdFor(key, "room-1")).toBe(await deviceIdFor(key, "room-1"));
+		expect(await deviceIdFor(newDeviceKey(), "room-1")).not.toBe(await deviceIdFor(key, "room-1"));
+	});
+
+	it("gives a different id in each room, so rooms can't tell it's the same device", async () => {
+		const key = newDeviceKey();
+		expect(await deviceIdFor(key, "room-1")).not.toBe(await deviceIdFor(key, "room-2"));
 	});
 
 	it("never reveals the key in the id", async () => {
 		const key = newDeviceKey();
-		const id = await deviceIdFor(key);
+		const id = await deviceIdFor(key, "room-1");
 		expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
 		expect(key).not.toContain(id);
 	});

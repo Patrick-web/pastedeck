@@ -49,7 +49,7 @@ export class Room extends DurableObject<Env> {
 		const room = this.connections();
 		const sender = room.find((conn) => conn.ws === ws);
 		if (!sender) return;
-		const deviceId = await joiningDeviceId(message);
+		const deviceId = await joiningDeviceId(message, this.ctx.id.toString());
 		// Only fetch (or read cached) TURN credentials for a join the room will accept.
 		const iceServers = acceptsJoin(sender, message, room, Date.now(), deviceId) ? await this.iceServers() : null;
 		// Read the room again: others may have joined or left while we waited.
@@ -94,11 +94,11 @@ export class Room extends DurableObject<Env> {
 	}
 }
 
-/** For a join with a device key: the id worked out from it. */
-async function joiningDeviceId(raw: string): Promise<string | undefined> {
+/** For a join with a device key: the device's id in this room. */
+async function joiningDeviceId(raw: string, room: string): Promise<string | undefined> {
 	const parsed = parseClientMessage(raw);
 	if (!parsed.ok || parsed.message.type !== "join" || parsed.message.device === undefined) return undefined;
-	return deviceIdFor(parsed.message.device);
+	return deviceIdFor(parsed.message.device, room);
 }
 
 function toConnection(ws: WebSocket): SocketConnection {

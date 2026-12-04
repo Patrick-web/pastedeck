@@ -7,6 +7,10 @@ import { createPeerMesh } from "./room/mesh";
 import { FakePeerConnection } from "./test/webrtc";
 import type { Paste } from "./pastes/types";
 import { CLOSE_TOO_MANY } from "../shared/closeCodes";
+import { phraseId } from "../shared/phrase";
+import { savedKey } from "./screens/event/EventHost.vue";
+import WordInput from "./ui/WordInput.vue";
+import { namedEvent } from "./events/nameKey";
 
 /** Stands in for the browser's WebSocket so the test can play the room. */
 class FakeWebSocket {
@@ -50,6 +54,18 @@ const lastSocket = () => {
 	return socket;
 };
 
+/** The room's socket, once the app has worked out the room's id (a hash of its name). */
+const roomSocket = () => vi.waitFor(lastSocket);
+
+/** Type a room's name under Join a room and press Enter. */
+async function joinByName(wrapper: ReturnType<typeof mountApp>, name: string) {
+	const input = wrapper.find<HTMLInputElement>("[data-test=room-code-input] [data-test=word-draft]");
+	input.element.value = name;
+	await input.trigger("input");
+	await input.trigger("keydown", { key: "Enter" });
+	await input.trigger("keydown", { key: "Enter" });
+}
+
 // Unmount each test's app, so a leftover one can't reconnect and become lastSocket() in the next test.
 enableAutoUnmount(afterEach);
 
@@ -73,28 +89,39 @@ describe("App", () => {
 	it("joins the room in the link", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		const socket = await roomSocket();
 		await flushPromises();
 
-		expect(lastSocket().url).toMatch(/\/ws\/maple-river-tiger-cloud$/);
+		expect(socket.url).toMatch(new RegExp(`/ws/${await phraseId("room", "maple-river-tiger-cloud")}$`));
 		expect(wrapper.find("[data-test=room-code]").text()).toBe("maple-river-tiger-cloud");
+	});
+
+	it("joins a room by a chosen name, telling the server only its hash", async () => {
+		history.replaceState(null, "", "/#GDG-KE-2027-caf%C3%A9");
+		const wrapper = mountApp();
+		const socket = await roomSocket();
+		await flushPromises();
+
+		expect(socket.url).toMatch(new RegExp(`/ws/${await phraseId("room", "gdg-ke-2027-café")}$`));
+		expect(socket.url).not.toMatch(/gdg/i);
+		expect(wrapper.find("[data-test=room-code]").text()).toBe("gdg-ke-2027-café");
 	});
 
 	it("joins a room picked in the app and puts it in the link", async () => {
 		const wrapper = mountApp();
 
-		await wrapper.find("[data-test=room-code-input]").setValue("maple river tiger cloud");
-		await wrapper.find("form").trigger("submit");
-		await flushPromises();
+		await joinByName(wrapper, "Maple river tiger Café");
+		const socket = await roomSocket();
 
-		expect(location.hash).toBe("#maple-river-tiger-cloud");
-		expect(lastSocket().url).toMatch(/\/ws\/maple-river-tiger-cloud$/);
+		expect(location.hash).toBe("#maple-river-tiger-caf%C3%A9");
+		expect(socket.url).toMatch(new RegExp(`/ws/${await phraseId("room", "maple-river-tiger-café")}$`));
 	});
 
 	it("shows pastes sent directly from another device in the room", async () => {
 		vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
-		const socket = lastSocket();
+		const socket = await roomSocket();
 		// The phone: a second device, reaching the app through the fake room.
 		const phone = createPeerMesh({
 			maxBytes: 1_000_000,
@@ -136,39 +163,43 @@ describe("App", () => {
 		expect(wrapper.text()).toContain("hello from the phone");
 	});
 
-	it("opens the upload panel on screens where its + button is hidden (Tailwind sm, 640px and up)", async () => {
-		vi.stubGlobal("innerWidth", 700);
+	it("shows the composer once in the room, on any screen size", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
-		lastSocket().emit("open");
+		(await roomSocket()).emit("open");
 		lastSocket().receive({ type: "welcome", id: "me", peers: [] });
 		await flushPromises();
 
-		expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(true);
+		expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(true);
 	});
 
-	it("shows the upload panel only once in the room, and keeps it (and its drafts) through a reconnect", async () => {
-		vi.stubGlobal("innerWidth", 700);
+	it("shows the composer only once in the room, and keeps it (and its drafts) through a reconnect", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
-		const composer = () => wrapper.findComponent({ name: "UploadContainer" }).exists();
+		const composers = () => wrapper.findAllComponents({ name: "Composer" }).length;
+		await roomSocket();
 		await flushPromises();
-		expect(composer()).toBe(false);
+		// While connecting, the one composer is there but can't send yet.
+		expect(composers()).toBe(1);
+		expect(wrapper.find("[data-test=send]").attributes("disabled")).toBeDefined();
 
 		lastSocket().emit("open");
 		lastSocket().receive({ type: "welcome", id: "me", peers: [] });
 		await flushPromises();
-		expect(composer()).toBe(true);
+		expect(composers()).toBe(1);
+		await wrapper.find("[data-test=composer-text]").setValue("draft");
 
 		lastSocket().emit("close");
 		await flushPromises();
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/reconnecting/i);
-		expect(composer()).toBe(true);
+		expect(composers()).toBe(1);
+		expect(wrapper.find<HTMLTextAreaElement>("[data-test=composer-text]").element.value).toBe("draft");
 	});
 
 	it("says when the server refuses the connection, and tries again only when asked", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		await roomSocket();
 		await flushPromises();
 
 		lastSocket().emit("close", { code: CLOSE_TOO_MANY });
@@ -182,33 +213,31 @@ describe("App", () => {
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/connecting/i);
 	});
 
-	it("hides the upload panel when the room is full", async () => {
-		vi.stubGlobal("innerWidth", 700);
+	it("hides the composer when the room is full", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
-		lastSocket().emit("open");
+		(await roomSocket()).emit("open");
 		lastSocket().receive({ type: "error", error: "room-full" });
 		await flushPromises();
 
-		expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
+		expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(false);
 	});
 
 	it("starts each room with an empty list: pastes from the last room don't carry over", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		await roomSocket();
 		await flushPromises();
-		(wrapper.vm as unknown as { pasteList: { add(p: Paste): void } }).pasteList.add({
-			id: crypto.randomUUID(),
-			paste_type: "text",
-			text_content: "from the first room",
-			live_paste: true,
-		});
+		(wrapper.vm as unknown as { timeline: { addReceived(p: Paste, from: string, name: string): void } }).timeline.addReceived(
+			{ id: crypto.randomUUID(), paste_type: "text", text_content: "from the first room", live_paste: true },
+			"phone",
+			"Phone",
+		);
 		await flushPromises();
 		expect(wrapper.text()).toContain("from the first room");
 
 		await wrapper.find("[data-test=leave-room]").trigger("click");
-		await wrapper.find("[data-test=room-code-input]").setValue("ocean lamp river stone");
-		await wrapper.find("form").trigger("submit");
+		await joinByName(wrapper, "ocean lamp river stone");
 		await flushPromises();
 
 		expect(wrapper.text()).not.toContain("from the first room");
@@ -217,6 +246,7 @@ describe("App", () => {
 	it("leaves the room", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		await roomSocket();
 		await flushPromises();
 
 		await wrapper.find("[data-test=leave-room]").trigger("click");
@@ -228,6 +258,23 @@ describe("App", () => {
 	describe("events", () => {
 		const eventId = newEventId();
 		const key = newSecret();
+
+		/** The event API, creating whichever event the app asks for. */
+		const eventApi = (answer?: (url: string) => Response | null) =>
+			vi.fn(async (url: string, init?: RequestInit) => {
+				const custom = answer?.(url);
+				if (custom) return custom;
+				if (url !== "/api/events") return Response.json({ reportEmail: null, turnstileSiteKey: null });
+				const body = JSON.parse(String(init?.body)) as { eventId?: string };
+				return Response.json({ eventId: body.eventId ?? eventId }, { status: 201 });
+			});
+
+		/** Host an event from the start screen, with these words (or the random ones it offers). */
+		async function hostNamed(wrapper: ReturnType<typeof mountApp>, words?: string[]) {
+			await wrapper.find("[data-test=host-event]").trigger("click");
+			if (words) await wrapper.findComponent(WordInput).vm.$emit("update:modelValue", words);
+			await wrapper.find("[data-test=new-name-form]").trigger("submit");
+		}
 
 		it("joins the event in an attendee link, without host tools", async () => {
 			history.replaceState(null, "", `/#event=${eventId}.${key}`);
@@ -253,30 +300,62 @@ describe("App", () => {
 			lastSocket().emit("open");
 			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
 
-			await vi.waitFor(() => expect(wrapper.find("[data-test=report-event]").exists()).toBe(true));
+			// The feed's footer carries the report link once the address arrives.
+			await vi.waitFor(() => expect(wrapper.find('a[href^="mailto:reports@pastedeck.example"]').exists()).toBe(true));
 		});
 
-		it("creates an event and opens it as host", async () => {
-			const fetch = vi.fn(async () => Response.json({ eventId }, { status: 201 }));
-			vi.stubGlobal("fetch", fetch);
+		it("creates an event under the chosen name and opens it as host", async () => {
+			vi.stubGlobal("fetch", eventApi());
 			const wrapper = mountApp();
+			const named = await namedEvent("gdg-ke-2027");
 
-			await wrapper.find("[data-test=host-event]").trigger("click");
-			await vi.waitFor(() => expect(location.hash).toMatch(new RegExp(`^#event=${eventId}\\.`)));
-			await flushPromises();
+			await hostNamed(wrapper, ["GDG", "KE", "2027"]);
+			await vi.waitFor(() => expect(location.hash).toMatch(new RegExp(`^#event=${named.eventId}\\.${named.key}\\..+&n=gdg-ke-2027$`)));
+			await vi.waitFor(() => expect(FakeWebSocket.all.length).toBe(1));
 
-			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/${eventId}$`));
+			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/n/${named.eventId}$`));
 			lastSocket().emit("open");
-			const hostToken = location.hash.split(".")[2];
+			const hostToken = location.hash.split("&")[0]?.split(".")[2];
 			expect(lastSocket().sent).toEqual([{ type: "join", hostToken }]);
 		});
 
+		it("says Name in use when a live event has the name", async () => {
+			vi.stubGlobal("fetch", eventApi((url) => (url === "/api/events" ? new Response("Name in use", { status: 409 }) : null)));
+			const wrapper = mountApp();
+
+			await hostNamed(wrapper, ["GDG", "KE"]);
+
+			await vi.waitFor(() => expect(wrapper.find("[data-test=host-error]").text()).toBe("Name in use"));
+			expect(FakeWebSocket.all).toEqual([]);
+		});
+
+		it("opens a name link as an attendee, with the key worked out from the name", async () => {
+			const named = await namedEvent("gdg-ke-2027");
+			history.replaceState(null, "", "/#e=gdg-ke-2027");
+			const wrapper = mountApp();
+			await vi.waitFor(() => expect(FakeWebSocket.all.length).toBe(1));
+
+			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/n/${named.eventId}$`));
+			lastSocket().emit("open");
+			expect(lastSocket().sent).toEqual([{ type: "join" }]);
+			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+			const data = await encryptJson(await importEventKey(named.key), { paste_type: "text", text_content: "slides here" });
+			lastSocket().receive({ type: "items", items: [{ id: crypto.randomUUID(), data, at: 1 }] });
+
+			await vi.waitFor(() => expect(wrapper.find("[data-test=post]").text()).toContain("slides here"));
+			expect(wrapper.find("[data-test=event-title]").text()).toBe("gdg ke 2027");
+		});
+
+		it("shows the start screen for a broken event link, not a room", async () => {
+			history.replaceState(null, "", "/#e=a/b");
+			const wrapper = mountApp();
+			await vi.waitFor(() => expect(wrapper.find("[data-test=create-room]").exists()).toBe(true));
+
+			expect(FakeWebSocket.all).toEqual([]);
+		});
+
 		it("runs the bot check before creating an event, when the server asks for one", async () => {
-			const fetch = vi.fn(async (url: string) =>
-				url === "/api/config"
-					? Response.json({ reportEmail: null, turnstileSiteKey: "site-key" })
-					: Response.json({ eventId }, { status: 201 }),
-			);
+			const fetch = eventApi((url) => (url === "/api/config" ? Response.json({ reportEmail: null, turnstileSiteKey: "site-key" }) : null));
 			vi.stubGlobal("fetch", fetch);
 			vi.stubGlobal("turnstile", {
 				render: (_: HTMLElement, o: { callback(t: string): void }) => (queueMicrotask(() => o.callback("human")), "w"),
@@ -284,7 +363,7 @@ describe("App", () => {
 			});
 			const wrapper = mountApp();
 
-			await wrapper.find("[data-test=host-event]").trigger("click");
+			await hostNamed(wrapper);
 			await vi.waitFor(() => expect(location.hash).toMatch(/^#event=/));
 
 			const create = fetch.mock.calls.find(([url]) => url === "/api/events") as unknown as [string, RequestInit];
@@ -295,7 +374,7 @@ describe("App", () => {
 			vi.stubGlobal("fetch", vi.fn(async () => new Response("slow down", { status: 429 })));
 			const wrapper = mountApp();
 
-			await wrapper.find("[data-test=host-event]").trigger("click");
+			await hostNamed(wrapper);
 			await vi.waitFor(() => expect(wrapper.find("[data-test=host-error]").exists()).toBe(true));
 
 			expect(FakeWebSocket.all).toEqual([]);
@@ -310,8 +389,8 @@ describe("App", () => {
 			const data = await encryptJson(await importEventKey(key), { paste_type: "text", text_content: "slides at example.com" });
 			lastSocket().receive({ type: "items", items: [{ id: crypto.randomUUID(), data, at: 1 }] });
 
-			await vi.waitFor(() => expect(wrapper.find(".pastesWrapper").text()).toContain("slides at example.com"));
-			expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
+			await vi.waitFor(() => expect(wrapper.find("[data-test=post]").text()).toContain("slides at example.com"));
+			expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(false);
 		});
 
 		it("shows a late attendee every post the event holds, not only the newest 100", async () => {
@@ -330,9 +409,9 @@ describe("App", () => {
 			);
 			lastSocket().receive({ type: "items", items });
 
-			await vi.waitFor(() => expect(wrapper.find(".pastesWrapper").text()).toContain("post 149"), { timeout: 10_000 });
+			await vi.waitFor(() => expect(wrapper.findAll("[data-test=post]")).toHaveLength(150), { timeout: 10_000 });
 			// The oldest post is still there, past the 100 a room keeps.
-			expect(wrapper.find(".pastesWrapper").text()).toContain("post 0");
+			expect(wrapper.findAll("[data-test=post]").at(-1)?.text()).toContain("post 0");
 		}, 15_000);
 
 		it("lists posted files for an attendee to download", async () => {
@@ -354,7 +433,8 @@ describe("App", () => {
 			await vi.waitFor(() => expect(wrapper.find("[data-test=event-file]").text()).toContain("talk.pdf"));
 		});
 
-		it("lets the host end the event", async () => {
+		it("lets the host end the event, after confirming", async () => {
+			localStorage.setItem(savedKey(eventId), "1");
 			history.replaceState(null, "", `/#event=${eventId}.${key}.${newSecret()}`);
 			const wrapper = mountApp();
 			await flushPromises();
@@ -362,7 +442,11 @@ describe("App", () => {
 			lastSocket().receive({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0 });
 			await flushPromises();
 
+			// Narrow screen: the event panel opens in a sheet.
+			await wrapper.find("[data-test=open-panel]").trigger("click");
 			await wrapper.find("[data-test=end-event]").trigger("click");
+			expect(lastSocket().sent.at(-1)).not.toEqual({ type: "end" });
+			await wrapper.find("[data-test=confirm-end]").trigger("click");
 
 			expect(lastSocket().sent.at(-1)).toEqual({ type: "end" });
 		});
@@ -381,21 +465,23 @@ describe("App", () => {
 			await flushPromises();
 
 			expect(wrapper.text()).not.toContain("slides here");
-			expect(wrapper.find("[data-test=event-status]").text()).toMatch(/expired/i);
+			expect(wrapper.find("[data-test=event-expired]").text()).toMatch(/event ended/i);
 		});
 
-		it("gives the host the upload panel", async () => {
+		it("asks the host to save the host link first, then gives them the composer", async () => {
+			localStorage.removeItem(savedKey(eventId));
 			history.replaceState(null, "", `/#event=${eventId}.${key}.${newSecret()}`);
 			const wrapper = mountApp();
 			await flushPromises();
 			lastSocket().emit("open");
 			lastSocket().receive({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0 });
 			await flushPromises();
-			Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
-			window.dispatchEvent(new Event("resize"));
-			await flushPromises();
+			expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(false);
 
-			expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(true);
+			await wrapper.find("[data-test=save-tick]").setValue(true);
+			await wrapper.find("[data-test=save-continue]").trigger("click");
+
+			expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(true);
 		});
 
 		it("leaves the event", async () => {
@@ -403,6 +489,7 @@ describe("App", () => {
 			const wrapper = mountApp();
 			await flushPromises();
 
+			await wrapper.find("[data-test=event-menu]").trigger("click");
 			await wrapper.find("[data-test=leave-event]").trigger("click");
 
 			expect(location.hash).toBe("");

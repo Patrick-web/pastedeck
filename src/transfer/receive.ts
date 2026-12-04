@@ -15,6 +15,11 @@ export interface Progress {
 	reason?: "disconnected";
 }
 
+/** Progress of a file arriving from another device in a room: `from` is that device's id. */
+export interface IncomingProgress extends Progress {
+	from: string;
+}
+
 export interface ReceiverOptions {
 	/** Largest file accepted, in bytes. Bigger files are refused before any data arrives. */
 	maxBytes: number;

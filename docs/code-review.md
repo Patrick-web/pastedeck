@@ -364,7 +364,7 @@ Notes on what matters for this design:
 - **The "expired" record** is kept 30 days, then deleted.
 - **Bot check:** Turnstile when creating an event, plus at most 3 new events a minute per IP address. (The planned 5 per hour isn't possible with Cloudflare's rate-limiting binding, which only counts per 10 or 60 seconds.)
 - **Without R2** (billing trouble, or before it's enabled), events still work: files are relayed live over the event WebSocket to who is connected, up to 25 MB each, and nothing is stored. Late joiners see the post marked "Shared live, not kept".
-- **Reports** go by email to `REPORT_EMAIL`, naming the event by id only. An admin deletes an event with `POST /api/admin/events/<id>/delete` and the `ADMIN_TOKEN` secret.
+- **Reports** go by email to `REPORT_EMAIL`, naming the event by id only. An admin deletes an event with `POST /api/admin/events/<id>/delete` (`n/<id>` for a named event, as the report gives it) and the `ADMIN_TOKEN` secret. A taken-down event's id is never free again.
 
 ### 7.7 Before deploying event mode
 

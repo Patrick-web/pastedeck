@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import type { Paste, PasteChannel } from "../pastes/types";
-import type { Progress } from "../transfer/receive";
+import type { IncomingProgress } from "../transfer/receive";
 import { createRoomConnection, type RoomSocket, type RoomState } from "./connection";
 import { type DeviceIdentity, storedDevice } from "./deviceKey";
 import { createPeerMesh, type PeerConnectionLike } from "./mesh";
@@ -10,6 +10,8 @@ export interface RoomSessionState {
 	room: RoomState;
 	/** Ids of the devices with an open direct connection. */
 	connected: string[];
+	/** Ids of connected devices reached through a TURN relay rather than directly. */
+	relayed: string[];
 }
 
 export interface RoomSession extends PasteChannel {
@@ -26,8 +28,10 @@ export interface RoomSessionOptions {
 	device?: DeviceIdentity;
 	/** Largest incoming file accepted, in bytes. */
 	maxBytes: number;
-	onPaste: (paste: Paste) => void;
-	onProgress?: (progress: Progress) => void;
+	/** `from` is the sending device's id. Check the paste with readIncomingPaste before use. */
+	onPaste: (paste: Paste, from: string) => void;
+	/** A file arriving; `progress.from` is the sending device's id. */
+	onProgress?: (progress: IncomingProgress) => void;
 	openSocket?: (url: string) => RoomSocket;
 	createConnection?: (iceServers: RTCIceServer[]) => PeerConnectionLike;
 }
@@ -60,6 +64,9 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		get connected() {
 			return mesh.state.connected;
 		},
+		get relayed() {
+			return mesh.state.relayed;
+		},
 	});
 
 	return {
@@ -67,9 +74,9 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		get connected() {
 			return room.state.status === "connected";
 		},
-		async send(paste, onProgress) {
+		async send(paste, onProgress, options) {
 			if (room.state.status !== "connected") return "not-connected";
-			return mesh.send(paste, onProgress);
+			return mesh.send(paste, onProgress, options);
 		},
 		retryNow() {
 			room.retryNow();

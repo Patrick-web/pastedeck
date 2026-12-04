@@ -1,7 +1,8 @@
 /**
  * A device's identity in a room. Each device keeps a secret key; the room
- * works out the device's public id from it, so the id stays the same after a
- * reconnect, and no device can take another's id without its key.
+ * works out the device's public id from it and the room, so the id stays the
+ * same after a reconnect, no device can take another's id without its key,
+ * and the same device has unrelated ids in different rooms.
  */
 
 /** 32 random bytes, base64url: 43 characters. */
@@ -15,9 +16,9 @@ export function isDeviceKey(value: unknown): value is string {
 	return typeof value === "string" && KEY.test(value);
 }
 
-/** The public id for a key: the first 16 bytes of its SHA-256, base64url (22 characters). */
-export async function deviceIdFor(key: string): Promise<string> {
-	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`pastedeck device v1\n${key}`));
+/** The public id for a key in one room: the first 16 bytes of a SHA-256 of both, base64url (22 characters). */
+export async function deviceIdFor(key: string, room: string): Promise<string> {
+	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`pastedeck device v1\n${room}\n${key}`));
 	return base64url(new Uint8Array(digest).slice(0, 16));
 }
 
