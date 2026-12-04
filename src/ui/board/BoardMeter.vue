@@ -19,7 +19,8 @@ export default defineComponent({
     label: { type: String, required: true },
     text: { type: String, default: "" },
     cells: { type: Number, default: 20 },
-    tone: { type: String as PropType<"default" | "warn" | "danger">, default: "default" },
+    /** info: something on its way (a transfer); default: an amount (storage, seats). */
+    tone: { type: String as PropType<"default" | "info" | "warn" | "danger">, default: "default" },
   },
   computed: {
     lit(): number {
@@ -43,6 +44,10 @@ export default defineComponent({
 .meter span.on {
   background: var(--pd-color-text);
   border-color: var(--pd-color-text);
+}
+.meter.info span.on {
+  background: var(--pd-color-info);
+  border-color: var(--pd-color-info);
 }
 .meter.warn span.on {
   background: var(--pd-color-warning);

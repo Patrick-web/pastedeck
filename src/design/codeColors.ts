@@ -43,18 +43,6 @@ const PHOSPHOR: CodePalette = {
   meta: "#ffb86b",
 };
 
-/** Amber: the amber family, plus a pale sand and a coral so roles still separate. */
-const AMBER: CodePalette = {
-  keyword: "#ffd966",
-  string: "#ffb000",
-  number: "#ff8c5a",
-  comment: "#b07d1f",
-  title: "#ffe9b8",
-  type: "#ffc98a",
-  attr: "#e8e07a",
-  meta: "#ff9e7a",
-};
-
 /** Paper: ink colours, like a printed listing. */
 const PAPER: CodePalette = {
   keyword: "#a1271d",
@@ -87,10 +75,10 @@ export function codeColors(theme: ThemeId, scheme: "light" | "dark", hue: number
   switch (theme) {
     case "mono":
       return scheme === "dark" ? MONO_DARK : MONO_LIGHT;
+    case "graphite":
+      return MONO_DARK;
     case "phosphor":
       return PHOSPHOR;
-    case "amber":
-      return AMBER;
     case "paper":
       return PAPER;
     case "hue":

@@ -63,7 +63,7 @@
                 <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
                   <span class="arr-name">{{ a.name }}</span>
                   <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
-                  <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'default'" />
+                  <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'info'" />
                   <span class="arr-word pd-readout">{{ arrivalWord(a) }}</span>
                 </div>
               </div>

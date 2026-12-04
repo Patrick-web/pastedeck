@@ -59,7 +59,7 @@
         <button v-for="s in seats" :key="s.id" type="button" role="radio" class="pkg" :data-test="s.gone ? 'peer-gone' : 'peer'" :title="s.device.name"
           :class="[`tone-${s.act.tone}`, { on: s.chosen, dim: s.dim, gone: s.gone, fresh: fresh[s.id], flash: flash[s.id], waiting: s.device.link === 'connecting', bad: s.device.link === 'cant-connect' }]"
           :aria-checked="s.chosen" :aria-label="s.act.aria" :aria-hidden="s.gone || undefined" :tabindex="s.gone ? -1 : undefined"
-          :style="box(s.x, s.y, s.w, s.h)" @click="!s.gone && pick(s.id)">
+          :style="{ ...box(s.x, s.y, s.w, s.h), '--dev': deviceColourVar(s.id) }" @click="!s.gone && pick(s.id)">
           <span class="pkg-name">{{ short(s.device.name, s.max) }}</span>
           <span v-if="s.act.word" class="pkg-state pd-num">{{ s.act.word }}</span>
         </button>
@@ -92,6 +92,7 @@ import PIcon from "../../ui/PIcon.vue";
 import Pairing from "../../ui/Pairing.vue";
 import type { IconName } from "../../ui/icons";
 import type { Arrival, DeliveryState, TimelineEntry } from "../../timeline/types";
+import { deviceColourVar } from "../../room/deviceColour";
 import {
   activityOf, deliveryStatesOf, incomingFor, justLanded, litSteps, outgoingFor, pointAtDist, polyLength, shortName, subPath, svgPoints, withGhosts,
   type Activity, type Ghost, type MarkerState, type Member, type Outgoing, type Point, type StageDevice,
@@ -376,6 +377,7 @@ export default defineComponent({
     document.removeEventListener("click", this.closeInfo);
   },
   methods: {
+    deviceColourVar,
     onMotion(e: MediaQueryListEvent) {
       this.reduced = e.matches;
     },
@@ -661,7 +663,9 @@ button {
   pointer-events: none;
 }
 .chip,
+/* Each device's own colour along the top of its chip (deviceColour.ts) */
 .pkg {
+  box-shadow: inset 0 3px 0 var(--dev, transparent);
   position: absolute;
   left: 0;
   top: 0;
@@ -785,7 +789,7 @@ button {
   color: inherit;
 }
 .pkg.tone-accent .pkg-state {
-  color: inherit;
+  color: var(--pd-color-info);
   font-weight: 700;
 }
 .pkg.tone-ok .pkg-state {

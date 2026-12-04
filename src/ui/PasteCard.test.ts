@@ -3,6 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import PasteCard from "./PasteCard.vue";
 import type { ListedPaste } from "../pastes/types";
 import type { Delivery, TimelineEntry } from "../timeline/types";
+import { deviceColourVar } from "../room/deviceColour";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 
@@ -35,6 +36,19 @@ afterEach(() => {
 });
 
 describe("PasteCard: who and when", () => {
+	it("names another device in its own colour, and yourself in the ink", () => {
+		const theirs = mountCard(entry(text("hi"), { from: "Xy3_9-kQ" })).find("[data-test=sender]");
+		expect(theirs.attributes("style")).toContain(`--who: ${deviceColourVar("Xy3_9-kQ")}`);
+		const mine = mountCard(entry(text("hi"), { from: "me", fromName: "You" })).find("[data-test=sender]");
+		expect(mine.attributes("style") ?? "").not.toContain("--who");
+	});
+
+	it("marks the card with its kind's colour", () => {
+		expect(mountCard(entry(text("x", "code"))).find("[data-test=paste-card]").attributes("style")).toContain("--kind: var(--pd-kind-code)");
+		expect(mountCard(entry(file("file", "a.zip"))).find("[data-test=paste-card]").attributes("style")).toContain("--kind: var(--pd-kind-file)");
+		expect(mountCard(entry(text("plain words"))).find("[data-test=paste-card]").attributes("style") ?? "").not.toContain("--kind");
+	});
+
 	it("shows the sender, without a time", () => {
 		const card = mountCard(entry(text("hi")));
 		expect(card.find("[data-test=sender]").text()).toBe("Phone");

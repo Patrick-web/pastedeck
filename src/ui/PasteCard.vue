@@ -1,8 +1,8 @@
 <template>
-  <article class="card" :class="[`kind-${kind}`, { mine, grouped }]" data-test="paste-card" :data-kind="kind">
+  <article class="card" :class="[`kind-${kind}`, { mine, grouped }]" :style="kindStyle" data-test="paste-card" :data-kind="kind">
     <!-- Who, unless grouped under the previous card or every post is from the same sender -->
     <header v-if="!grouped && !hideSender" class="head">
-      <span class="who" data-test="sender">{{ mine ? "You" : entry.fromName || "A device that left" }}</span>
+      <span class="who" :style="mine ? undefined : { '--who': deviceColourVar(entry.from) }" data-test="sender">{{ mine ? "You" : entry.fromName || "A device that left" }}</span>
       <span v-if="mine && toLabel" class="to">→ {{ toLabel }}</span>
     </header>
 
@@ -116,6 +116,15 @@ import { canResend, createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, 
 import { readout, type CardKind } from "./card/marks";
 import type { ListedFilePaste } from "../pastes/types";
 import type { TimelineEntry } from "../timeline/types";
+import { deviceColourVar } from "../room/deviceColour";
+
+/** The kinds with a colour of their own (theme.ts --pd-kind-*): code, links, files and images. */
+const KIND_COLOURS: Partial<Record<string, string>> = {
+  code: "var(--pd-kind-code)",
+  link: "var(--pd-kind-link)",
+  file: "var(--pd-kind-file)",
+  image: "var(--pd-kind-image)",
+};
 import { formatBytes, linkUrl } from "../utils/index";
 
 const MarkdownView = defineComponent({
@@ -174,6 +183,11 @@ export default defineComponent({
     file(): ListedFilePaste | null {
       const p = this.entry.paste;
       return p.paste_type === "image" || p.paste_type === "file" ? p : null;
+    },
+    /** The card's kind colour, for its markers (link and file icons, the code cursor, the image frame). */
+    kindStyle(): Record<string, string> | undefined {
+      const colour = KIND_COLOURS[this.kind];
+      return colour ? { "--kind": colour } : undefined;
     },
     kind(): Kind {
       const p = this.entry.paste;
@@ -243,6 +257,7 @@ export default defineComponent({
     },
   },
   methods: {
+    deviceColourVar,
     formatBytes,
     readout,
     middle(name: string): string {
@@ -297,9 +312,10 @@ export default defineComponent({
   color: var(--pd-color-text-secondary);
   min-width: 0;
 }
+/* Another device's name in its own colour (deviceColour.ts); yours in the ink. */
 .who {
   font-weight: 700;
-  color: var(--pd-color-text);
+  color: var(--who, var(--pd-color-text));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -430,7 +446,8 @@ export default defineComponent({
   height: 36px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--pd-color-border);
+  color: var(--kind);
+  border: 1px solid var(--kind);
   flex: none;
 }
 .link-text {
@@ -486,7 +503,7 @@ export default defineComponent({
   height: 1.2em;
   margin-left: 1px;
   vertical-align: text-bottom;
-  background: var(--pd-color-text);
+  background: var(--kind, var(--pd-color-text));
 }
 .code pre code {
   display: inline;
@@ -533,6 +550,7 @@ export default defineComponent({
   max-height: 280px;
   padding: 0;
   border: 1px solid var(--pd-color-border);
+  border-left: 3px solid var(--kind);
   background: var(--pd-color-surface-sunken);
   cursor: zoom-in;
 }
@@ -554,8 +572,8 @@ export default defineComponent({
   display: grid;
   place-items: center;
   background: var(--pd-color-surface-sunken);
-  border: 1px solid var(--pd-color-border);
-  color: var(--pd-color-text-secondary);
+  border: 1px solid var(--kind);
+  color: var(--kind);
   flex: none;
 }
 .file-icon b {
@@ -606,8 +624,12 @@ export default defineComponent({
   color: var(--pd-color-text-secondary);
   min-width: 0;
 }
+/* Status colours: blue while on its way, green once there, red when it failed */
+.tone-pending {
+  color: var(--pd-color-info);
+}
 .tone-sent {
-  color: var(--pd-color-text);
+  color: var(--pd-color-success);
 }
 .tone-failed {
   color: var(--pd-color-danger);
@@ -622,7 +644,7 @@ export default defineComponent({
   background: var(--pd-color-border);
 }
 .steps i.on {
-  background: var(--pd-color-text);
+  background: currentColor;
 }
 .actions {
   margin-left: auto;
