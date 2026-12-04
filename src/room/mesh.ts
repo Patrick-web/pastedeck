@@ -54,6 +54,11 @@ export interface PeerMesh {
 	 * `options.onPeerProgress` gets each device's own progress.
 	 */
 	send(paste: Paste, onProgress?: (bytesSent: number) => void, options?: SendOptions): Promise<MeshSendResult>;
+	/**
+	 * Stop a file: one this device is sending (to `peerId`, or every device), or
+	 * one arriving here (from `peerId`, or any device). Both ends are told.
+	 */
+	cancel(id: string, peerId?: string): void;
 	close(): void;
 }
 
@@ -118,6 +123,8 @@ export function createPeerMesh({
 }: PeerMeshOptions): PeerMesh {
 	const state = reactive({ connected: [] as string[], relayed: [] as string[] });
 	const peers = new Map<string, Peer>();
+	/** Files being sent, by paste id, then device id: how to stop each. */
+	const sending = new Map<string, Map<string, AbortController>>();
 	let selfId: string | null = null;
 	let present = new Set<string>();
 
@@ -334,31 +341,51 @@ export function createPeerMesh({
 			const results = await Promise.allSettled(
 				targets.map(async ({ id, channel }, i) => {
 					const peer = peers.get(id);
+					const stop = new AbortController();
+					const forPaste = sending.get(paste.id) ?? new Map<string, AbortController>();
+					forPaste.set(id, stop);
+					sending.set(paste.id, forPaste);
 					// Once the device has answered, its answer is final.
 					let answered = false;
 					peer?.waiting.set(paste.id, (answer) => {
 						answered = true;
 						peer.waiting.delete(paste.id);
 						if (answer.type === "ack") onPeerProgress(id, total, "arrived");
-						else onPeerProgress(id, sent[i] ?? 0, "refused", answer.reason);
+						else {
+							onPeerProgress(id, sent[i] ?? 0, "refused", answer.reason);
+							// No point sending the rest of a file it won't take.
+							stop.abort();
+						}
 					});
 					onPeerProgress(id, 0, "sending");
 					try {
-						await sendOverChannel(channel, paste, (bytes) => {
-							sent[i] = bytes;
-							if (!answered) onPeerProgress(id, bytes, "sending");
-							onProgress(Math.floor(sent.reduce((a, b) => a + b, 0) / targets.length));
-						});
+						await sendOverChannel(
+							channel,
+							paste,
+							(bytes) => {
+								sent[i] = bytes;
+								if (!answered) onPeerProgress(id, bytes, "sending");
+								onProgress(Math.floor(sent.reduce((a, b) => a + b, 0) / targets.length));
+							},
+							{ signal: stop.signal },
+						);
 					} catch (error) {
 						peer?.waiting.delete(paste.id);
-						if (!answered) onPeerProgress(id, sent[i] ?? 0, "failed");
+						if (!answered) onPeerProgress(id, sent[i] ?? 0, "failed", stop.signal.aborted ? "cancelled" : undefined);
 						throw error;
+					} finally {
+						forPaste.delete(id);
+						if (!forPaste.size) sending.delete(paste.id);
 					}
 					if (!answered) onPeerProgress(id, total, "sent");
 				}),
 			);
 			// Each device's own outcome goes to onPeerProgress; overall it went if any device got all of it.
 			return results.some((result) => result.status === "fulfilled") ? "sent" : "failed";
+		},
+		cancel(id, peerId) {
+			for (const [target, stop] of sending.get(id) ?? []) if (peerId === undefined || target === peerId) stop.abort();
+			for (const [from, peer] of peers) if (peerId === undefined || from === peerId) peer.receiver.cancel(id);
 		},
 		close() {
 			present = new Set();

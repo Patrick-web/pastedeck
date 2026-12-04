@@ -271,6 +271,22 @@ describe("event session", () => {
 			expect(new Uint8Array(got.file_buffer)).toEqual(new Uint8Array(paste.file_buffer));
 		});
 
+		it("can cancel a download, leaving the file to download later", async () => {
+			const paste = filePaste(3000);
+			const { posted } = await hostPosts(paste);
+			const attendee = open(false);
+			say({ type: "item", item: { ...posted.item, at: 1 } });
+			await vi.waitFor(() => expect(attendee.files).toHaveLength(1));
+
+			const downloading = attendee.download(paste.id);
+			attendee.cancelDownload(paste.id);
+			await downloading;
+
+			expect(attendee.files).toMatchObject([{ id: paste.id, status: "waiting", received: 0 }]);
+			expect(attendee.files[0]).not.toHaveProperty("error");
+			expect(received).toEqual([]);
+		});
+
 		it("downloads small images by itself", async () => {
 			const paste = filePaste(2000, "image", "image/png");
 			const { posted } = await hostPosts(paste);

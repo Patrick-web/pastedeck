@@ -50,6 +50,8 @@ export interface EventSession extends PasteChannel {
 	readonly unreadable: number;
 	/** Download and decrypt a posted file; it then arrives through onPaste. */
 	download(id: string): Promise<void>;
+	/** Stop a download in progress; the file can be downloaded again later. */
+	cancelDownload(id: string): void;
 	/** Host: end the event (deleted after the retention period). */
 	end(): boolean;
 	/** Host: delete everything now. */
@@ -99,14 +101,25 @@ export function createEventSession({
 		if (paste) onPaste(paste);
 	}
 
+	/** Downloads in progress, by file id: how to stop each. */
+	const downloads = new Map<string, AbortController>();
+
 	async function download(id: string) {
 		const remote = files.find((f) => f.id === id);
 		if (!remote || remote.status === "downloading") return;
 		remote.status = "downloading";
+		const stop = new AbortController();
+		downloads.set(id, stop);
 		const result = await downloadEventFile(
-			{ eventId: eventRoute(link), key: await keyPromise, file: remote.file, fetcher },
+			{ eventId: eventRoute(link), key: await keyPromise, file: remote.file, fetcher, signal: stop.signal },
 			(received) => (remote.received = received),
-		);
+		).finally(() => downloads.delete(id));
+		if (!result.ok && result.error === "cancelled") {
+			remote.status = "waiting";
+			remote.received = 0;
+			delete remote.error;
+			return;
+		}
 		if (!result.ok) {
 			remote.status = "failed";
 			remote.error = result.error;
@@ -254,6 +267,9 @@ export function createEventSession({
 			return unreadable.value;
 		},
 		download,
+		cancelDownload(id: string) {
+			downloads.get(id)?.abort();
+		},
 		async send(paste, onProgress) {
 			if (!this.connected || !link.hostToken) return "not-connected";
 			const limits = planLimits(connection.state.plan);

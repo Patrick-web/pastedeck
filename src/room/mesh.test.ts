@@ -391,6 +391,42 @@ describe("sending to each device", () => {
 		expect(states.get("c")).toBe("arrived");
 	});
 
+	it("cancels a file it is sending, to one device or all, and both ends say so", async () => {
+		const r = room("a", "b", "c");
+		r.announce();
+		await settle();
+		const states = new Map<string, [string, string | undefined]>();
+		const paste = file(CHUNK_BYTES * 80);
+
+		const sending = r.get("a").mesh.send(paste, undefined, { onPeerProgress: (peer, _b, state, reason) => states.set(peer, [state, reason]) });
+		await vi.advanceTimersByTimeAsync(0);
+		r.get("a").mesh.cancel(paste.id, "b");
+		await settle();
+
+		expect(states.get("b")).toEqual(["failed", "cancelled"]);
+		expect(states.get("c")?.[0]).toBe("arrived");
+		expect(r.get("b").received).toEqual([]);
+		expect(r.get("b").progress.at(-1)).toMatchObject({ failed: true, reason: "cancelled" });
+		expect(await sending).toBe("sent");
+	});
+
+	it("lets a receiver cancel a file on its way, which stops the sender", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const states: Array<[string, string | undefined]> = [];
+		const paste = file(CHUNK_BYTES * 80);
+
+		const sending = r.get("a").mesh.send(paste, undefined, { onPeerProgress: (_peer, _b, state, reason) => states.push([state, reason]) });
+		await vi.advanceTimersByTimeAsync(0);
+		r.get("b").mesh.cancel(paste.id);
+		await settle();
+
+		expect(states.at(-1)).toEqual(["refused", "cancelled"]);
+		expect(await sending).toBe("failed");
+		expect(r.get("b").received).toEqual([]);
+	});
+
 	it("says failed only when no device got it", async () => {
 		const r = room("a", "b");
 		r.announce();

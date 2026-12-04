@@ -52,6 +52,8 @@ describe("parseControl", () => {
 		for (const reason of ["too-big", "busy", "invalid"]) {
 			expect(parse({ id: ID, type: "refused", reason })).toEqual({ id: ID, type: "refused", reason });
 		}
+		expect(parse({ id: ID, type: "refused", reason: "cancelled" })).toEqual({ id: ID, type: "refused", reason: "cancelled" });
+		expect(parse({ id: ID, type: "cancel" })).toEqual({ id: ID, type: "cancel" });
 		expect(parse({ id: ID, type: "refused", reason: "rude" })).toBeNull();
 		expect(parse({ id: ID, type: "refused" })).toBeNull();
 	});

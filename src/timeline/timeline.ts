@@ -92,8 +92,8 @@ export function createTimeline({ max = 100, urls = defaultUrls, now = Date.now }
 				timeline.arrivals = others;
 				return;
 			}
-			const { id, from, name, size, received, failed } = progress;
-			const arrival: Arrival = { id, from, name, size, received, failed };
+			const { id, from, name, size, received, failed, reason } = progress;
+			const arrival: Arrival = { id, from, name, size, received, failed, ...(reason ? { reason } : {}) };
 			const known = timeline.arrivals.some((a) => a.id === id);
 			timeline.arrivals = known ? timeline.arrivals.map((a) => (a.id === id ? arrival : a)) : [...others, arrival];
 			if (failed) {

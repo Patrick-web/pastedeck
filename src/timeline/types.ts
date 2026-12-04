@@ -42,4 +42,6 @@ export interface Arrival {
 	size: number;
 	received: number;
 	failed: boolean;
+	/** Why it stopped, when known: the sending device's link closed, or someone cancelled it. */
+	reason?: "disconnected" | "cancelled";
 }
