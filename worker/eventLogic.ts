@@ -44,6 +44,11 @@ export interface EventStore {
 	clearContent(): Promise<void>;
 	/** "stored" when the event has R2 for files; "live" when files only go to who is connected. */
 	files: EventFiles;
+	/** The event's budget for live file frames, shared by all its connections. */
+	getLiveRate(): RateState | undefined;
+	setLiveRate(rate: RateState): void;
+	/** Count live file bytes relayed by this event; returns the new total. */
+	addLiveBytes(bytes: number): number;
 }
 
 /** What the event remembers about one connection (stored on the WebSocket). */
@@ -51,10 +56,6 @@ export interface EventConnectionState {
 	joined: boolean;
 	host: boolean;
 	rate: RateState;
-	/** Budget for live file frames, kept apart from messages. */
-	liveRate: RateState;
-	/** Live file bytes this connection has sent. */
-	liveBytes: number;
 }
 
 export interface EventConnection {
@@ -76,7 +77,7 @@ export function newEvent(hostHash: string, now: number, plan: PlanName = "free")
 }
 
 export function newEventConnectionState(now: number): EventConnectionState {
-	return { joined: false, host: false, rate: newRateState(now), liveRate: newRateState(now, LIVE_RATE), liveBytes: 0 };
+	return { joined: false, host: false, rate: newRateState(now) };
 }
 
 /** Handle a raw message from `sender`. `everyone` includes the sender. */
@@ -228,8 +229,9 @@ export async function expireEvent(everyone: EventConnection[], store: EventStore
  * storage. The event passes each frame on to everyone connected and keeps nothing.
  */
 export function onEventFrame(sender: EventConnection, data: ArrayBuffer, everyone: EventConnection[], store: EventStore, now: number): void {
-	const { allowed, state: liveRate } = spend(sender.state.liveRate, now, LIVE_RATE);
-	sender.state = { ...sender.state, liveRate };
+	// One budget per event, so a second host connection doesn't double it.
+	const { allowed, state: liveRate } = spend(store.getLiveRate() ?? newRateState(now, LIVE_RATE), now, LIVE_RATE);
+	store.setLiveRate(liveRate);
 	if (!allowed) {
 		sender.send({ type: "error", error: "rate-limited" });
 		if (liveRate.strikes > MAX_STRIKES) sender.close(1008, "too many frames");
@@ -240,9 +242,11 @@ export function onEventFrame(sender: EventConnection, data: ArrayBuffer, everyon
 	if (store.files !== "live" || !parseLiveFrame(data)) return sender.send({ type: "error", error: "bad-message" });
 	const meta = store.getMeta();
 	if (!meta || meta.state !== "live" || now >= meta.expiresAt) return sender.send({ type: "error", error: "event-ended" });
-	const liveBytes = sender.state.liveBytes + data.byteLength;
-	if (liveBytes > planLimits(meta.plan).maxEventStorage) return sender.send({ type: "error", error: "too-big" });
-	sender.state = { ...sender.state, liveBytes };
+	// Counted for the whole event (and kept in its storage), so reconnecting doesn't reset it.
+	if (store.addLiveBytes(0) + data.byteLength > planLimits(meta.plan).maxEventStorage) {
+		return sender.send({ type: "error", error: "too-big" });
+	}
+	store.addLiveBytes(data.byteLength);
 	const frame = new Uint8Array(data);
 	for (const conn of everyone) if (conn !== sender && conn.state.joined) conn.sendBinary(frame);
 }

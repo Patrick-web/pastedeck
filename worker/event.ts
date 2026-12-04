@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import type { RateState } from "./rateLimit";
 import { isEventId } from "../shared/eventIds";
 import type { EventServerMessage } from "../shared/eventMessages";
 import { checkPart, checkUpload, downloadable, type FileStore, finishFile, startFile, type StoredFile } from "./eventFiles";
@@ -19,6 +20,9 @@ import {
 const META_KEY = "meta";
 /** This event's id, for its R2 folder (events/<eventId>/). */
 const EVENT_ID_KEY = "eventId";
+/** Live file bytes this event has relayed (rounded up to the next MiB). */
+const LIVE_BYTES_KEY = "liveBytes";
+const LIVE_SAVE_STEP = 1024 * 1024;
 /** Posts are stored one per key, "item:000000" upward, so listing them keeps their order. */
 const ITEM_PREFIX = "item:";
 const FILE_PREFIX = "file:";
@@ -204,6 +208,26 @@ export class EventRoom extends DurableObject<EventEnv> {
 		}
 	}
 
+	/**
+	 * The event's live-frame budget lives in memory: it's lost only when the
+	 * Durable Object sleeps, which happens only when nothing is being sent.
+	 */
+	private liveRate: RateState | undefined;
+	/** Live bytes relayed: exact in memory, saved to storage every 1 MiB to keep writes few. */
+	private liveBytes: number | undefined;
+
+	private addLiveBytes(bytes: number): number {
+		const kv = this.ctx.storage.kv;
+		const before = (this.liveBytes ??= kv.get<number>(LIVE_BYTES_KEY) ?? 0);
+		const after = before + bytes;
+		this.liveBytes = after;
+		// Save when crossing a MiB, rounded up, so a restart never counts less than was sent.
+		if (Math.floor(after / LIVE_SAVE_STEP) !== Math.floor(before / LIVE_SAVE_STEP)) {
+			kv.put(LIVE_BYTES_KEY, (Math.floor(after / LIVE_SAVE_STEP) + 1) * LIVE_SAVE_STEP);
+		}
+		return after;
+	}
+
 	override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
 		const everyone = this.connections();
 		const sender = everyone.find((conn) => conn.ws === ws);
@@ -238,6 +262,9 @@ export class EventRoom extends DurableObject<EventEnv> {
 			setAlarm: (at) => void this.ctx.storage.setAlarm(at),
 			clearContent: () => this.clearContent(),
 			files: this.env.EVENT_FILES ? "stored" : "live",
+			getLiveRate: () => this.liveRate,
+			setLiveRate: (rate) => void (this.liveRate = rate),
+			addLiveBytes: (bytes) => this.addLiveBytes(bytes),
 			addItem: (item) => {
 				const count = [...kv.list({ prefix: ITEM_PREFIX })].length;
 				kv.put(`${ITEM_PREFIX}${String(count).padStart(6, "0")}`, item);

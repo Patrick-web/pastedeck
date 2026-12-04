@@ -6,6 +6,7 @@ import {
 	type EventItem,
 	type EventMeta,
 	EXPIRED_RECORD_MS,
+	LIVE_RATE,
 	expireEvent,
 	MAX_HISTORY_CHUNK,
 	newEvent,
@@ -15,6 +16,7 @@ import {
 	onEventMessage,
 } from "./eventLogic";
 import { liveFrame, MAX_LIVE_FRAME } from "../shared/liveFrames";
+import type { RateState } from "./rateLimit";
 import { planLimits } from "../shared/plans";
 
 const HOST_TOKEN = newSecret();
@@ -55,6 +57,11 @@ async function setup() {
 			items.length = 0;
 		},
 		files: "stored" as "stored" | "live",
+		liveRate: undefined as RateState | undefined,
+		getLiveRate: () => store.liveRate,
+		setLiveRate: (rate: RateState) => void (store.liveRate = rate),
+		liveBytesSent: 0,
+		addLiveBytes: (bytes: number) => (store.liveBytesSent += bytes),
 	};
 	const everyone: TestConnection[] = [];
 	const join = async (hostToken?: string) => {
@@ -448,23 +455,30 @@ describe("live files (no file storage)", () => {
 		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "bad-message" });
 	});
 
-	it("limits how fast the host can send", async () => {
-		const { host, a, relay } = await liveSetup();
-		for (let i = 0; i < 1000; i++) relay(host, frame(i, false), 0);
+	it("limits how fast the event takes frames, across all the host's connections", async () => {
+		const { host, a, relay, join } = await liveSetup();
+		const secondHost = await join(HOST_TOKEN);
+		for (let i = 0; i < 500; i++) {
+			relay(host, frame(i, false), 0);
+			relay(secondHost, frame(i, false), 0);
+		}
 
-		expect(a.frames.length).toBeGreaterThan(10);
-		expect(a.frames.length).toBeLessThan(1000);
+		// One budget for the whole event: a second host connection doesn't double it.
+		expect(a.frames).toHaveLength(LIVE_RATE.burst);
 		expect(host.inbox.some((m) => m.type === "error" && m.error === "rate-limited")).toBe(true);
 	});
 
-	it("limits how much one connection can send in all, by the plan's event storage", async () => {
-		const { host, a, relay } = await liveSetup();
+	it("limits how much the event relays in all, by the plan's event storage, even over new connections", async () => {
+		const { host, a, relay, join } = await liveSetup();
 		const big = frame(0, false, 64 * 1024);
 		const fit = Math.floor(planLimits("free").maxEventStorage / big.length);
 		for (let i = 0; i < fit; i++) relay(host, big, i * 1000);
 		expect(a.frames).toHaveLength(fit);
 
-		relay(host, big, fit * 1000);
+		const reconnected = await join(HOST_TOKEN);
+		relay(reconnected, big, fit * 1000);
+		expect(reconnected.inbox.at(-1)).toEqual({ type: "error", error: "too-big" });
+		relay(host, big, (fit + 1) * 1000);
 
 		expect(a.frames).toHaveLength(fit);
 		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "too-big" });
