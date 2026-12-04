@@ -190,9 +190,11 @@ export default defineComponent({
         onPaste: (raw, from) => {
           // Never render what another device sent without checking it first.
           const paste = readIncomingPaste(raw, { maxBytes: MAX_SEND_BYTES });
-          if (!paste) return;
+          // The sender is told it was refused.
+          if (!paste) return false;
           const name = session.state.room.peers.find((p) => p.id === from)?.name ?? "Device";
           this.timeline.addReceived(paste, from, name);
+          return true;
         },
         onProgress: (progress) => this.timeline.trackArrival(progress),
       });

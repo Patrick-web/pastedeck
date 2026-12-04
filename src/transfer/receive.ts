@@ -1,5 +1,5 @@
 import type { Paste } from "../pastes/types";
-import { type ControlMessage, decodeChunk, parseControl } from "./protocol";
+import { type Answer, type ControlMessage, decodeChunk, parseControl, type RefusalReason } from "./protocol";
 
 /** Files that may be arriving from one device at the same time. */
 const MAX_INCOMING = 4;
@@ -23,8 +23,13 @@ export interface IncomingProgress extends Progress {
 export interface ReceiverOptions {
 	/** Largest file accepted, in bytes. Bigger files are refused before any data arrives. */
 	maxBytes: number;
-	onPaste: (paste: Paste) => void;
+	/** A paste arrived. Return false if the app won't take it (it didn't check out); the sender is told. */
+	onPaste: (paste: Paste) => boolean | void;
 	onProgress?: (progress: Progress) => void;
+	/** Send an answer back to the sending device: "ack" once a paste is in, or "refused" with a reason. */
+	reply?: (message: ControlMessage) => void;
+	/** The other device answered about a paste this device sent it. */
+	onAnswer?: (id: string, answer: Answer) => void;
 }
 
 export interface Receiver {
@@ -47,8 +52,22 @@ interface Incoming {
  * order and add up to exactly the size its file-meta announced; otherwise
  * the transfer is dropped.
  */
-export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: ReceiverOptions): Receiver {
+export function createReceiver({
+	maxBytes,
+	onPaste,
+	onProgress = () => {},
+	reply = () => {},
+	onAnswer = () => {},
+}: ReceiverOptions): Receiver {
 	const incoming = new Map<string, Incoming>();
+
+	const refuse = (id: string, reason: RefusalReason) => reply({ id, type: "refused", reason });
+
+	/** Hand a finished paste to the app and tell the sender whether it was taken. */
+	function deliver(paste: Paste) {
+		if (onPaste(paste) === false) refuse(paste.id, "invalid");
+		else reply({ id: paste.id, type: "ack" });
+	}
 
 	function report(transfer: Incoming, state: { done?: boolean; failed?: boolean; reason?: "disconnected" } = {}) {
 		onProgress({
@@ -65,16 +84,25 @@ export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: Rec
 	function fail(transfer: Incoming) {
 		incoming.delete(transfer.meta.id);
 		report(transfer, { failed: true });
+		refuse(transfer.meta.id, "invalid");
 	}
 
 	function handleControl(message: ControlMessage) {
 		switch (message.type) {
+			case "ack":
+				onAnswer(message.id, { type: "ack" });
+				return;
+			case "refused":
+				onAnswer(message.id, { type: "refused", reason: message.reason });
+				return;
 			case "text":
 			case "code":
-				onPaste({ id: message.id, paste_type: message.type, text_content: message.content, live_paste: true });
+				deliver({ id: message.id, paste_type: message.type, text_content: message.content, live_paste: true });
 				return;
 			case "file-meta": {
-				if (message.size > maxBytes || incoming.has(message.id) || incoming.size >= MAX_INCOMING) return;
+				if (incoming.has(message.id)) return;
+				if (message.size > maxBytes) return refuse(message.id, "too-big");
+				if (incoming.size >= MAX_INCOMING) return refuse(message.id, "busy");
 				const buffer = new ArrayBuffer(message.size);
 				const transfer: Incoming = { meta: message, buffer, bytes: new Uint8Array(buffer), received: 0, nextSeq: 0 };
 				incoming.set(message.id, transfer);
@@ -88,7 +116,7 @@ export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: Rec
 				incoming.delete(message.id);
 				report(transfer, { done: true });
 				const { meta } = transfer;
-				onPaste({
+				deliver({
 					id: meta.id,
 					paste_type: meta.kind,
 					text_content: "",

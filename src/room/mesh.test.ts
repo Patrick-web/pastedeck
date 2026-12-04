@@ -7,6 +7,8 @@ import { FakePeerConnection } from "../test/webrtc";
 import { createPeerMesh, LEFT_GRACE_MS, parseSignal, type PeerMesh } from "./mesh";
 
 interface Device {
+	/** Whether this device takes the pastes it gets (false: they "don't check out"). */
+	accept: boolean;
 	id: string;
 	mesh: PeerMesh;
 	received: Paste[];
@@ -22,6 +24,7 @@ function room(...ids: string[]) {
 	for (const id of ids) {
 		const device: Device = {
 			id,
+			accept: true,
 			received: [],
 			senders: [],
 			progress: [],
@@ -40,6 +43,7 @@ function room(...ids: string[]) {
 				onPaste: (paste, from) => {
 					device.received.push(paste);
 					device.senders.push(from);
+					return device.accept;
 				},
 				onProgress: (p) => device.progress.push(p),
 			}),
@@ -348,7 +352,8 @@ describe("sending to each device", () => {
 		for (const peer of ["b", "c"]) {
 			const mine = events.filter(([id]) => id === peer);
 			expect(mine[0]).toEqual([peer, 0, "sending"]);
-			expect(mine.at(-1)).toEqual([peer, size, "sent"]);
+			expect(mine.at(-2)).toEqual([peer, size, "sent"]);
+			expect(mine.at(-1)).toEqual([peer, size, "arrived"]);
 			expect(mine.filter(([, , state]) => state === "sent")).toHaveLength(1);
 		}
 	});
@@ -363,7 +368,10 @@ describe("sending to each device", () => {
 		await settle();
 		await result;
 
-		expect(events.at(-1)).toEqual(["b", 6, "sent"]);
+		expect(events.slice(-2)).toEqual([
+			["b", 6, "sent"],
+			["b", 6, "arrived"],
+		]);
 	});
 
 	it("says which device failed when its link drops part way", async () => {
@@ -377,9 +385,63 @@ describe("sending to each device", () => {
 		r.get("a").connections[0]?.fail();
 		await settle();
 
-		expect(await result).toBe("failed");
+		// c got all of it, so the paste went: b's failure shows on b alone.
+		expect(await result).toBe("sent");
 		expect(states.get("b")).toBe("failed");
-		expect(states.get("c")).toBe("sent");
+		expect(states.get("c")).toBe("arrived");
+	});
+
+	it("says failed only when no device got it", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+
+		const result = r.get("a").mesh.send(file(CHUNK_BYTES * 40));
+		r.get("a").connections[0]?.fail();
+		await settle();
+
+		expect(await result).toBe("failed");
+	});
+
+	it("says when a device refused a paste, and why", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		r.get("b").accept = false;
+		const states: Array<[string, string, string | undefined]> = [];
+
+		await r.get("a").mesh.send(text("not for you"), undefined, { onPeerProgress: (peer, _bytes, state, reason) => states.push([peer, state, reason]) });
+		await settle();
+
+		expect(states.at(-1)).toEqual(["b", "refused", "invalid"]);
+	});
+
+	it("never reports a paste as sent after the device answered", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const states: string[] = [];
+
+		await r.get("a").mesh.send(file(CHUNK_BYTES * 3), undefined, { onPeerProgress: (_peer, _bytes, state) => states.push(state) });
+		await settle();
+
+		expect(states.slice(states.indexOf("arrived"))).toEqual(["arrived"]);
+	});
+
+	it("reports devices in the room that it couldn't reach, instead of skipping them quietly", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		// c is in the room but has no link yet.
+		r.get("a").mesh.update("a", [
+			{ id: "b", name: "b" },
+			{ id: "c", name: "c" },
+		]);
+		const states = new Map<string, [string, string | undefined]>();
+
+		await r.get("a").mesh.send(text("hi"), undefined, { onPeerProgress: (peer, _bytes, state, reason) => states.set(peer, [state, reason]) });
+
+		expect(states.get("c")).toEqual(["failed", "not-connected"]);
 	});
 
 	it("keeps the averaged progress across devices", async () => {

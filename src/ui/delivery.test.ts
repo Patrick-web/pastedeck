@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSlotMemory, deliveryLeds, deliverySummary, relativeTime } from "./delivery";
+import { canResend, createSlotMemory, deliveryLeds, deliverySummary, relativeTime } from "./delivery";
 import type { Delivery } from "../timeline/types";
 
 const d = (state: Delivery["state"], bytes: number, total = 100): Delivery => ({ state, bytes, total });
@@ -30,12 +30,48 @@ describe("deliverySummary", () => {
 		expect(deliverySummary({ a: d("failed", 10), b: d("sent", 100) })).toMatchObject({ label: "SENT TO 1 OF 2", tone: "failed" });
 	});
 
+	it("says ARRIVED once every device has answered that it got it", () => {
+		expect(deliverySummary({ a: d("arrived", 100) })).toEqual({ label: "ARRIVED", tone: "sent", progress: 1 });
+		expect(deliverySummary({ a: d("arrived", 100), b: d("arrived", 100) }).label).toBe("ARRIVED ON ALL 2");
+		// A device that never answers (an older version) still counts as having it.
+		expect(deliverySummary({ a: d("arrived", 100), b: d("sent", 100) }).label).toBe("SENT TO ALL 2");
+	});
+
+	it("counts a refusal as not delivered", () => {
+		expect(deliverySummary({ a: { ...d("refused", 0), reason: "busy" } })).toMatchObject({ label: "REFUSED", tone: "failed" });
+		expect(deliverySummary({ a: d("refused", 0), b: d("arrived", 100) }).label).toBe("SENT TO 1 OF 2");
+	});
+
 	it("waits while no device has started", () => {
 		expect(deliverySummary({ a: d("waiting", 0) }).label).toBe("WAITING");
 	});
 
 	it("reports nothing sent when there was nobody to send to", () => {
 		expect(deliverySummary({}).tone).toBe("failed");
+	});
+});
+
+describe("canResend", () => {
+	it("is true for a failed delivery or a device that was only busy, not for one that can't take it", () => {
+		expect(canResend(d("failed", 0))).toBe(true);
+		expect(canResend({ ...d("refused", 0), reason: "busy" })).toBe(true);
+		expect(canResend({ ...d("refused", 0), reason: "too-big" })).toBe(false);
+		expect(canResend(d("arrived", 100))).toBe(false);
+	});
+});
+
+describe("deliveryLeds: answers", () => {
+	it("lights a device fully once it arrived, and says why a device refused", () => {
+		const leds = deliveryLeds(
+			{ a: d("arrived", 100), b: { ...d("refused", 0), reason: "too-big" } },
+			["a", "b"],
+			{ a: "Phone", b: "Mac" },
+			createSlotMemory(),
+		);
+		expect(leds.map((l) => [l.lit, l.label])).toEqual([
+			[4, "D1 Phone: arrived"],
+			[0, "D2 Mac: refused (too big)"],
+		]);
 	});
 });
 

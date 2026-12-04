@@ -47,6 +47,15 @@ describe("parseControl", () => {
 		for (const message of messages) expect(parse(message)).toEqual(message);
 	});
 
+	it("accepts the receiver's answers: arrived, or refused with a reason", () => {
+		expect(parse({ id: ID, type: "ack" })).toEqual({ id: ID, type: "ack" });
+		for (const reason of ["too-big", "busy", "invalid"]) {
+			expect(parse({ id: ID, type: "refused", reason })).toEqual({ id: ID, type: "refused", reason });
+		}
+		expect(parse({ id: ID, type: "refused", reason: "rude" })).toBeNull();
+		expect(parse({ id: ID, type: "refused" })).toBeNull();
+	});
+
 	it("drops unknown fields", () => {
 		expect(parse({ id: ID, type: "file-end", file_url: "https://evil.example" })).toEqual({ id: ID, type: "file-end" });
 	});
