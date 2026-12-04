@@ -64,6 +64,19 @@ describe("paste list", () => {
 		expect(urls.live.has(oldUrl)).toBe(false);
 	});
 
+	it("can be given a new limit, dropping the oldest beyond it", () => {
+		const urls = fakeUrls();
+		const list = createPasteList({ max: 2, urls });
+		list.setMax(4);
+		["a", "b", "c", "d"].forEach((id) => list.add(file(id)));
+		expect(ids(list)).toEqual(["d", "c", "b", "a"]);
+
+		list.setMax(2);
+
+		expect(ids(list)).toEqual(["d", "c"]);
+		expect(urls.live.size).toBe(2);
+	});
+
 	it("frees every URL when cleared", () => {
 		const urls = fakeUrls();
 		const list = createPasteList({ max: 10, urls });

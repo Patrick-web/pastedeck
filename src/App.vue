@@ -66,6 +66,7 @@ import type { ListedPaste } from "./pastes/types";
 import { createRoomSession, type RoomSession } from "./room/session";
 import type { Progress } from "./transfer/receive";
 import { PASTE_CHANNEL } from "./room/channel";
+import { planLimits } from "../shared/plans";
 import { guessDeviceName } from "./room/device";
 import { roomFromHash, roomSocketUrl } from "./room/location";
 
@@ -131,6 +132,10 @@ export default defineComponent({
       if (status === "connected") this.roomJoined = true;
     },
     /** An expired event's posts are gone from the server; drop them here too. */
+    /** An event keeps as many posts as its plan allows, so a late attendee sees them all. */
+    "event.session.state.plan"(plan: string | undefined) {
+      this.pasteList.setMax(plan ? planLimits(plan).maxPosts : MAX_KEPT_PASTES);
+    },
     "event.session.state.event"(state: string | null) {
       if (state === "expired") this.pasteList.clear();
     },
@@ -194,6 +199,8 @@ export default defineComponent({
       this.session?.close();
       this.session = null;
       this.incoming = [];
+      // Each room starts empty: what arrived in the last one belongs to it.
+      if (this.roomCode) this.pasteList.clear();
       this.roomCode = code;
       if (!code) return;
       this.session = markRaw(
