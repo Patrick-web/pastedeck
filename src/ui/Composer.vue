@@ -51,7 +51,8 @@
 
 <script lang="ts">
 /**
- * The one field for sending: text or code (detected when pasted, switchable),
+ * The one field for sending: text or code (detected from the text; the tag switches
+ * it for one paste),
  * plus attached photos and files. Used by the room and by the event host.
  *
  * Props
@@ -127,7 +128,8 @@ export default defineComponent({
   data() {
     return {
       text: "",
-      kind: "text" as "text" | "code",
+      /** A type picked by hand with the tag; null = detected from the text. Lasts one paste. */
+      manualKind: null as "text" | "code" | null,
       selection: createSelection({
         maxBytes: this.maxBytes,
         previews: {
@@ -158,11 +160,21 @@ export default defineComponent({
     biggest(): number {
       return Math.max(0, ...this.selection.items.map((i) => i.file.size));
     },
+    /** Code or text: picked by hand, else detected from what is in the field now. */
+    kind(): "text" | "code" {
+      return this.manualKind ?? (looksLikeCode(this.text) ? "code" : "text");
+    },
     kindLabel(): string {
       return this.kind === "code" ? "Code" : "Text";
     },
     limitText(): string {
       return formatBytes(this.maxBytes, 0);
+    },
+  },
+  watch: {
+    /** A cleared field starts over with detection. */
+    text(value: string) {
+      if (!value.trim()) this.manualKind = null;
     },
   },
   beforeUnmount() {
@@ -198,12 +210,10 @@ export default defineComponent({
         this.selection.add(data.files);
         return;
       }
-      const pasted = data.getData("text/plain");
-      if (pasted) this.kind = looksLikeCode(pasted) ? "code" : "text";
       this.$nextTick(this.grow);
     },
     toggleKind() {
-      this.kind = this.kind === "code" ? "text" : "code";
+      this.manualKind = this.kind === "code" ? "text" : "code";
     },
     show(result: SendResult) {
       this.message = resultMessage(result);
@@ -216,10 +226,11 @@ export default defineComponent({
       const files = this.selection.filesToSend();
       const text = this.text;
       const kind = this.kind;
+      const manual = this.manualKind;
       // Hand the draft over now, so a new one can start while big files go.
       this.selection.clear();
       this.text = "";
-      this.kind = "text";
+      this.manualKind = null;
       this.$nextTick(this.grow);
       this.busy = true;
       let result: SendResult = "sent";
@@ -246,7 +257,7 @@ export default defineComponent({
         if (unsent.length) this.selection.add(unsent);
         if (!this.text && (NOTHING_SENT.includes(result) || unsent.length)) {
           this.text = text;
-          this.kind = kind;
+          this.manualKind = manual;
           this.$nextTick(this.grow);
         }
       }

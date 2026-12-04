@@ -154,6 +154,31 @@ describe("Composer", () => {
 		expect(wrapper.emitted("status-action")).toHaveLength(1);
 	});
 
+	it("detects the type again after a send; a type picked by hand lasts one paste", async () => {
+		const { wrapper, sent } = setup();
+		const field = wrapper.find("[data-test=composer-text]");
+		const code = "function f(a) {\n  return a + 1;\n}";
+		await field.trigger("paste", { clipboardData: { files: [], getData: () => code } });
+		await field.setValue(code);
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+
+		await field.setValue("note");
+		expect(wrapper.find("[data-test=kind]").text()).toBe("TXT");
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+		expect(sent.map((p) => p.paste_type)).toEqual(["code", "text"]);
+
+		await field.setValue("plain words");
+		await wrapper.find("[data-test=kind]").trigger("click");
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+		await field.setValue("more words");
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+		expect(sent.map((p) => p.paste_type)).toEqual(["code", "text", "code", "text"]);
+	});
+
 	it("tags what is typed with its detected type", async () => {
 		const { wrapper } = setup();
 		const field = wrapper.find("[data-test=composer-text]");
