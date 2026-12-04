@@ -77,6 +77,22 @@ describe("EventBar", () => {
 		expect(mountBar().find("[data-test=event-notice]").exists()).toBe(false);
 	});
 
+	it("offers attendees a report link with only the event id, never the key", () => {
+		const bar = mount(EventBar, {
+			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "" }, reportEmail: "reports@pastedeck.example" },
+		});
+		const href = bar.find("[data-test=report-event]").attributes("href") ?? "";
+
+		expect(href).toMatch(/^mailto:reports@pastedeck\.example\?subject=/);
+		expect(decodeURIComponent(href)).toContain(link.eventId);
+		expect(href).not.toContain(link.key);
+		expect(bar.find("[data-test=acceptable-use]").attributes("href")).toBe("/acceptable-use.html");
+	});
+
+	it("has no report link when no address is set up", () => {
+		expect(mountBar({}, false).find("[data-test=report-event]").exists()).toBe(false);
+	});
+
 	it("shows when everything will be deleted", () => {
 		expect(mountBar().find("[data-test=expires]").text()).toMatch(/deleted/i);
 	});

@@ -39,6 +39,10 @@
         @click="$emit('hostEvent')">
         {{ hosting ? "Creating…" : "Host an event" }}
       </button>
+      <p class="text-xs opacity-70">
+        Hosting means you agree to the
+        <a data-test="acceptable-use" href="/acceptable-use.html" target="_blank" rel="noopener" class="underline">acceptable-use rules</a>.
+      </p>
       <p v-if="hostError" data-test="host-error" role="alert" class="text-sm text-red-700">{{ hostError }}</p>
     </div>
   </div>

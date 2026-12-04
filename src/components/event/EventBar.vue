@@ -4,6 +4,10 @@
       <div class="min-w-0">
         <p class="font-semibold">{{ state.host ? "Your event" : "Event" }}</p>
         <p data-test="event-status" role="status" class="text-xs opacity-70">{{ statusText }}</p>
+        <p class="text-xs opacity-70 flex gap-3">
+          <a v-if="reportHref && !state.host" data-test="report-event" :href="reportHref" class="underline">Report this event</a>
+          <a data-test="acceptable-use" href="/acceptable-use.html" target="_blank" rel="noopener" class="underline">Acceptable use</a>
+        </p>
         <p v-if="state.notice" data-test="event-notice" role="alert" class="text-xs text-red-700">{{ state.notice }}</p>
         <p v-if="state.expiresAt && !expired" data-test="expires" class="text-xs opacity-70">
           Everything here is deleted {{ expiresText }}.
@@ -69,12 +73,21 @@ export default defineComponent({
     /** The page's origin, for the attendee link. */
     origin: { type: String, required: true },
     state: { type: Object as PropType<EventConnectionState>, required: true },
+    /** Where reports go; no report link without one. */
+    reportEmail: { type: String as PropType<string | null>, default: null },
   },
   emits: ["leave", "end", "delete"],
   data() {
     return { qrSvg: "", copied: false };
   },
   computed: {
+    /** A report names the event by id only: the key stays in the reporter's link. */
+    reportHref(): string {
+      if (!this.reportEmail) return "";
+      const subject = `Report: Paste Deck event ${this.link.eventId}`;
+      const body = `Event id: ${this.link.eventId}\n\nWhat's wrong with this event?\n\n(If you want us to see what was posted, you can paste the full link you were given.)`;
+      return `mailto:${this.reportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    },
     expired(): boolean {
       return this.state.status === "expired" || this.state.event === "expired";
     },

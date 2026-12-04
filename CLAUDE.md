@@ -6,7 +6,9 @@ Guidance for Claude Code when working in this repository.
 
 Paste Deck is a Vue 3 + Vite single-page app for sending text, code, images and files between devices. Nothing is stored. Devices join a **room** named by a four-word code (`maple-river-tiger-cloud`), kept in the link's `#fragment`. A Cloudflare Worker routes `/ws/<code>` to that room's `Room` Durable Object, which only introduces devices to each other and passes WebRTC connection details ("signals"). **Paste content never goes through the server:** each pair of devices has a direct WebRTC data channel, and files go over it in 64 KB chunks. Pastes have `live_paste: true`; file and image pastes carry an ArrayBuffer in `file_buffer`, and the receiver turns it into a blob URL.
 
-**Version 2** (merged into `main`): peer-to-peer only (WebRTC data channels), signaling on Cloudflare (Worker + Durable Object, plain WebSockets), no server storage, and every incoming message validated. Do not add server-side storage back. The roadmap and its decisions are in `docs/code-review.md` §6; step 9 (event mode) is optional and not started.
+**Version 2** (merged into `main`): peer-to-peer only (WebRTC data channels), signaling on Cloudflare (Worker + Durable Object, plain WebSockets), no server storage, and every incoming message validated. Do not add server-side storage back. The roadmap and its decisions are in `docs/code-review.md` §6.
+
+**Event mode** (roadmap step 9, §7) is the one deliberate exception: one host, many attendees, and the server keeps only data **encrypted in the host's browser**, deleted on a timer. It is built but not deployed yet (§7.7 lists what's needed).
 
 **Hosting:** the Worker `pastedeck` at https://pastedeck.justpatrick.workers.dev, deployed with `bun run deploy`. The old Cloudflare Pages project still builds `main`, but `scripts/pagesRedirect.ts` (only when `CF_PAGES` is set) turns that build into a redirect from `pastedeck.pages.dev` to the Worker. The old Deno relay and Supabase project no longer exist.
 
@@ -64,6 +66,13 @@ The codebase is moving from JS to TypeScript step by step:
   - `src/room/connection.ts`: the room WebSocket: joins, tracks peers, passes signals, reconnects with backoff.
   - `src/room/mesh.ts`: one `RTCPeerConnection` and data channel per other device. The device with the lower id makes the offer; every signal is checked with `parseSignal`; the offerer retries after a failure. It uses the STUN/TURN servers from the room's `welcome` (Cloudflare's public STUN if there are none).
   - `src/room/session.ts`: joins the connection and the mesh into the `PasteChannel` that App provides.
+- **Events** (`src/events/`, `worker/event.ts`, `worker/eventLogic.ts`, `worker/eventFiles.ts`, `shared/event*.ts`, `shared/plans.ts`):
+  - Links: `#event=<eventId>.<key>[.<hostToken>]`. The key and host token never leave the `#fragment`; the `EventRoom` stores only `hashToken(hostToken)`.
+  - Posts are AES-256-GCM JSON (`src/events/crypto.ts`). Files are sealed in 1 MiB chunks bound to file, index and "last" (`src/events/fileCrypto.ts`), uploaded through the Worker to R2 multipart in 8-chunk parts. Decrypted posts and files still go through `readIncomingPaste`.
+  - Every limit comes from `shared/plans.ts` via the event's `plan`; don't hardcode limits elsewhere.
+  - Expiry: a Durable Object alarm at `expiresAt` deletes posts, file records and `events/<id>/` in R2 (marking the event expired *first*), and every request also checks `expiresAt`.
+  - Abuse: Turnstile on `POST /api/events` (refused off localhost without `TURNSTILE_SECRET`), `EVENT_LIMITER`, the report `mailto:` (`REPORT_EMAIL`, event id only), and `POST /api/admin/events/<id>/delete` with `ADMIN_TOKEN`. `/api/config` gives the app only public values.
+  - The Worker forwards only exact file routes to `EventRoom`; it accepts WebSockets only on `/ws/event/<id>`.
 - **TURN** (`worker/turn.ts`): when a device joins, the room adds `iceServers` to its `welcome`: Cloudflare STUN plus TURN with 24-hour credentials from Cloudflare Realtime, cached in the room's storage (deleted when the room empties). Only devices that have joined a room get credentials; there is no public `/turn` endpoint. Needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (`wrangler secret put`; locally in `.dev.vars`, which is git-ignored and must never be committed). Without them rooms hand out STUN only. Room connections are also limited to 30 a minute per IP address by the `ROOM_LIMITER` rate-limiting binding (`wrangler.jsonc`), because each one can receive credentials; WAF rate-limiting rules don't work on `workers.dev`.
 - **Transfer** (`src/transfer/`): the data-channel protocol (§4 of the review doc). `protocol.ts`: JSON control messages and binary chunk frames (16-byte id, 4-byte sequence, up to 64 KB). `send.ts`: chunks with `bufferedAmount` flow control. `receive.ts`: chunks must arrive in order and add up to the announced size, at most 4 files at once per device; the result still goes through `readIncomingPaste`. Test fakes: `src/test/dataChannel.ts`, `src/test/webrtc.ts` (a fake `RTCPeerConnection` that really connects two meshes).
   - Avatars are drawn locally (`src/room/avatar.ts`); never load them from another site.
@@ -71,7 +80,7 @@ The codebase is moving from JS to TypeScript step by step:
 
 ## Gotchas
 
-- Open pasted links with `linkUrl` from `src/utils/index.ts` (adds `https://`, allows only http(s)); never pass paste text to `window.open` or `href` directly. There are no link previews and the app contacts no third-party site; keep it that way.
+- Open pasted links with `linkUrl` from `src/utils/index.ts` (adds `https://`, allows only http(s)); never pass paste text to `window.open` or `href` directly. There are no link previews and the app contacts no third-party site; keep it that way. The one exception is Cloudflare's Turnstile script, loaded only when someone clicks "Host an event".
 - Use `formatBytes` from `src/utils/index.js` and `fileIcon` from `src/utils/fileIcon.js` (by extension, via `fileKind.js`). Don't copy them into components.
 - `vite-plugin-pwa` has been removed. Do not import `virtual:pwa-register`.
 - Do not commit `.env*` files or new keys.

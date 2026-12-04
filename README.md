@@ -2,6 +2,8 @@
 
 Paste Deck is a small web app for sending text, code, images and files between your devices. Put your devices in the same **room**, using a four-word code like `maple-river-tiger-cloud` or a link to it, and pastes you **emit** appear on the others. Nothing is stored: rooms disappear when the last device leaves, and a paste is gone once the page is reloaded.
 
+**Events** are for sharing with an audience: one host posts, attendees join by QR code and get everything posted so far. Event posts and files are encrypted in the host's browser and kept only for a limited time (see below).
+
 **Live at https://pastedeck.justpatrick.workers.dev** (the old address, `pastedeck.pages.dev`, redirects there).
 
 Version 2 rewrote the app to send pastes peer to peer over WebRTC, with signaling on Cloudflare, and removed the old Supabase storage and Deno relay. [docs/code-review.md](docs/code-review.md) has the review behind it and the roadmap.
@@ -15,6 +17,11 @@ Version 2 rewrote the app to send pastes peer to peer over WebRTC, with signalin
 - **Copy and download** on each paste card.
 - **Links** open in a new tab; a link pasted without `https://` gets it added.
 - **Filter by type.**
+- **Events:** host an event and show its QR code; attendees see every post, even if they join late, and download files.
+  - Encrypted in the host's browser with a key that is only in the link, so the server stores data it can't read.
+  - Deleted 24 hours after the host ends the event, after 7 days at most, or straight away with Delete now.
+  - Limits per event: 100 MB per file, 500 MB in all, 200 attendees, 500 posts.
+  - Creating an event goes through a Turnstile bot check. Attendees can report an event by email. See the [acceptable-use rules](public/acceptable-use.html).
 - **Dark mode and a hue slider** to change the theme. The choice is saved in `localStorage`.
 
 ## Tech stack
@@ -49,23 +56,26 @@ bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
 
 ### Deploying
 
-`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). The Cloudflare Pages project `pastedeck` still builds `main`, but only to redirect `pastedeck.pages.dev` to the Worker (`scripts/pagesRedirect.ts`, active when `CF_PAGES` is set).
+`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). Event mode also needs the R2 bucket `pastedeck-events`, the secrets `TURNSTILE_SECRET` and `ADMIN_TOKEN`, and the vars `TURNSTILE_SITE_KEY` and `REPORT_EMAIL`; the checklist is in [docs/code-review.md §7.7](docs/code-review.md). The Cloudflare Pages project `pastedeck` still builds `main`, but only to redirect `pastedeck.pages.dev` to the Worker (`scripts/pagesRedirect.ts`, active when `CF_PAGES` is set).
 
 ### Rooms in development
 
 To test TURN locally, put a Cloudflare Realtime TURN key in `.dev.vars` (git-ignored): `TURN_KEY_ID=…` and `TURN_KEY_API_TOKEN=…`. Without it, rooms use STUN only.
 
-Run `bun run worker:dev` next to `bun run dev`. The Vite dev server forwards `/ws` to the Worker on port 8787, so open http://localhost:5173, create a room, and open the same link in a second tab.
+Run `bun run worker:dev` next to `bun run dev`. The Vite dev server forwards `/ws` and `/api` to the Worker on port 8787, so open http://localhost:5173, create a room, and open the same link in a second tab. Events work locally too: Miniflare provides R2, and without a Turnstile secret there's no bot check on localhost.
+
+To take down an event: `curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://pastedeck.justpatrick.workers.dev/api/admin/events/<event id>/delete`.
 
 ## Project structure
 
 ```
 scripts/                  Build helpers (the redirect from the old Pages site)
-worker/                   Cloudflare Worker: routing, origin check and the Room Durable Object (TypeScript)
-shared/                   Room codes and signaling messages, used by both the Worker and the app
+worker/                   Cloudflare Worker: routing, origin check, the Room and EventRoom Durable Objects (TypeScript)
+shared/                   Room codes, signaling and event messages, event ids, file chunk sizes and plans, used by both the Worker and the app
 src/main.js               App entry; registers global components and highlight.js
 src/App.vue               Root component: the room from the link and the list of received pastes
 src/room/                 Room connection, avatars, device name and room links
+src/events/               Event links, creation, connection, encryption, file upload/download, Turnstile
 src/pastes/               Paste logic (TypeScript): types, selection, building, sending, checking incoming pastes, the received list
 src/utils/                isLink, formatBytes, fileKind and fileIcon (TypeScript)
 src/test/                 Shared test fakes
@@ -75,7 +85,8 @@ src/components/
   PasteCard.vue           A single paste (copy, download, open link)
   PasteViewer.vue         Modal to view a paste
   Settings.vue            Dark mode and hue slider
-  room/                   RoomPicker (create/join) and RoomBar (code, devices, copy link, leave)
+  room/                   RoomPicker (create/join/host) and RoomBar (code, devices, copy link, leave)
+  event/                  EventBar (status, QR code, end/delete, report) and EventFiles (downloads)
   reusables/              BaseButton, BaseInput, Loaders, ProgressBar
 ```
 

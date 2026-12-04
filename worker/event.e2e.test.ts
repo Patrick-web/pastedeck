@@ -12,6 +12,7 @@ import { uploadEventFile } from "../src/events/upload";
 // it over HTTP and real WebSockets.
 
 const ORIGIN = "http://localhost:5173";
+const ADMIN_TOKEN = newSecret();
 
 let worker: Awaited<ReturnType<typeof unstable_startWorker>>;
 let base: URL;
@@ -22,6 +23,11 @@ beforeAll(async () => {
 		config: "wrangler.jsonc",
 		// In-memory storage: test runs and the dev Worker don't share .wrangler/state.
 		dev: { server: { port: 0 }, inspector: false, watch: false, persist: false },
+		bindings: {
+			ADMIN_TOKEN: { type: "plain_text", value: ADMIN_TOKEN },
+			// These tests create many events from one address; the limit itself is tested in http.test.ts.
+			EVENT_LIMITER: { type: "ratelimit", namespace_id: "1002", simple: { limit: 1000, period: 60 } },
+		},
 	});
 	base = await worker.url;
 }, 60_000);
@@ -194,5 +200,28 @@ describe("event files (real Worker, local R2)", () => {
 			ws.addEventListener("error", () => resolve(false));
 		});
 		expect(opened).toBe(false);
+	});
+
+	it("lets an admin take an event down", async () => {
+		const { eventId, hostToken } = await createEvent();
+		const key = await importEventKey(newSecret());
+		const file = await uploadEventFile({ eventId, hostToken, key, data: new Uint8Array(5000), fetcher });
+		const takedown = (token: string) =>
+			fetch(new URL(`/api/admin/events/${eventId}/delete`, base), { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+
+		expect((await takedown(newSecret())).status).toBe(403);
+		expect((await takedown(ADMIN_TOKEN)).status).toBe(200);
+
+		expect((await fetcher(`/api/events/${eventId}/files/${file?.fileId}`)).status).toBe(404);
+		const late = join(eventId);
+		expect(await late.next("welcome")).toMatchObject({ state: "expired" });
+	});
+
+	it("answers 404 when taking down an event that doesn't exist", async () => {
+		const response = await fetch(new URL(`/api/admin/events/${newEventId()}/delete`, base), {
+			method: "POST",
+			headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+		});
+		expect(response.status).toBe(404);
 	});
 });
