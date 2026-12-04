@@ -1,5 +1,7 @@
 <template>
-  <div ref="root" class="orbit-room" :class="[expanded ? 'expanded' : 'compact', { alone }]">
+  <div ref="root" class="orbit-room" :class="[expanded ? 'expanded' : 'compact', { alone, 'feed-first': feedFirst }]">
+    <!-- Layout "board" (the current one): the board leads, the timeline is a column or a sheet -->
+    <template v-if="!feedFirst">
     <section class="sky-col" aria-label="Room">
       <header class="bar">
         <div class="title">
@@ -96,6 +98,60 @@
       </div>
       <PComposer class="composer-slot" :room="room" :show-recipient="false" @sent="onSent" />
     </section>
+    </template>
+
+    <!-- Layout "feed": the feed leads; the board is a strip (phone) or a rail (wide) -->
+    <section v-else class="feed-room" aria-label="Room">
+      <header class="bar">
+        <div class="title">
+          <span class="eyebrow">Room</span>
+          <h1 class="words" :title="words">{{ words }}</h1>
+          <span class="status"><Led v-if="details.status" :state="roomLed" />{{ statusLine }}</span>
+        </div>
+        <button v-if="!alone" type="button" class="icon-btn" :aria-expanded="showKey" aria-label="What the picture means"
+          @click.stop="showKey = !showKey"><span class="q">?</span></button>
+        <button v-if="!pairing" type="button" class="icon-btn" aria-label="Add a device" @click="showAdd = true"><PIcon name="qr" :size="20" /></button>
+      </header>
+
+      <div v-if="room.banner" class="banner" role="status">
+        <PIcon name="wifiOff" :size="18" />
+        <span>Offline · retry in {{ details.type ? clock(room.reconnectIn) : `${room.reconnectIn} s` }}</span>
+        <button type="button" class="link-btn">Try now</button>
+      </div>
+
+      <RoomStrip v-if="!expanded" orientation="row" :room="room" @pick="setRecipient(room, $event)" @add="showAdd = true" @board="showBoard = true" />
+
+      <div class="feed-body">
+        <aside v-if="expanded" class="rail-col" aria-label="Devices">
+          <RoomStrip orientation="column" :room="room" :width="RAIL_INNER" @pick="setRecipient(room, $event)" @add="showAdd = true" @board="showBoard = true" />
+        </aside>
+        <div class="feed-main">
+          <Transition name="fade">
+            <div v-if="!alone && showKey" class="key floating" @click.stop>
+              <span class="key-item"><i class="k-line"></i>Direct</span>
+              <span class="key-item"><i class="k-line dashed"></i><i class="k-dia"></i>Relayed</span>
+              <span class="key-item"><i class="k-line lit"></i>Sending</span>
+              <span class="key-item">■ direct · ▣ relay · □ joining</span>
+            </div>
+          </Transition>
+          <!-- Empty room: the pairing card sits where the feed will be -->
+          <div v-if="pairing" class="pair-slot">
+            <PPairing :code="room.code" />
+          </div>
+          <div v-else ref="list" class="list" @scroll="onScroll">
+            <template v-if="!room.pastes.length">
+              <EmptyBoard v-if="details.status" label="No pastes yet" />
+              <p v-else class="empty-list">Nothing yet</p>
+            </template>
+            <div v-for="(p, i) in room.pastes" :key="p.id" :data-paste="p.id" class="item" :class="{ lit: lit === p.id }">
+              <PCard :paste="p" :room="room" :now="now" :grouped="isGrouped(room.pastes, i)" :class="{ mine: p.from === 'me' }"
+                @open="viewing = $event" @retry="retry(room, $event)" />
+            </div>
+          </div>
+          <PComposer class="composer-slot" :room="room" :show-recipient="false" @sent="onSent" />
+        </div>
+      </div>
+    </section>
 
     <Transition name="toast">
       <div v-if="room.notice" :key="room.notice.id" class="notice" role="status" :style="details.status ? dock : undefined">
@@ -115,6 +171,21 @@
       </div>
     </Transition>
 
+    <!-- Feed layout: the whole board, for the fun of it. A sheet on phones, a panel on wide screens. -->
+    <Transition name="fade">
+      <div v-if="feedFirst && showBoard" class="scrim board-scrim" @click.self="showBoard = false" @keydown.esc="showBoard = false">
+        <section class="board-sheet" role="dialog" aria-label="The board">
+          <header class="board-head">
+            <b>Board</b>
+            <button type="button" class="icon-btn" aria-label="Close" @click="showBoard = false"><PIcon name="x" :size="20" /></button>
+          </header>
+          <div class="board-box" :style="{ width: `${boardBox.w}px`, height: `${boardBox.h}px` }">
+            <CircuitRoom :room="room" :width="boardBox.w" :height="boardBox.h" :dense="!expanded" @pick="setRecipient(room, $event)" @focus="fromBoard" />
+          </div>
+        </section>
+      </div>
+    </Transition>
+
     <div v-if="viewing" class="viewer" role="dialog" aria-label="Image viewer" @click.self="viewing = null" @keydown.esc="viewing = null">
       <button type="button" class="viewer-close" aria-label="Close" @click="viewing = null"><PIcon name="x" :size="22" /></button>
       <img v-for="f in viewing.files" :key="f.name" :src="f.url" :alt="f.name" />
@@ -130,24 +201,31 @@ import PComposer from "../parts/PComposer.vue";
 import PIcon from "../parts/PIcon.vue";
 import PPairing from "../parts/PPairing.vue";
 import CircuitRoom from "./orbit/circuit/RoomStage.vue";
+import RoomStrip from "./orbit/circuit/RoomStrip.vue";
 import EmptyBoard from "./orbit/board/EmptyBoard.vue";
 import Led, { type LedState } from "./orbit/board/Led.vue";
 import MountHoles from "./orbit/board/MountHoles.vue";
 import { clock, pad } from "./orbit/board/readout";
 import { details } from "../details";
+import { layoutState } from "../layout";
 import { deviceById, dismissNotice, relativeTime, retry, setRecipient, type Device, type ProtoPaste, type Room } from "../mock";
 
 type Detent = "peek" | "mid" | "full";
 const DETENTS: Detent[] = ["peek", "mid", "full"];
 const PEEK = 68;
 const RAIL = 64;
+/** Feed layout, wide: the rail column and the width the drawing gets inside its padding. */
+const RAIL_COL = 280;
+const RAIL_INNER = RAIL_COL - 32;
 
 export default defineComponent({
-  components: { CircuitRoom, EmptyBoard, Led, MountHoles, PAvatar, PCard, PComposer, PIcon, PPairing },
+  components: { CircuitRoom, EmptyBoard, Led, MountHoles, PAvatar, PCard, PComposer, PIcon, PPairing, RoomStrip },
   props: { room: { type: Object as PropType<Room>, required: true } },
-  setup: () => ({ details }),
+  setup: () => ({ details, layoutState, RAIL_INNER }),
   data: () => ({
     width: 0,
+    height: 0,
+    showBoard: false,
     wrapW: 0,
     wrapH: 0,
     now: Date.now(),
@@ -170,6 +248,22 @@ export default defineComponent({
     },
     alone(): boolean {
       return this.room.devices.length === 0;
+    },
+    feedFirst(): boolean {
+      return layoutState.layout === "feed";
+    },
+    /** The feed reads oldest first with the composer under it (wide board layout, and the feed layout). */
+    chat(): boolean {
+      return this.expanded || this.feedFirst;
+    },
+    /** Feed layout, empty room: the pairing card takes the feed's place until a device joins or a paste lands. */
+    pairing(): boolean {
+      return this.feedFirst && this.alone && !this.room.pastes.length;
+    },
+    /** Feed layout: the full board in its sheet (phone) or panel (wide). */
+    boardBox(): { w: number; h: number } {
+      if (this.expanded) return { w: Math.max(0, Math.min(this.width - 64, 820)), h: Math.max(0, Math.min(this.height - 140, 540)) };
+      return { w: this.width, h: Math.max(0, Math.round(Math.min(this.height * 0.66, 560)) - 52) };
     },
     words(): string {
       return this.room.code.replace(/-/g, " ");
@@ -244,8 +338,8 @@ export default defineComponent({
       this.$nextTick(this.measureDock);
     },
     "room.pastes.length"() {
-      if (this.expanded && this.atBottom) this.$nextTick(() => this.toEnd("smooth"));
-      if (!this.expanded) this.$nextTick(() => (this.$refs.list as HTMLElement | undefined)?.scrollTo({ top: 0, behavior: "smooth" }));
+      if (this.chat && this.atBottom) this.$nextTick(() => this.toEnd("smooth"));
+      if (!this.chat) this.$nextTick(() => (this.$refs.list as HTMLElement | undefined)?.scrollTo({ top: 0, behavior: "smooth" }));
     },
     expanded() {
       this.$nextTick(() => {
@@ -253,11 +347,24 @@ export default defineComponent({
         this.toEnd("auto");
       });
     },
+    feedFirst() {
+      this.showBoard = false;
+      this.$nextTick(() => {
+        this.observe();
+        this.toEnd("auto");
+      });
+    },
+    pairing(now: boolean) {
+      if (!now) this.$nextTick(() => this.toEnd("auto"));
+    },
   },
   mounted() {
     this.observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        if (entry.target === this.$refs.root) this.width = entry.contentRect.width;
+        if (entry.target === this.$refs.root) {
+          this.width = entry.contentRect.width;
+          this.height = entry.contentRect.height;
+        }
         if (entry.target === this.$refs.wrap) {
           this.wrapW = entry.contentRect.width;
           this.wrapH = entry.contentRect.height;
@@ -280,7 +387,10 @@ export default defineComponent({
     measureDock() {
       const root = this.$refs.root as HTMLElement | undefined;
       if (!root) return;
-      if (this.expanded) this.dock = { right: `${root.querySelector<HTMLElement>(".timeline-col")?.offsetWidth ?? 0}px` };
+      if (this.feedFirst) {
+        const composer = root.querySelector<HTMLElement>(".feed-main > .composer-slot")?.offsetHeight ?? 0;
+        this.dock = { bottom: `${composer}px`, ...(this.expanded ? { left: `${root.querySelector<HTMLElement>(".rail-col")?.offsetWidth ?? 0}px` } : {}) };
+      } else if (this.expanded) this.dock = { right: `${root.querySelector<HTMLElement>(".timeline-col")?.offsetWidth ?? 0}px` };
       else this.dock = { bottom: `${root.querySelector<HTMLElement>(".sky-col > .composer-slot")?.offsetHeight ?? 0}px` };
     },
     setRecipient,
@@ -314,7 +424,7 @@ export default defineComponent({
     },
     onSent() {
       if (!this.expanded && this.detent === "full") this.detent = "mid";
-      if (this.expanded) this.$nextTick(() => this.toEnd("smooth"));
+      if (this.chat) this.$nextTick(() => this.toEnd("smooth"));
     },
     onScroll() {
       const el = this.$refs.list as HTMLElement | undefined;
@@ -323,7 +433,7 @@ export default defineComponent({
     toEnd(behavior: ScrollBehavior) {
       const el = this.$refs.list as HTMLElement | undefined;
       if (!el) return;
-      if (this.expanded) el.scrollTo({ top: el.scrollHeight, behavior });
+      if (this.chat) el.scrollTo({ top: el.scrollHeight, behavior });
       else el.scrollTo({ top: 0, behavior });
     },
     focusPaste(id: string) {
@@ -336,6 +446,11 @@ export default defineComponent({
       setTimeout(() => {
         if (this.lit === id) this.lit = null;
       }, 1600);
+    },
+    /** A marker on the full board was tapped: close it and show that paste in the feed. */
+    fromBoard(id: string) {
+      this.showBoard = false;
+      this.focusPaste(id);
     },
     noticeAction() {
       const failed = [...this.room.pastes].reverse().find((p) => Object.values(p.delivery ?? {}).some((d) => d.state === "failed"));
@@ -783,6 +898,110 @@ button {
   line-height: 1.2;
 }
 
+/* ---------- Feed first (layout "feed") ---------- */
+.feed-room {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.feed-first.expanded .bar {
+  border-bottom: 1px solid var(--pd-color-border-strong);
+  padding-bottom: 14px;
+}
+.feed-first .banner {
+  margin-top: 4px;
+}
+.feed-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.rail-col {
+  width: 280px;
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 24px;
+  border-right: 1px solid var(--pd-color-border-strong);
+  scrollbar-width: thin;
+}
+.feed-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.feed-main .list {
+  padding-top: 16px;
+}
+.feed-main .list > :first-child {
+  margin-top: auto;
+}
+.expanded .feed-main .composer-slot {
+  width: 100%;
+  max-width: calc(720px + 2 * var(--pd-size-margin));
+  margin-inline: auto;
+  border-top: 0;
+  --composer-border: 0;
+}
+.pair-slot {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  padding: 8px 0;
+}
+.feed-main .key.floating {
+  top: 8px;
+}
+.k-line.lit {
+  height: 4px;
+  background: var(--pd-color-accent);
+}
+.board-scrim {
+  padding: 24px;
+}
+.compact .board-scrim {
+  place-items: end stretch;
+  padding: 0;
+}
+.board-sheet {
+  display: flex;
+  flex-direction: column;
+  background: var(--pd-color-bg);
+  border: 1px solid var(--pd-color-border-strong);
+  animation: drop-in var(--pd-motion-medium) var(--pd-motion-ease-enter);
+}
+.compact .board-sheet {
+  border-width: 1px 0 0;
+  animation-name: rise;
+}
+.board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 52px;
+  padding: 0 4px 0 var(--pd-size-margin);
+  border-bottom: 1px solid var(--pd-color-border-subtle);
+}
+.board-head b {
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-headline-size);
+}
+.board-box {
+  position: relative;
+  overflow: hidden;
+}
+@keyframes rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
 /* ---------- Overlays ---------- */
 .notice {
   position: absolute;
@@ -904,7 +1123,8 @@ button {
     transform: none;
   }
   .banner,
-  .add-card {
+  .add-card,
+  .board-sheet {
     animation: none;
   }
 }

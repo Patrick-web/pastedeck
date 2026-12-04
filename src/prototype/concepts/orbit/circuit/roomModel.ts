@@ -146,3 +146,80 @@ export function subPath(pts: Point[], from: number, to: number): Point[] {
 }
 
 export const svgPoints = (pts: Point[]) => pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+
+/* ---------- Strip and rail (layout "feed"): the board shrunk to a row or a column ---------- */
+
+export type ChipLed = "live" | "relay" | "connecting" | "offline";
+
+export interface ChipView {
+	id: string;
+	ref: string;
+	device: Device;
+	chosen: boolean;
+	dim: boolean;
+	act: Activity;
+	led: ChipLed;
+	/** The state in a few characters, for the phone strip: "↑42%", "SENT", "RELAY". */
+	terse: string;
+}
+
+const LED: Record<Device["link"], ChipLed> = { direct: "live", relayed: "relay", connecting: "connecting", "cant-connect": "offline" };
+
+export function terseWord(act: Activity, device: Device): string {
+	if (act.word.startsWith("SENDING ")) return `↑${act.word.slice(8)}`;
+	if (act.word.startsWith("RECEIVING ")) return `↓${act.word.slice(10)}`;
+	if (device.link === "cant-connect") return "NO LINK";
+	if (device.link === "connecting") return "JOINING";
+	if (act.word === "RELAYED") return "RELAY";
+	return act.word;
+}
+
+/** One chip per device in the room, in join order, with what it is doing now. */
+export function chipsFor(room: Room, landing: Record<string, number>): ChipView[] {
+	const out = outgoingFor(room, landing);
+	const inc = incomingFor(room);
+	const everyone = room.recipient === "everyone";
+	return room.devices.map((device, i) => {
+		const act = activityOf(device, false, out[device.id], inc[device.id]);
+		const chosen = room.recipient === device.id;
+		return { id: device.id, ref: `D${i + 1}`, device, chosen, dim: !everyone && !chosen && !act.busy, act, led: LED[device.link], terse: terseWord(act, device) };
+	});
+}
+
+export interface Step {
+	points: string;
+	lit: boolean;
+	/** Past the via on a relayed trace: the other layer, drawn dashed. */
+	under: boolean;
+}
+
+/** A trace cut into steps of about `stepLen`; a step lights only when its share of the bytes is through. */
+export function stepsAlong(pts: Point[], stepLen: number, act: Activity, relayAt: number | null): Step[] {
+	const len = polyLength(pts);
+	const n = Math.max(2, Math.round(len / stepLen));
+	const step = len / n;
+	const gap = Math.min(1.5, step * 0.25);
+	const lit = litSteps(n, act.t);
+	const inward = act.dir === "in";
+	return Array.from({ length: n }, (_, i) => ({
+		points: svgPoints(subPath(pts, i * step + gap / 2, (i + 1) * step - gap / 2)),
+		lit: inward ? i >= n - lit : i < lit,
+		under: relayAt !== null && (i + 0.5) * step > relayAt,
+	}));
+}
+
+/** Delivery states keyed "<paste>:<device>", to spot the moment one arrives. */
+export function deliveryStatesOf(room: Room): Record<string, DeliveryState> {
+	const states: Record<string, DeliveryState> = {};
+	for (const p of room.pastes) {
+		if (p.from !== "me") continue;
+		for (const [id, d] of Object.entries(p.delivery ?? {})) states[`${p.id}:${id}`] = d.state;
+	}
+	return states;
+}
+
+export function justArrived(now: Record<string, DeliveryState>, before: Record<string, DeliveryState>): string[] {
+	return Object.entries(now)
+		.filter(([key, state]) => state === "arrived" && before[key] !== undefined && before[key] !== "arrived")
+		.map(([key]) => key);
+}
