@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="ev-host" :class="expanded ? 'expanded' : 'compact'">
+  <div ref="root" class="ev-host" :class="[expanded ? 'expanded' : 'compact', { feed, panes: details.panes }]">
     <!-- Deleted by you: replaces everything -->
     <section v-if="event.phase === 'expired'" class="full-panel" data-test="event-deleted">
       <div class="gone-pic" aria-hidden="true"><CircuitEvent :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
@@ -55,12 +55,13 @@
           </button>
         </header>
 
-        <div class="stage-box">
-          <CircuitEvent :event="event" :variant="expanded ? 'full' : 'compact'" :capacity="capacity" centre-label="You" />
+        <!-- Feed first: the board is a one-row strip (you, the locker, who's connected) -->
+        <div class="stage-box" :class="{ line: feed }">
+          <CircuitEvent :event="event" :variant="feed ? 'line' : expanded ? 'full' : 'compact'" :capacity="capacity" centre-label="You" />
         </div>
 
-        <!-- Compact: posts and composer under the picture -->
-        <template v-if="!expanded">
+        <!-- Compact, or feed first: posts and composer under the picture -->
+        <template v-if="!expanded || feed">
           <div class="posts-head"><b>Your posts</b><span class="pill-count">{{ postCount }}</span></div>
           <div class="list">
             <template v-if="!event.posts.length">
@@ -76,7 +77,7 @@
         </template>
       </section>
 
-      <section v-if="expanded" class="posts-col" aria-label="Your posts">
+      <section v-if="expanded && !feed" class="posts-col" aria-label="Your posts">
         <div class="posts-head"><b>Your posts</b><span class="pill-count">{{ postCount }}</span></div>
         <div class="list">
           <template v-if="!event.posts.length">
@@ -173,6 +174,7 @@ import PQr from "../../parts/PQr.vue";
 import type { ProtoPaste } from "../../mock";
 import { deleteEvent, endEvent, eventNotify, expiresAt, expiryLine, leaveEvent, PLAN, saveHostLink, statusLine, type ProtoEvent } from "../../mock-event";
 import { details } from "../../details";
+import { layoutState } from "../../layout";
 import CountFade from "./CountFade.vue";
 import EmptyBoard from "./board/EmptyBoard.vue";
 import Led, { type LedState } from "./board/Led.vue";
@@ -210,6 +212,10 @@ export default defineComponent({
   computed: {
     expanded(): boolean {
       return this.width >= 840;
+    },
+    /** Layout switch: posts in the centre and the board as a strip. */
+    feed(): boolean {
+      return layoutState.layout === "feed";
     },
     capacity(): number {
       return PLAN.maxAttendees;
@@ -270,7 +276,10 @@ export default defineComponent({
       const root = this.$refs.root as HTMLElement | undefined;
       const sky = root?.querySelector<HTMLElement>(".sky-col");
       if (!root) return;
-      if (this.expanded && sky) {
+      if (this.expanded && sky && this.feed) {
+        const foot = sky.querySelector<HTMLElement>(":scope > .composer-slot, :scope > .ended-box");
+        this.dock = { left: `${sky.offsetLeft}px`, right: `${root.offsetWidth - sky.offsetLeft - sky.offsetWidth}px`, bottom: `${foot?.offsetHeight ?? 0}px` };
+      } else if (this.expanded && sky) {
         this.dock = { left: `${sky.offsetLeft}px`, right: `${root.offsetWidth - sky.offsetLeft - sky.offsetWidth}px` };
       } else {
         const foot = root.querySelector<HTMLElement>(".sky-col > .composer-slot, .sky-col > .ended-box");
@@ -517,6 +526,42 @@ h1 {
   height: 7px;
   border-radius: 50%;
   background: color-mix(in oklab, var(--pd-color-accent) 55%, var(--pd-color-text-secondary));
+}
+
+/* ---------- Feed first: the strip, then the posts in a centred reading column ---------- */
+.stage-box.line {
+  flex: none;
+  height: 44px;
+  margin: 6px var(--pd-size-margin) 0;
+}
+.expanded.feed .stage-box.line,
+.expanded.feed .posts-head,
+.expanded.feed .list,
+.expanded.feed .sky-col > .composer-slot,
+.expanded.feed .sky-col > .ended-box {
+  /* Centre a 720px column; the list still scrolls at the column's edge. */
+  --gutter: max(var(--pd-size-margin), calc((100% - 720px) / 2));
+}
+.expanded.feed .stage-box.line {
+  margin: 10px var(--gutter) 0;
+}
+.expanded.feed .posts-head {
+  padding: 14px var(--gutter) 10px;
+  border-top: 1px solid var(--pd-color-border);
+  margin-top: 8px;
+}
+.expanded.feed .list {
+  padding: 0 var(--gutter) 16px;
+}
+/* (11) The silkscreen legend already draws the rule. */
+.expanded.feed.panes .posts-head {
+  border-top: 0;
+  margin-top: 0;
+}
+.expanded.feed .sky-col > .composer-slot,
+.expanded.feed .sky-col > .ended-box {
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
 }
 
 /* ---------- Posts ---------- */

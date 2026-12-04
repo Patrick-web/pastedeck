@@ -8,7 +8,7 @@
             <rect width="1" height="1" class="grid-dot" />
           </pattern>
         </defs>
-        <rect v-if="variant !== 'strip'" :width="box.w" :height="box.h" :fill="`url(#${gridId})`" />
+        <rect v-if="!thin" :width="box.w" :height="box.h" :fill="`url(#${gridId})`" />
 
         <!-- Legs on both chips -->
         <rect v-for="(l, i) in legs" :key="`l${i}`" class="leg" :x="l.x" :y="l.y" :width="l.w" :height="l.h" />
@@ -27,8 +27,8 @@
             :style="{ '--i': i % 24 }" />
         </g>
 
-        <text v-if="variant !== 'strip'" class="silk" :x="L.host.x - L.size / 2" :y="L.host.y - L.size / 2 - legLen - 4">U1</text>
-        <text v-if="variant !== 'strip'" class="silk" :x="L.locker.x - L.size / 2" :y="L.locker.y - L.size / 2 - legLen - 4">U2 · LOCKER</text>
+        <text v-if="!thin" class="silk" :x="L.host.x - L.size / 2" :y="L.host.y - L.size / 2 - legLen - 4">U1</text>
+        <text v-if="!thin" class="silk" :x="L.locker.x - L.size / 2" :y="L.locker.y - L.size / 2 - legLen - 4">U2 · LOCKER</text>
       </svg>
 
       <div class="chip host" aria-hidden="true" :style="square(L.host.x, L.host.y, L.size)">
@@ -44,7 +44,7 @@
 
       <p v-if="expired" class="label" aria-hidden="true" :style="rect(L.label)"><b>Deleted · nothing kept</b></p>
 
-      <span v-if="trace.word && variant !== 'strip'" class="step-word" :class="`p-${trace.tone}`" aria-hidden="true"
+      <span v-if="trace.word && !thin" class="step-word" :class="`p-${trace.tone}`" aria-hidden="true"
         :style="{ transform: `translate(${(L.host.x + L.locker.x) / 2}px, ${L.host.y - L.size / 2 - 2}px) translate(-50%, -100%)` }">{{ trace.word }}</span>
 
       <!-- Attendee: a new post drops out of the locker -->
@@ -59,9 +59,7 @@ import { defineComponent, type PropType } from "vue";
 import PIcon from "../../../parts/PIcon.vue";
 import { postTitle, type ProtoEvent } from "../../../mock-event";
 import { SecondThrottle } from "../throttle";
-import { layoutBoard, type BoardLayout, type Rect } from "./eventLayout";
-
-type StageVariant = "full" | "compact" | "strip" | "projector";
+import { layoutBoard, type BoardLayout, type BoardVariant, type Rect } from "./eventLayout";
 
 /** Stored files go up in parts of this size, so each step is a real part. */
 const PART = 8 * 1024 * 1024;
@@ -72,7 +70,7 @@ export default defineComponent({
   components: { PIcon },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
-    variant: { type: String as PropType<StageVariant>, default: "full" },
+    variant: { type: String as PropType<BoardVariant>, default: "full" },
     centreLabel: { type: String, default: "Host" },
     capacity: { type: Number, required: true },
     dropKey: { type: Number, default: 0 },
@@ -94,6 +92,10 @@ export default defineComponent({
     };
   },
   computed: {
+    /** The one-row strips: no grid, no silkscreen, no step word. */
+    thin(): boolean {
+      return this.variant === "strip" || this.variant === "line";
+    },
     expired(): boolean {
       return this.event.phase === "expired";
     },
@@ -103,7 +105,7 @@ export default defineComponent({
       return layoutBoard(this.box.w, this.box.h, this.variant, Math.max(1, this.capacity), lines);
     },
     legLen(): number {
-      return this.variant === "strip" ? 3 : this.variant === "projector" ? 8 : 5;
+      return this.thin ? 3 : this.variant === "projector" ? 8 : 5;
     },
     legs(): Array<{ x: number; y: number; w: number; h: number }> {
       const L = this.L;
@@ -144,7 +146,7 @@ export default defineComponent({
       const bytes = post?.files?.reduce((s, f) => s + f.size, 0) ?? 0;
       const stored = bytes > 0 && this.event.files === "stored";
       // Stored files: one step per 8 MB part. Text: one step. Live files and idle: even steps by length.
-      const even = Math.max(3, Math.round(len / (this.variant === "strip" ? 10 : 16)));
+      const even = Math.max(3, Math.round(len / (this.thin ? 10 : 16)));
       const n = post ? (stored ? Math.max(1, Math.min(48, Math.ceil(bytes / PART))) : bytes > 0 ? even : 1) : even;
       const progress = newest ? (newest.post?.progress ?? 0) : failed ? (failed.post?.progress ?? 0) : settled ? 1 : 0;
       const lit = progress >= 1 ? n : Math.min(n - 1, Math.floor(progress * n));
@@ -357,7 +359,8 @@ export default defineComponent({
   font-size: calc(var(--f) * 1.05);
   letter-spacing: 0.08em;
 }
-.v-strip .chip-word {
+.v-strip .chip-word,
+.v-line .chip-word {
   font-size: 8px;
   letter-spacing: 0;
 }
@@ -372,7 +375,8 @@ export default defineComponent({
   height: 5px;
   background: currentColor;
 }
-.v-strip .pin1 {
+.v-strip .pin1,
+.v-line .pin1 {
   display: none;
 }
 /* The locker: a secure chip, double-walled. */
@@ -380,7 +384,8 @@ export default defineComponent({
   outline: 2px solid var(--pd-color-text);
   outline-offset: 3px;
 }
-.v-strip .locker {
+.v-strip .locker,
+.v-line .locker {
   outline-offset: 2px;
   outline-width: 1px;
 }

@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="ev-att" :class="expanded ? 'expanded' : 'compact'">
+  <div ref="root" class="ev-att" :class="[expanded ? 'expanded' : 'compact', { feed }]">
     <!-- Deleted or expired: replaces the feed -->
     <section v-if="event.phase === 'expired'" class="full-panel" data-test="event-expired">
       <div class="gone-pic" aria-hidden="true"><CircuitEvent :event="event" variant="compact" :capacity="capacity" /></div>
@@ -31,8 +31,9 @@
           <template v-else>{{ details.status ? "" : statusLine(event, "attendee") }}</template>
         </p>
 
-        <div class="strip" :class="{ tall: expanded }">
-          <CircuitEvent :event="event" :variant="expanded ? 'compact' : 'strip'" :capacity="capacity" :drop-key="dropKey" />
+        <!-- Feed first: one thin row (host, locker, who's connected) -->
+        <div class="strip" :class="feed ? 'line' : { tall: expanded }">
+          <CircuitEvent :event="event" :variant="feed ? 'line' : expanded ? 'compact' : 'strip'" :capacity="capacity" :drop-key="dropKey" />
         </div>
         <p class="privacy">End-to-end encrypted</p>
 
@@ -92,6 +93,7 @@ import PIcon from "../../parts/PIcon.vue";
 import type { ProtoPaste } from "../../mock";
 import { downloadPost, eventNotify, expiryLine, PLAN, statusLine, type ProtoEvent } from "../../mock-event";
 import { details } from "../../details";
+import { layoutState } from "../../layout";
 import CountFade from "./CountFade.vue";
 import EmptyBoard from "./board/EmptyBoard.vue";
 import Led, { type LedState } from "./board/Led.vue";
@@ -121,6 +123,10 @@ export default defineComponent({
   computed: {
     expanded(): boolean {
       return this.width >= 840;
+    },
+    /** Layout switch: the board shrinks to a one-row strip. */
+    feed(): boolean {
+      return layoutState.layout === "feed";
     },
     capacity(): number {
       return PLAN.maxAttendees;
@@ -309,6 +315,13 @@ h1 {
 }
 .strip.tall {
   height: 220px;
+  margin: 12px 0 4px;
+}
+.strip.line {
+  height: 44px;
+  margin: 4px 0 2px;
+}
+.expanded .strip.line {
   margin: 12px 0 4px;
 }
 .privacy {
