@@ -1,6 +1,6 @@
 <template>
   <div ref="root" class="room" :class="[expanded ? 'expanded' : 'compact', { alone }]" data-test="room-screen">
-    <section class="board-col" aria-label="Room">
+    <section class="feed-room" aria-label="Room">
       <header class="bar">
         <div class="title">
           <span class="eyebrow">Room</span>
@@ -9,7 +9,7 @@
           </h1>
           <span class="status pd-caps" role="status" data-test="room-status"><Led :state="led" data-test="room-led" /> {{ statusRest }}</span>
         </div>
-        <button v-if="!alone" type="button" class="icon-btn" aria-label="Add a device" data-test="add-device" @click="showAdd = true">
+        <button v-if="!pairing" type="button" class="icon-btn" aria-label="Add a device" aria-haspopup="dialog" data-test="add-device" @click="openAdd">
           <PIcon name="qr" :size="20" />
         </button>
         <button type="button" class="icon-btn" aria-label="Settings" data-test="open-settings" @click="$emit('settings')">
@@ -24,94 +24,74 @@
         <button v-if="banner.retry" type="button" class="link-btn" data-test="retry-now" @click="session.retryNow()">Try now</button>
       </div>
 
-      <div ref="wrap" class="wrap pd-grid">
-        <div class="layer" :class="{ tucked }" :style="layerStyle">
-          <RoomStage :devices="devices" :self-name="deviceName" :code="code" :recipient="recipient" :items="timeline.items"
-            :arrivals="timeline.arrivals" :width="box.w" :height="box.h" :dense="!expanded" :offline="offline"
-            @pick="pick" @focus="focusPaste" />
-        </div>
+      <!-- Phone: the board as one row under the header -->
+      <RoomStrip v-if="!expanded" orientation="row" v-bind="stripProps" @pick="pick" @add="openAdd" @board="openBoard" />
 
-        <!-- Compact, timeline pulled all the way up: the board becomes a rail so presence stays visible -->
-        <div v-if="tucked" class="rail" role="radiogroup" aria-label="Send to">
-          <button type="button" role="radio" class="tile" :class="{ on: recipient === 'everyone' }" :aria-checked="recipient === 'everyone'"
-            aria-label="Everyone" @click="pick('everyone')">
-            <PIcon name="users" :size="18" />
-          </button>
-          <button v-for="d in devices" :key="d.id" type="button" role="radio" class="tile"
-            :class="{ on: recipient === d.id, waiting: d.link === 'connecting', bad: d.link === 'cant-connect' }"
-            :aria-checked="recipient === d.id" :aria-label="d.name" @click="pick(recipient === d.id ? 'everyone' : d.id)">
-            <span class="initial">{{ initial(d.name) }}</span>
-            <span v-if="railSteps[d.id] !== undefined" class="tile-steps" aria-hidden="true">
-              <i v-for="i in 4" :key="i" :class="{ on: i <= (railSteps[d.id] ?? 0) }"></i>
-            </span>
-          </button>
-        </div>
+      <div class="feed-body">
+        <!-- Wide: the board as a rail beside the feed -->
+        <aside v-if="expanded" class="rail-col pd-grid" aria-label="Devices">
+          <RoomStrip orientation="column" :width="RAIL_INNER" v-bind="stripProps" @pick="pick" @add="openAdd" @board="openBoard" />
+        </aside>
 
-        <!-- Compact: the timeline is a sheet over the board -->
-        <section v-if="!expanded && !(alone && !count)" class="sheet pd-pads" :class="{ dragging: dragY !== null }" :style="sheetStyle"
-          aria-label="Timeline">
-          <MountHoles />
-          <div class="handle" role="button" tabindex="0" :aria-expanded="shown !== 'peek'"
-            :aria-label="`Timeline, ${count} pastes. ${shown === 'full' ? 'Show the room' : 'Show more'}`"
-            @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"
-            @keydown.up.prevent="nudge(1)" @keydown.down.prevent="nudge(-1)" @keydown.enter.prevent="cycle" @keydown.space.prevent="cycle">
-            <span class="grabber" aria-hidden="true"></span>
-            <span class="sheet-head pd-legend">
-              <b>Timeline</b>
-              <span class="count pd-readout" data-test="timeline-count">{{ countText }}</span>
-              <span class="latest">{{ latestLine }}</span>
-            </span>
+        <div class="feed-main">
+          <!-- Empty room: the pairing card sits where the feed will be -->
+          <div v-if="pairing" class="pair-slot" data-test="room-pairing">
+            <div class="pair-card pd-pads">
+              <MountHoles />
+              <span class="pair-ref pd-caps" aria-hidden="true">J1 · EMPTY</span>
+              <Pairing :code="code" />
+            </div>
           </div>
-          <div ref="list" class="list">
-            <EmptyBoard v-if="!count && !timeline.arrivals.length" label="No pastes yet" data-test="empty-timeline" />
-            <div v-for="a in arrivalsShown" :key="`a-${a.id}`" class="item">
-              <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
-                <span class="arr-name">{{ a.name }}</span>
-                <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
-                <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'default'" />
-                <span class="arr-word pd-readout">{{ arrivalWord(a) }}</span>
+
+          <div v-else class="feed-view">
+            <header class="tl-head pd-legend"><b>Timeline</b><span class="count pd-readout" data-test="timeline-count">{{ countText }}</span></header>
+            <div ref="list" class="list" @scroll="onScroll">
+              <div v-if="!count && !timeline.arrivals.length" class="item"><EmptyBoard label="No pastes yet" data-test="empty-timeline" /></div>
+              <div v-for="(e, i) in oldestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
+                <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(oldestFirst, i)" :number="i + 1" :devices="Object.keys(names)" @open="viewing = $event" @retry="retry" />
+              </div>
+              <div v-for="a in timeline.arrivals" :key="`a-${a.id}`" class="item">
+                <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
+                  <span class="arr-name">{{ a.name }}</span>
+                  <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
+                  <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'default'" />
+                  <span class="arr-word pd-readout">{{ arrivalWord(a) }}</span>
+                </div>
               </div>
             </div>
-            <div v-for="(e, i) in newestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
-              <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(newestFirst, i)" :number="count - i" :devices="Object.keys(names)" @open="viewing = $event" @retry="retry" />
-            </div>
           </div>
-        </section>
-      </div>
 
-      <StatusToast :text="notice" data-test="room-notice" />
-    </section>
-
-    <!-- Expanded: the timeline beside the board, oldest first, pinned to the end -->
-    <section v-if="expanded" class="timeline-col" aria-label="Timeline">
-      <header class="tl-head pd-legend pd-via-start"><b>Timeline</b><span class="count pd-readout" data-test="timeline-count">{{ countText }}</span></header>
-      <div ref="list" class="list" @scroll="onScroll">
-        <EmptyBoard v-if="!count && !timeline.arrivals.length" label="No pastes yet" data-test="empty-timeline" />
-        <div v-for="(e, i) in oldestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
-          <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(oldestFirst, i)" :number="i + 1" :devices="Object.keys(names)" @open="viewing = $event" @retry="retry" />
-        </div>
-        <div v-for="a in arrivalsShown" :key="`a-${a.id}`" class="item">
-          <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
-            <span class="arr-name">{{ a.name }}</span>
-            <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
-            <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'default'" />
-            <span class="arr-word pd-readout">{{ arrivalWord(a) }}</span>
+          <div class="composer-wrap">
+            <StatusToast :text="notice" data-test="room-notice" />
+            <!-- One composer for both layouts, so the draft survives a resize or a reconnect -->
+            <Composer v-if="showComposer" class="composer-slot" :send="sendPaste" :blocked="blocked" :status="composerStatus"
+              :status-action="composerAction" @status-action="pick('everyone')" @sent="onSent" />
           </div>
         </div>
       </div>
     </section>
 
-    <!-- One composer for both layouts (placed by the grid), so the draft survives a resize or a reconnect -->
-    <Composer v-if="showComposer" class="composer-slot" :send="sendPaste" :blocked="blocked" :status="composerStatus"
-      :status-action="composerAction" @status-action="pick('everyone')" @sent="onSent" />
-
-
-    <div v-if="showAdd" class="scrim" @click.self="showAdd = false">
-      <div class="dialog" role="dialog" aria-label="Add a device" data-test="add-dialog">
+    <div v-if="showAdd" class="scrim" @click.self="closeAdd">
+      <div class="dialog pd-cut" role="dialog" aria-modal="true" aria-label="Add a device" data-test="add-dialog">
         <MountHoles />
-        <button type="button" class="icon-btn close" aria-label="Close" @click="showAdd = false"><PIcon name="x" :size="20" /></button>
+        <button ref="addClose" type="button" class="icon-btn close" aria-label="Close" @click="closeAdd"><PIcon name="x" :size="20" /></button>
         <Pairing :code="code" small />
       </div>
+    </div>
+
+    <!-- The whole board: a panel on wide screens, a bottom sheet on phones -->
+    <div v-if="showBoard" class="scrim board-scrim" @click.self="closeBoard">
+      <section class="board-sheet pd-pads pd-cut" :class="{ 'pd-cut-open-bottom': !expanded }" role="dialog" aria-modal="true" aria-label="The board" data-test="board-panel">
+        <header class="board-head pd-legend">
+          <b>Board</b>
+          <button ref="boardClose" type="button" class="icon-btn" aria-label="Close" data-test="board-close" @click="closeBoard"><PIcon name="x" :size="20" /></button>
+        </header>
+        <div class="board-box" :style="{ width: `${boardBox.w}px`, height: `${boardBox.h}px` }">
+          <RoomStage :devices="devices" :self-name="deviceName" :code="code" :recipient="recipient" :items="timeline.items"
+            :arrivals="timeline.arrivals" :width="boardBox.w" :height="boardBox.h" :dense="!expanded" :offline="offline"
+            @pick="pick" @focus="fromBoard" />
+        </div>
+      </section>
     </div>
 
     <div v-if="viewingFile" class="viewer" role="dialog" aria-label="Image viewer" data-test="viewer" @click.self="viewing = null">
@@ -129,11 +109,13 @@
 
 <script lang="ts">
 /**
- * The room: header (the four words, a status line, add a device, settings, leave),
- * the circuit board (who is here, how each is linked, what is moving, and the
- * recipient radiogroup), the timeline (a bottom sheet on compact, a column from
- * 840 px), the composer, the add-a-device dialog, the image viewer, and the
- * connection banner with Try now.
+ * The room, feed first: header (the four words, a status line, add a device,
+ * settings, leave), the connection banner with Try now, the feed (oldest first,
+ * pinned to the end) with the composer under it, and the board shrunk beside it:
+ * a rail on the left from 840 px, a one-row strip under the header below that
+ * (RoomStrip: who is here, the recipient radiogroup, each link's health). The
+ * whole board (RoomStage) opens as a panel (wide) or a bottom sheet (phone).
+ * An empty room shows the pairing card where the feed will be.
  *
  * Props: `code`, `session` (RoomSession), `timeline` (the store; App feeds it
  * received pastes and arrivals), `deviceName`, `canPost`. Emits `leave` and `settings`.
@@ -146,6 +128,7 @@ import PasteCard from "../ui/PasteCard.vue";
 import Composer from "../ui/Composer.vue";
 import Pairing from "../ui/Pairing.vue";
 import RoomStage from "./room/RoomStage.vue";
+import RoomStrip from "./room/RoomStrip.vue";
 import BoardMeter from "../ui/board/BoardMeter.vue";
 import EmptyBoard from "../ui/board/EmptyBoard.vue";
 import Led, { type LedState } from "../ui/board/Led.vue";
@@ -154,19 +137,17 @@ import StatusToast from "../ui/board/StatusToast.vue";
 import { pad } from "../ui/board/readout";
 import type { IconName } from "../ui/icons";
 import { relativeTime } from "../ui/delivery";
-import { devicesOf, outgoingFor, statusLine, type StageDevice } from "./room/roomModel";
+import { devicesOf, statusLine, type StageDevice } from "./room/roomModel";
 import type { ListedFilePaste, ListedPaste, Paste, SendResult } from "../pastes/types";
 import type { RoomSession } from "../room/session";
 import type { Timeline } from "../timeline/timeline";
 import type { Arrival, TimelineEntry } from "../timeline/types";
 
-type Detent = "peek" | "mid" | "full";
-const DETENTS: Detent[] = ["peek", "mid", "full"];
-const PEEK = 68;
-const RAIL = 64;
+/** The wide layout's rail column, and the width its drawing gets inside the padding. */
+const RAIL_COL = 280;
+const RAIL_INNER = RAIL_COL - 32;
 /** Used until the layout has been measured (and in tests, where nothing is). */
-const FALLBACK = { w: 360, h: 420 };
-const KIND_WORD = { text: "text", code: "code", image: "a photo", file: "a file" } as const;
+const FALLBACK = { w: 1024, h: 720 };
 
 /** A listed paste as it goes over the wire: without this device's blob URL. */
 function toPaste(p: ListedPaste): Paste {
@@ -177,7 +158,7 @@ function toPaste(p: ListedPaste): Paste {
 }
 
 export default defineComponent({
-  components: { BoardMeter, Composer, EmptyBoard, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, StatusToast },
+  components: { BoardMeter, Composer, EmptyBoard, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusToast },
   props: {
     code: { type: String, required: true },
     session: { type: Object as PropType<RoomSession>, required: true },
@@ -186,15 +167,15 @@ export default defineComponent({
     canPost: { type: Boolean, default: true },
   },
   emits: ["leave", "settings"],
+  setup: () => ({ RAIL_INNER }),
   data: () => ({
     width: 0,
-    wrapW: 0,
-    wrapH: 0,
+    height: 0,
     now: Date.now(),
-    detent: "mid" as Detent,
-    dragY: null as number | null,
-    drag: { y0: 0, off0: 0, lastY: 0, lastT: 0, v: 0, moved: 0 },
     showAdd: false,
+    showBoard: false,
+    /** The control that opened the add dialog or the board, to give focus back to. */
+    opener: null as HTMLElement | null,
     viewing: null as TimelineEntry | null,
     lit: null as string | null,
     atBottom: true,
@@ -229,6 +210,13 @@ export default defineComponent({
     },
     countText(): string {
       return pad(this.count);
+    },
+    /** Empty room: the pairing card takes the feed's place until a device joins or a paste lands. */
+    pairing(): boolean {
+      return this.alone && !this.count && !this.timeline.arrivals.length;
+    },
+    stripProps(): { devices: StageDevice[]; selfName: string; recipient: string; items: TimelineEntry[]; arrivals: Arrival[]; offline: boolean } {
+      return { devices: this.devices, selfName: this.deviceName, recipient: this.recipient, items: this.timeline.items, arrivals: this.timeline.arrivals, offline: this.offline };
     },
     /** The header LED: the room's connection, then how the devices are linked. */
     led(): LedState {
@@ -296,28 +284,8 @@ export default defineComponent({
     composerAction(): string {
       return this.recipientGone ? "Send to everyone" : "";
     },
-    newestFirst(): TimelineEntry[] {
-      return this.timeline.items;
-    },
     oldestFirst(): TimelineEntry[] {
       return [...this.timeline.items].reverse();
-    },
-    arrivalsShown(): Arrival[] {
-      return this.timeline.arrivals;
-    },
-    latestLine(): string {
-      const e = this.timeline.items[0];
-      if (!e) return "Nothing yet";
-      const who = e.from === "me" ? "You" : e.fromName;
-      return `${who} sent ${KIND_WORD[e.paste.paste_type]} · ${relativeTime(e.at, this.now)}`;
-    },
-    /** Per device on the rail: 0–4 lit steps of your newest paste still going to it. */
-    railSteps(): Record<string, number> {
-      const out: Record<string, number> = {};
-      for (const [id, o] of Object.entries(outgoingFor(this.timeline.items, {}))) {
-        out[id] = o.state === "failed" ? 0 : Math.min(3, Math.floor(o.progress * 4));
-      }
-      return out;
     },
     viewingFile(): ListedFilePaste | null {
       const p = this.viewing?.paste;
@@ -326,48 +294,23 @@ export default defineComponent({
     viewingTime(): string {
       return this.viewing ? relativeTime(this.viewing.at, this.now) : "";
     },
-    detentHeights(): Record<Detent, number> {
-      const h = this.wrapH || FALLBACK.h;
-      const mid = Math.round(Math.min(Math.max(h * 0.36, 190), 380, h - 340));
-      return { peek: PEEK, mid: Math.max(PEEK + 40, mid), full: Math.max(PEEK, h - RAIL) };
-    },
-    /** The box the board is laid out in. Compact: the space above the sheet at its middle stop. */
-    box(): { w: number; h: number } {
-      const w = this.wrapW || FALLBACK.w;
-      const h = this.wrapH || FALLBACK.h;
-      if (this.expanded) return { w, h: Math.max(0, h - 52) };
-      const base = this.alone ? (this.count ? PEEK : 0) : this.detentHeights.mid;
-      return { w, h: Math.max(0, h - base) };
-    },
-    shown(): Detent {
-      return this.alone || !this.count ? "peek" : this.detent;
-    },
-    tucked(): boolean {
-      return !this.expanded && !this.alone && this.shown === "full";
-    },
-    layerStyle(): Record<string, string> {
-      if (this.expanded || this.alone) return {};
-      if (this.shown === "peek") return { transform: `translateY(${Math.round(((this.wrapH || FALLBACK.h) - PEEK - this.box.h) / 2)}px)` };
-      return {};
-    },
-    sheetOffset(): number {
-      if (this.dragY !== null) return this.dragY;
-      return this.detentHeights.full - this.detentHeights[this.shown];
-    },
-    sheetStyle(): Record<string, string> {
-      return { height: `${this.detentHeights.full}px`, transform: `translateY(${this.sheetOffset}px)` };
+    /** The whole board's drawing: a panel up to 820 × 540 (wide), or a sheet two thirds of the screen tall (phone). */
+    boardBox(): { w: number; h: number } {
+      const w = this.width || FALLBACK.w;
+      const h = this.height || FALLBACK.h;
+      if (this.expanded) return { w: Math.max(0, Math.min(w - 64, 820)), h: Math.max(0, Math.min(h - 140, 540)) };
+      return { w, h: Math.max(0, Math.round(Math.min(h * 0.66, 560)) - 52) };
     },
   },
   watch: {
     count() {
-      if (this.expanded && this.atBottom) this.$nextTick(() => this.toEnd());
-      if (!this.expanded) this.$nextTick(() => (this.$refs.list as HTMLElement | undefined)?.scrollTo?.({ top: 0 }));
+      if (this.atBottom) this.$nextTick(() => this.toEnd());
+    },
+    pairing(now: boolean) {
+      if (!now) this.$nextTick(() => this.toEnd());
     },
     expanded() {
-      this.$nextTick(() => {
-        this.observe();
-        this.toEnd();
-      });
+      this.$nextTick(() => this.toEnd());
     },
     "session.state.room.status": {
       handler(status: string) {
@@ -381,17 +324,16 @@ export default defineComponent({
     if (typeof ResizeObserver !== "undefined") {
       this.observer = new ResizeObserver((entries) => {
         for (const entry of entries) {
-          if (entry.target === this.$refs.root) this.width = entry.contentRect.width;
-          if (entry.target === this.$refs.wrap) {
-            this.wrapW = entry.contentRect.width;
-            this.wrapH = entry.contentRect.height;
-          }
+          this.width = entry.contentRect.width;
+          this.height = entry.contentRect.height;
         }
       });
+      const root = this.$refs.root as HTMLElement | undefined;
+      if (root) this.observer.observe(root);
     } else {
       this.width = window.innerWidth;
+      this.height = window.innerHeight;
     }
-    this.observe();
     this.clock = setInterval(() => (this.now = Date.now()), 15_000);
     document.addEventListener("keydown", this.onKey);
     this.$nextTick(() => this.toEnd());
@@ -410,20 +352,47 @@ export default defineComponent({
       }, ms);
       this.timers.push(t);
     },
-    observe() {
-      this.observer?.disconnect();
-      const root = this.$refs.root as HTMLElement | undefined;
-      const wrap = this.$refs.wrap as HTMLElement | undefined;
-      if (root) this.observer?.observe(root);
-      if (wrap) this.observer?.observe(wrap);
-    },
+    /** Escape closes the top-most thing that is open, from anywhere. */
     onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
       if (this.viewing) this.viewing = null;
-      else if (this.showAdd) this.showAdd = false;
+      else if (this.showBoard) this.closeBoard();
+      else if (this.showAdd) this.closeAdd();
     },
-    initial(name: string): string {
-      return [...new Intl.Segmenter().segment(name.trim())][0]?.segment.toLocaleUpperCase() ?? "?";
+    remember() {
+      this.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    },
+    /** Give focus back to whatever opened the dialog (or the same control, if the layout swapped it). */
+    restore(fallback: string) {
+      const opener = this.opener;
+      this.opener = null;
+      this.$nextTick(() => {
+        if (opener?.isConnected) opener.focus();
+        else (this.$el as HTMLElement).querySelector<HTMLElement>(fallback)?.focus();
+      });
+    },
+    openAdd() {
+      this.remember();
+      this.showAdd = true;
+      this.$nextTick(() => (this.$refs.addClose as HTMLElement | undefined)?.focus());
+    },
+    closeAdd() {
+      this.showAdd = false;
+      this.restore("[data-test=add-device]");
+    },
+    openBoard() {
+      this.remember();
+      this.showBoard = true;
+      this.$nextTick(() => (this.$refs.boardClose as HTMLElement | undefined)?.focus());
+    },
+    closeBoard() {
+      this.showBoard = false;
+      this.restore("[data-test=open-board]");
+    },
+    /** A marker on the full board was tapped: close it and show that paste in the feed. */
+    fromBoard(id: string) {
+      this.closeBoard();
+      this.focusPaste(id);
     },
     pick(id: string) {
       this.recipient = id;
@@ -483,8 +452,7 @@ export default defineComponent({
       return e.from === prev.from && Math.abs(e.at - prev.at) < 5 * 60_000;
     },
     onSent() {
-      if (!this.expanded && this.detent === "full") this.detent = "mid";
-      if (this.expanded) this.$nextTick(() => this.toEnd());
+      this.$nextTick(() => this.toEnd());
     },
     onScroll() {
       const el = this.$refs.list as HTMLElement | undefined;
@@ -492,11 +460,9 @@ export default defineComponent({
     },
     toEnd() {
       const el = this.$refs.list as HTMLElement | undefined;
-      if (!el?.scrollTo) return;
-      el.scrollTo({ top: this.expanded ? el.scrollHeight : 0 });
+      el?.scrollTo?.({ top: el.scrollHeight });
     },
     focusPaste(id: string) {
-      if (!this.expanded && this.detent === "peek") this.detent = "mid";
       this.lit = id;
       this.$nextTick(() => {
         const el = (this.$refs.list as HTMLElement | undefined)?.querySelector(`[data-paste="${CSS.escape(id)}"]`);
@@ -506,71 +472,22 @@ export default defineComponent({
         if (this.lit === id) this.lit = null;
       });
     },
-    // ---------- Sheet ----------
-    cycle() {
-      if (this.alone) return;
-      this.detent = this.detent === "mid" ? "full" : "mid";
-    },
-    nudge(by: number) {
-      if (this.alone) return;
-      const i = DETENTS.indexOf(this.detent) + by;
-      this.detent = DETENTS[Math.min(2, Math.max(0, i))]!;
-    },
-    dragStart(e: PointerEvent) {
-      if (this.alone) return;
-      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-      this.drag = { y0: e.clientY, off0: this.sheetOffset, lastY: e.clientY, lastT: e.timeStamp, v: 0, moved: 0 };
-      this.dragY = this.sheetOffset;
-    },
-    dragMove(e: PointerEvent) {
-      if (this.dragY === null) return;
-      const dy = e.clientY - this.drag.y0;
-      const max = this.detentHeights.full - PEEK;
-      let off = this.drag.off0 + dy;
-      // Rubber band past the ends (direct manipulation, not decoration).
-      if (off < 0) off = off / 3;
-      if (off > max) off = max + (off - max) / 3;
-      const dt = Math.max(1, e.timeStamp - this.drag.lastT);
-      this.drag.v = (e.clientY - this.drag.lastY) / dt;
-      this.drag.lastY = e.clientY;
-      this.drag.lastT = e.timeStamp;
-      this.drag.moved = Math.max(this.drag.moved, Math.abs(dy));
-      this.dragY = off;
-    },
-    dragEnd() {
-      if (this.dragY === null) return;
-      const off = this.dragY;
-      this.dragY = null;
-      if (this.drag.moved < 6) {
-        this.cycle();
-        return;
-      }
-      // Project where a flick would come to rest, then pick the nearest stop.
-      const shown = this.detentHeights.full - (off + this.drag.v * 180);
-      let best: Detent = "mid";
-      for (const d of DETENTS) if (Math.abs(this.detentHeights[d] - shown) < Math.abs(this.detentHeights[best] - shown)) best = d;
-      this.detent = best;
-    },
   },
 });
 </script>
 
 <style scoped>
 .room {
-  container: room / inline-size;
   height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: flex;
   position: relative;
   overflow: hidden;
   background: var(--pd-color-bg);
   color: var(--pd-color-text);
   font-family: var(--pd-font-ui);
 }
-.board-col {
-  grid-column: 1;
-  grid-row: 1;
+.feed-room {
+  flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -684,140 +601,91 @@ export default defineComponent({
   white-space: nowrap;
 }
 
-/* ---------- Board area ---------- */
-.wrap {
+/* ---------- Feed first ---------- */
+.feed-body {
   flex: 1;
   min-height: 0;
-  position: relative;
-}
-.layer {
-  position: absolute;
-  inset: 0;
-  transform-origin: 50% 0;
-  transition: transform var(--pd-motion-long, 300ms) var(--pd-motion-ease-standard, ease);
-}
-.layer.tucked {
-  visibility: hidden;
-}
-.rail {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 64px;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 var(--pd-size-margin, 16px);
-  overflow-x: auto;
-  scrollbar-width: none;
-  z-index: 2;
 }
-.tile {
-  position: relative;
-  width: 44px;
-  height: 44px;
+.rail-col {
+  width: 280px;
   flex: none;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid var(--pd-color-border-strong);
-  background: var(--pd-color-surface);
-  color: var(--pd-color-text);
-  font-family: var(--pd-font-display);
-  font-weight: 700;
-  cursor: pointer;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 24px;
+  border-right: 1px solid var(--pd-color-border-strong);
+  scrollbar-width: thin;
 }
-.tile.on {
-  background: var(--pd-color-surface-inverse);
-  color: var(--pd-color-on-inverse);
-  border-color: var(--pd-color-surface-inverse);
-}
-.tile.waiting {
-  border-style: dashed;
-}
-.tile.bad {
-  border-color: var(--pd-color-danger);
-}
-.tile-steps {
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: 3px;
-  display: flex;
-  gap: 2px;
-}
-.tile-steps i {
+.feed-main {
   flex: 1;
-  height: 3px;
-  background: var(--pd-color-border);
-}
-.tile-steps i.on {
-  background: currentColor;
-}
-
-/* ---------- Sheet (compact) ---------- */
-.sheet {
-  --legend-bg: var(--pd-color-surface-overlay);
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  background: var(--pd-color-surface-overlay);
-  border-top: 1px solid var(--pd-color-border-strong);
-  transition: transform var(--pd-motion-long, 300ms) var(--pd-motion-ease-enter, ease-out);
-}
-.sheet.dragging {
-  transition: none;
-}
-.handle {
-  flex: none;
-  height: 68px;
-  padding: 8px var(--pd-size-margin, 16px) 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  border-bottom: 1px solid var(--pd-color-border-subtle);
-}
-.handle:focus-visible {
-  outline: 2px solid var(--pd-color-focus);
-  outline-offset: -2px;
-}
-/* The grabber is a strip of edge pads (15). */
-.grabber {
-  align-self: center;
-  width: 46px;
-  height: 6px;
-  margin-top: 4px;
-  background: repeating-linear-gradient(90deg, var(--pd-color-text-muted) 0 6px, transparent 6px 10px);
-}
-.sheet-head {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.feed-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tl-head {
+  flex: none;
+  width: 100%;
+  max-width: calc(720px + 2 * var(--pd-size-margin, 16px));
+  margin-inline: auto;
+  padding: 12px var(--pd-size-margin, 16px) 4px;
+}
+.tl-head::before {
+  left: var(--pd-size-margin, 16px);
+  right: var(--pd-size-margin, 16px);
 }
 .count {
   font-family: var(--pd-font-display);
   font-size: var(--pd-type-caption-size, 12px);
   font-weight: 700;
   padding: 0 6px;
+  margin-left: 6px;
   border: 1px solid var(--pd-color-border);
   color: var(--pd-color-text-secondary);
 }
-.latest {
-  margin-left: auto;
-  padding-left: 6px;
-  font-size: var(--pd-type-footnote-size, 13px);
-  color: var(--pd-color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
+.pair-slot {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  padding: 16px var(--pd-size-margin, 16px);
+}
+.pair-card {
+  position: relative;
+  margin: auto;
+  width: 100%;
+  max-width: 720px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
+  padding-top: 20px;
+}
+.pair-ref {
+  position: absolute;
+  top: 8px;
+  left: 28px;
+  font-family: var(--pd-font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--pd-color-text-muted);
+}
+.composer-wrap {
+  flex: none;
+  position: relative;
+  width: 100%;
+}
+/* The toast sits on the composer's top edge, over the end of the feed. */
+.composer-wrap :deep(.toast-host) {
+  bottom: 100%;
+}
+.expanded .composer-wrap {
+  max-width: calc(720px + 2 * var(--pd-size-margin, 16px));
+  margin-inline: auto;
 }
 .list {
   flex: 1;
@@ -871,45 +739,19 @@ export default defineComponent({
 .arrival.failed .arr-word {
   color: var(--pd-color-danger);
 }
-.composer-slot {
-  grid-column: 1;
-  grid-row: 2;
-  position: relative;
-  z-index: 6;
-}
-.expanded {
-  grid-template-columns: minmax(0, 1fr) clamp(380px, 38%, 520px);
-}
-.expanded .board-col {
-  grid-row: 1 / span 2;
-}
-.expanded .composer-slot {
-  grid-column: 2;
-  border-left: 1px solid var(--pd-color-border-strong);
-}
-
-/* ---------- Expanded ---------- */
-.timeline-col {
-  grid-column: 2;
-  grid-row: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--pd-color-bg);
-  border-left: 1px solid var(--pd-color-border-strong);
-}
-.tl-head {
-  padding: 16px var(--pd-size-margin, 16px);
-}
-.timeline-col .list > :first-child {
+.list > :first-child {
   margin-top: auto;
 }
 .expanded .bar {
-  padding: 24px 24px 0 32px;
+  padding: 20px 24px 14px 32px;
+  border-bottom: 1px solid var(--pd-color-border-strong);
 }
 .expanded .words {
   font-size: calc(var(--pd-type-title-size, 22px) * 1.25);
   line-height: 1.2;
+}
+.expanded .banner {
+  margin-top: 8px;
 }
 
 /* ---------- Overlays ---------- */
@@ -934,6 +776,52 @@ export default defineComponent({
   top: 4px;
   right: 4px;
   z-index: 1;
+}
+.board-scrim {
+  padding: 24px;
+}
+.compact .board-scrim {
+  place-items: end stretch;
+  padding: 0;
+}
+.board-sheet {
+  --legend-bg: var(--pd-color-bg);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--pd-color-bg);
+  border: 1px solid var(--pd-color-border-strong);
+  animation: drop-in var(--pd-motion-medium, 200ms) var(--pd-motion-ease-enter, ease-out);
+}
+.compact .board-sheet {
+  border-width: 1px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  animation-name: rise;
+}
+.board-head {
+  height: 52px;
+  padding: 0 4px 0 0;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--pd-color-border-subtle);
+}
+.board-head::before {
+  right: 52px;
+}
+.board-box {
+  position: relative;
+  overflow: hidden;
+}
+@keyframes drop-in {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
 }
 .viewer {
   position: absolute;
@@ -982,15 +870,9 @@ export default defineComponent({
   cursor: pointer;
 }
 
-@container room (max-width: 360px) {
-  .latest {
-    display: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .layer,
-  .sheet {
-    transition: none;
+  .board-sheet {
+    animation: none;
   }
 }
 </style>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityOf, devicesOf, incomingFor, litSteps, outgoingFor, statusLine } from "./roomModel";
+import { activityOf, chipsFor, deliveryStatesOf, devicesOf, incomingFor, justLanded, litSteps, outgoingFor, statusLine, stepsAlong, terseWord, withGhosts } from "./roomModel";
 import type { ListedPaste } from "../../pastes/types";
 import type { Arrival, Delivery, TimelineEntry } from "../../timeline/types";
 
@@ -109,5 +109,76 @@ describe("statusLine", () => {
 		expect(statusLine({ ...base, status: "refused", refusal: "not-allowed" }, [])).toBe("This site can't open rooms");
 		expect(statusLine({ ...base, status: "connecting" }, [])).toBe("Connecting…");
 		expect(statusLine({ ...base, status: "full" }, [])).toBe("Room full · 8 devices max");
+	});
+});
+
+describe("withGhosts", () => {
+	const a = { id: "a", name: "A", link: "direct" as const };
+	const b = { id: "b", name: "B", link: "direct" as const };
+	it("puts a device that left back where it was, marked gone", () => {
+		expect(withGhosts([b], [{ device: a, index: 0 }]).map((m) => [m.device.id, m.gone])).toEqual([["a", true], ["b", false]]);
+	});
+	it("drops a ghost that came back", () => {
+		expect(withGhosts([a], [{ device: a, index: 0 }])).toHaveLength(1);
+	});
+});
+
+describe("chipsFor", () => {
+	const phone = { id: "a", name: "Phone", link: "direct" as const };
+	const mac = { id: "b", name: "Mac", link: "relayed" as const };
+	const members = [{ device: phone, gone: false }, { device: mac, gone: false }];
+
+	it("gives each device a reference, an LED and a short state", () => {
+		const chips = chipsFor(members, "everyone", [own("p", { a: d("sending", 42) })], [], {});
+		expect(chips.map((c) => [c.ref, c.led, c.terse])).toEqual([["D1", "live", "↑42%"], ["D2", "relay", "RELAY"]]);
+	});
+
+	it("dims the devices you are not sending to, unless they are busy", () => {
+		const chips = chipsFor(members, "b", [], [arrival({ from: "a", received: 10 })], {});
+		expect(chips.map((c) => [c.chosen, c.dim])).toEqual([[false, false], [true, false]]);
+		expect(chipsFor(members, "b", [], [], {})[0]!.dim).toBe(true);
+	});
+
+	it("marks a device that left", () => {
+		const [chip] = chipsFor([{ device: phone, gone: true }], "everyone", [], [], {});
+		expect(chip).toMatchObject({ gone: true, terse: "LEFT", dim: false });
+	});
+});
+
+describe("terseWord", () => {
+	const dev = { id: "a", name: "A", link: "direct" as const };
+	const act = (word: string) => ({ ...activityOf(dev, false, undefined, undefined), word });
+	it("shortens the state for the phone strip", () => {
+		expect(terseWord(act("SENDING 42%"), dev, false)).toBe("↑42%");
+		expect(terseWord(act("RECEIVING 7%"), dev, false)).toBe("↓7%");
+		expect(terseWord(act("CONNECTING"), { ...dev, link: "connecting" }, false)).toBe("JOINING");
+		expect(terseWord(act("CAN'T CONNECT"), { ...dev, link: "cant-connect" }, false)).toBe("NO LINK");
+		expect(terseWord(act("LEFT EARLY"), dev, true)).toBe("LEFT");
+		expect(terseWord(act("SENT"), dev, false)).toBe("SENT");
+	});
+});
+
+describe("stepsAlong", () => {
+	const line = [{ x: 0, y: 0 }, { x: 100, y: 0 }];
+	const base = activityOf({ id: "a", name: "A", link: "direct" }, false, undefined, undefined);
+	it("cuts a trace into steps and lights the share that is through", () => {
+		const steps = stepsAlong(line, 10, { ...base, t: 0.5, dir: "out" }, null);
+		expect(steps).toHaveLength(10);
+		expect(steps.filter((s) => s.lit)).toHaveLength(5);
+		expect(steps[0]!.lit).toBe(true);
+	});
+	it("lights from the far end when receiving, and dashes past a via", () => {
+		const steps = stepsAlong(line, 10, { ...base, t: 0.2, dir: "in" }, 50);
+		expect(steps.map((s) => s.lit).lastIndexOf(true)).toBe(9);
+		expect(steps.filter((s) => s.under)).toHaveLength(5);
+	});
+});
+
+describe("deliveryStatesOf and justLanded", () => {
+	it("spots the moment a paste reaches a device", () => {
+		const before = deliveryStatesOf([own("p", { a: d("sending", 10), b: d("sent", 100) })]);
+		const now = deliveryStatesOf([own("p", { a: d("sent", 100), b: d("sent", 100) })]);
+		expect(justLanded(now, before)).toEqual(["p:a"]);
+		expect(justLanded(now, {})).toEqual([]);
 	});
 });

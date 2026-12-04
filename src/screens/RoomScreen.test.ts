@@ -92,10 +92,27 @@ describe("RoomScreen: header", () => {
 		expect(wrapper.emitted("settings")).toHaveLength(1);
 	});
 
-	it("shows how to add a device in the empty room", () => {
-		const { wrapper } = setup();
-		expect(wrapper.find("[data-test=stage] [data-test=pairing]").exists()).toBe(true);
+	it("shows how to add a device where the feed will be in the empty room, until a device joins", async () => {
+		const session = fakeSession();
+		const { wrapper } = setup(session);
+		expect(wrapper.find("[data-test=room-pairing] [data-test=pairing]").exists()).toBe(true);
 		expect(wrapper.find("[data-test=room-status]").text()).toBe("Live Just you so far");
+		expect(wrapper.find("[data-test=add-device]").exists()).toBe(false);
+
+		phoneAndMac(session);
+		await flushPromises();
+		expect(wrapper.find("[data-test=room-pairing]").exists()).toBe(false);
+		expect(wrapper.find("[data-test=empty-timeline]").exists()).toBe(true);
+	});
+
+	it("keeps the feed once something arrived, even alone, with pairing in the header", async () => {
+		const { wrapper, timeline } = setup();
+		timeline.addReceived({ id: "t", paste_type: "text", text_content: "still here", live_paste: true }, "a", "Phone");
+		await flushPromises();
+		expect(wrapper.find("[data-test=room-pairing]").exists()).toBe(false);
+		expect(wrapper.text()).toContain("still here");
+		await wrapper.find("[data-test=add-device]").trigger("click");
+		expect(wrapper.find("[data-test=add-dialog] [data-test=pairing]").exists()).toBe(true);
 	});
 
 	it("opens the add-a-device dialog once others are here", async () => {
@@ -122,7 +139,7 @@ describe("RoomScreen: connection", () => {
 
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/reconnecting/i);
 		expect(wrapper.find("[data-test=room-led]").attributes("data-state")).toBe("offline");
-		expect(wrapper.find("[data-test=stage]").classes()).toContain("offline");
+		expect(wrapper.find("[data-test=room-rail]").classes()).toContain("offline");
 		expect(wrapper.find("[data-test=send]").attributes("aria-label")).toBe("Reconnecting");
 		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("draft");
 
@@ -306,6 +323,59 @@ describe("RoomScreen: timeline", () => {
 });
 
 describe("RoomScreen: layout", () => {
+	const resize = async (wrapper: ReturnType<typeof setup>["wrapper"], width: number) => {
+		(wrapper.vm as unknown as { width: number }).width = width;
+		await flushPromises();
+	};
+
+	it("puts the devices in a rail beside the feed on wide screens, and in a strip under the header on phones", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper } = setup(session);
+
+		await resize(wrapper, 1280);
+		expect(wrapper.find("[data-test=room-rail]").exists()).toBe(true);
+		expect(wrapper.find("[data-test=room-strip]").exists()).toBe(false);
+		expect(wrapper.find("[data-test=stage]").exists()).toBe(false);
+
+		await resize(wrapper, 390);
+		expect(wrapper.find("[data-test=room-strip]").exists()).toBe(true);
+		expect(wrapper.find("[data-test=room-rail]").exists()).toBe(false);
+		expect(wrapper.findAll("[data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac"]);
+	});
+
+	it("opens the add-a-device dialog from the add slot", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper } = setup(session);
+		await wrapper.find("[data-test=add-slot]").trigger("click");
+		expect(wrapper.find("[data-test=add-dialog] [data-test=pairing]").exists()).toBe(true);
+	});
+
+	it.each([1280, 390])("opens the whole board at %ipx, picks from it, and closes with Escape back to the button", async (width) => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper } = setup(session);
+		await resize(wrapper, width);
+
+		const opener = wrapper.find("[data-test=open-board]");
+		(opener.element as HTMLElement).focus();
+		await opener.trigger("click");
+		const panel = wrapper.find("[data-test=board-panel]");
+		expect(panel.attributes("role")).toBe("dialog");
+		expect(panel.find("[data-test=stage]").exists()).toBe(true);
+
+		await panel.findAll("[data-test=peer]")[1]!.trigger("click");
+		expect(wrapper.find("[data-test=board-panel] [data-test=everyone]").attributes("aria-checked")).toBe("false");
+
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		await flushPromises();
+		expect(wrapper.find("[data-test=board-panel]").exists()).toBe(false);
+		expect(document.activeElement).toBe(wrapper.find("[data-test=open-board]").element);
+		// The pick stays: the strip or rail shows the Mac chosen.
+		expect(wrapper.findAll("[data-test=peer]")[1]!.attributes("aria-checked")).toBe("true");
+	});
+
 	it("keeps the draft when the layout switches between compact and expanded", async () => {
 		const session = fakeSession();
 		phoneAndMac(session);

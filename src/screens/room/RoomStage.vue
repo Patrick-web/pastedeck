@@ -96,14 +96,10 @@ import Pairing from "../../ui/Pairing.vue";
 import type { IconName } from "../../ui/icons";
 import type { Arrival, DeliveryState, TimelineEntry } from "../../timeline/types";
 import {
-  activityOf, incomingFor, litSteps, outgoingFor, pointAtDist, polyLength, shortName, subPath, svgPoints,
-  type Activity, type MarkerState, type Outgoing, type Point, type StageDevice,
+  activityOf, deliveryStatesOf, incomingFor, justLanded, litSteps, outgoingFor, pointAtDist, polyLength, shortName, subPath, svgPoints, withGhosts,
+  type Activity, type Ghost, type MarkerState, type Member, type Outgoing, type Point, type StageDevice,
 } from "./roomModel";
 
-interface Ghost {
-  device: StageDevice;
-  index: number;
-}
 interface Slot {
   c: -1 | 0 | 1;
   r: -1 | 0 | 1;
@@ -206,12 +202,8 @@ export default defineComponent({
     recipientName(): string {
       return this.devices.find((d) => d.id === this.recipient)?.name ?? "all";
     },
-    members(): Array<{ device: StageDevice; gone: boolean }> {
-      const list = this.devices.map((device) => ({ device, gone: false }));
-      for (const g of [...this.ghosts].sort((x, y) => x.index - y.index)) {
-        if (!list.some((m) => m.device.id === g.device.id)) list.splice(Math.min(g.index, list.length), 0, { device: g.device, gone: true });
-      }
-      return list.slice(0, 8);
+    members(): Member[] {
+      return withGhosts(this.devices, this.ghosts);
     },
     tall(): boolean {
       return this.height > this.width * 1.15;
@@ -312,12 +304,7 @@ export default defineComponent({
       });
     },
     deliveryStates(): Record<string, DeliveryState> {
-      const states: Record<string, DeliveryState> = {};
-      for (const p of this.items) {
-        if (p.from !== "me") continue;
-        for (const [id, d] of Object.entries(p.delivery ?? {})) states[`${p.id}:${id}`] = d.state;
-      }
-      return states;
+      return deliveryStatesOf(this.items);
     },
     arrivingIds(): string[] {
       return this.arrivals.map((a) => a.id);
@@ -341,11 +328,9 @@ export default defineComponent({
       this.relayInfo = null;
     },
     deliveryStates(now: Record<string, DeliveryState>, before: Record<string, DeliveryState>) {
-      for (const [key, state] of Object.entries(now)) {
-        if (state === "sent" && before[key] && before[key] !== "sent") {
-          this.landing[key] = Date.now();
-          this.after(900, () => delete this.landing[key]);
-        }
+      for (const key of justLanded(now, before)) {
+        this.landing[key] = Date.now();
+        this.after(900, () => delete this.landing[key]);
       }
     },
     receivedIds(now: Array<{ id: string; from: string }>, before: Array<{ id: string; from: string }>) {

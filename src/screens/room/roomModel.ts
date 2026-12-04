@@ -31,6 +31,26 @@ export function devicesOf(peers: PeerInfo[], connected: string[], relayed: strin
 	}));
 }
 
+/** A device that just left: kept on the drawing for a moment, where it was. */
+export interface Ghost {
+	device: StageDevice;
+	index: number;
+}
+
+export interface Member {
+	device: StageDevice;
+	gone: boolean;
+}
+
+/** The devices in the room, with the ones that just left back in their old places (at most 8). */
+export function withGhosts(devices: StageDevice[], ghosts: Ghost[]): Member[] {
+	const list: Member[] = devices.map((device) => ({ device, gone: false }));
+	for (const g of [...ghosts].sort((x, y) => x.index - y.index)) {
+		if (!list.some((m) => m.device.id === g.device.id)) list.splice(Math.min(g.index, list.length), 0, { device: g.device, gone: true });
+	}
+	return list.slice(0, 8);
+}
+
 export function kindIcon(type: PasteType): IconName {
 	return type;
 }
@@ -216,3 +236,89 @@ export function subPath(pts: Point[], from: number, to: number): Point[] {
 }
 
 export const svgPoints = (pts: Point[]) => pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+
+/* ---------- The strip (phone) and the rail (wide): the board shrunk beside the feed ---------- */
+
+export type ChipLed = "live" | "relay" | "connecting" | "offline";
+
+export interface ChipView {
+	id: string;
+	/** D1, D2…: the device's place in the room, as on the full board. */
+	ref: string;
+	device: StageDevice;
+	gone: boolean;
+	chosen: boolean;
+	dim: boolean;
+	act: Activity;
+	led: ChipLed;
+	/** The state in a few characters, for the phone strip: "↑42%", "SENT", "RELAY". */
+	terse: string;
+}
+
+const CHIP_LED: Record<LinkState, ChipLed> = { direct: "live", relayed: "relay", connecting: "connecting", "cant-connect": "offline" };
+
+export function terseWord(act: Activity, device: StageDevice, gone: boolean): string {
+	if (gone) return "LEFT";
+	if (act.word.startsWith("SENDING ")) return `↑${act.word.slice(8)}`;
+	if (act.word.startsWith("RECEIVING ")) return `↓${act.word.slice(10)}`;
+	if (device.link === "cant-connect") return "NO LINK";
+	if (device.link === "connecting") return "JOINING";
+	if (act.word === "RELAYED") return "RELAY";
+	if (act.word === "RECEIVE FAILED") return "FAILED";
+	return act.word;
+}
+
+/** One chip per device (and per device that just left), in join order, with what it is doing now. */
+export function chipsFor(members: Member[], recipient: string, items: TimelineEntry[], arrivals: Arrival[], landing: Record<string, number>): ChipView[] {
+	const out = outgoingFor(items, landing);
+	const inc = incomingFor(arrivals);
+	const everyone = recipient === "everyone";
+	return members.map(({ device, gone }, i) => {
+		const act = activityOf(device, gone, out[device.id], inc[device.id]);
+		const chosen = !gone && recipient === device.id;
+		return {
+			id: device.id, ref: `D${i + 1}`, device, gone, chosen,
+			dim: !gone && !everyone && !chosen && !act.busy,
+			act, led: CHIP_LED[device.link], terse: terseWord(act, device, gone),
+		};
+	});
+}
+
+export interface Step {
+	points: string;
+	lit: boolean;
+	/** Past the via on a relayed trace: the other layer, drawn dashed. */
+	under: boolean;
+}
+
+/** A trace cut into steps of about `stepLen`; a step lights only when its share of the bytes is through. */
+export function stepsAlong(pts: Point[], stepLen: number, act: Pick<Activity, "t" | "dir">, relayAt: number | null): Step[] {
+	const len = polyLength(pts);
+	const n = Math.max(2, Math.round(len / stepLen));
+	const step = len / n;
+	const gap = Math.min(1.5, step * 0.25);
+	const lit = litSteps(n, act.t);
+	const inward = act.dir === "in";
+	return Array.from({ length: n }, (_, i) => ({
+		points: svgPoints(subPath(pts, i * step + gap / 2, (i + 1) * step - gap / 2)),
+		lit: inward ? i >= n - lit : i < lit,
+		under: relayAt !== null && (i + 0.5) * step > relayAt,
+	}));
+}
+
+/** Your pastes' delivery states keyed "<paste>:<device>", to spot the moment one gets through. */
+export function deliveryStatesOf(items: TimelineEntry[]): Record<string, DeliveryState> {
+	const states: Record<string, DeliveryState> = {};
+	for (const p of items) {
+		if (p.from !== "me") continue;
+		for (const [id, d] of Object.entries(p.delivery ?? {})) states[`${p.id}:${id}`] = d.state;
+	}
+	return states;
+}
+
+/** Keys that became "sent" since `before` (not ones that were never seen). */
+export function justLanded(now: Record<string, DeliveryState>, before: Record<string, DeliveryState>): string[] {
+	return Object.entries(now)
+		.filter(([key, state]) => state === "sent" && before[key] !== undefined && before[key] !== "sent")
+		.map(([key]) => key);
+}
