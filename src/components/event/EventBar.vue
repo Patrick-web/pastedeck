@@ -73,9 +73,16 @@ const STATUS: Record<string, string> = {
   reconnecting: "Reconnecting…",
   closed: "Left the event",
   "wrong-host-link": "This host link isn't valid for this event.",
-  "not-found": "This event doesn't exist.",
+  "not-found": "This event doesn't exist, or it ended more than 30 days ago.",
   full: "This event is full. Try again later.",
   expired: "This event's resources have expired.",
+};
+
+/** Why an expired event ended, as the event said. */
+const END_REASONS: Record<string, string> = {
+  deleted: "The host deleted this event and everything in it.",
+  "timed-out": "This event's time is up: its posts and files have been deleted.",
+  "taken-down": "This event was taken down for breaking the acceptable use rules.",
 };
 
 export default defineComponent({
@@ -114,7 +121,7 @@ export default defineComponent({
       return this.state.host ? this.attendeeLink : "";
     },
     statusText(): string {
-      if (this.expired) return STATUS.expired ?? "";
+      if (this.expired) return END_REASONS[this.state.endReason ?? ""] ?? STATUS.expired ?? "";
       if (this.state.status === "refused") {
         return this.state.refusal === "not-allowed"
           ? "This site isn't allowed to open events. Open Paste Deck from its own address."

@@ -85,6 +85,21 @@ describe("parseEventServerMessage", () => {
 		expect(parseEventServerMessage(JSON.stringify({ type: "state", state: "gone", expiresAt: 9 }))).toBeNull();
 	});
 
+	it("reads why an expired event ended, on the welcome and on state changes", () => {
+		const welcome = { type: "welcome", host: false, state: "expired", expiresAt: 1, attendees: 0 };
+		for (const reason of ["deleted", "timed-out", "taken-down"]) {
+			expect(parseEventServerMessage(JSON.stringify({ ...welcome, reason }))).toEqual({ ...welcome, reason });
+			expect(parseEventServerMessage(JSON.stringify({ type: "state", state: "expired", expiresAt: 1, reason }))).toEqual({
+				type: "state",
+				state: "expired",
+				expiresAt: 1,
+				reason,
+			});
+		}
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, reason: "aliens" }))).toBeNull();
+		expect(parseEventServerMessage(JSON.stringify({ type: "state", state: "expired", expiresAt: 1, reason: 5 }))).toBeNull();
+	});
+
 	it("is null for anything malformed", () => {
 		expect(parseEventServerMessage(JSON.stringify({ type: "welcome", host: "yes", state: "live", expiresAt: 5, attendees: 2 }))).toBeNull();
 		expect(parseEventServerMessage(JSON.stringify({ type: "welcome", host: true, state: "party", expiresAt: 5, attendees: 2 }))).toBeNull();

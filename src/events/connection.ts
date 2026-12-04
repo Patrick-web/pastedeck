@@ -1,5 +1,5 @@
 import { reactive } from "vue";
-import { type EventFiles, type EventItem, type EventState, parseEventServerMessage } from "../../shared/eventMessages";
+import { type EndReason, type EventFiles, type EventItem, type EventState, parseEventServerMessage } from "../../shared/eventMessages";
 import { REFUSALS, type Refusal, type RoomSocket } from "../room/connection";
 
 export type EventStatus =
@@ -33,6 +33,8 @@ export interface EventConnectionState {
 	refusal: Refusal | null;
 	/** Reconnect attempts since the connection was last up. */
 	attempt: number;
+	/** Once expired: why the event ended, if the event said. */
+	endReason: EndReason | null;
 }
 
 /** What became of a post: the event has it ("posted"), or why not. */
@@ -118,6 +120,7 @@ export function createEventConnection({
 		files: "stored",
 		refusal: null,
 		attempt: 0,
+		endReason: null,
 	});
 	let socket: RoomSocket;
 	/** Posts waiting for the event's answer, oldest first: it answers each connection's messages in order. */
@@ -174,12 +177,14 @@ export function createEventConnection({
 					attendees: message.attendees,
 					plan: message.plan ?? "free",
 					files: message.files ?? "stored",
+					endReason: message.reason ?? null,
 				});
 				break;
 			case "state":
 				state.event = message.state;
 				state.expiresAt = message.expiresAt;
 				if (message.state === "expired") state.status = "expired";
+				if (message.reason) state.endReason = message.reason;
 				break;
 			case "count":
 				state.attendees = message.attendees;

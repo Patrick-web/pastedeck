@@ -144,6 +144,17 @@ describe("event connection", () => {
 		expect(host.state).toMatchObject({ event: "ended", expiresAt: 99, status: "connected" });
 	});
 
+	it("remembers why the event ended", () => {
+		const connection = connect();
+		socket().open();
+		say({ type: "welcome", host: false, state: "live", expiresAt: 5, attendees: 0 });
+		expect(connection.state.endReason).toBeNull();
+
+		say({ type: "state", state: "expired", expiresAt: 5, reason: "deleted" });
+
+		expect(connection.state.endReason).toBe("deleted");
+	});
+
 	it("stops for good once the event has expired", () => {
 		const connection = connect();
 		socket().open();

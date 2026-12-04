@@ -51,7 +51,7 @@ export class EventRoom extends DurableObject<EventEnv> {
 		// Only reachable through the Worker's admin route, which checks ADMIN_TOKEN.
 		if (request.method === "POST" && url.pathname === "/takedown") {
 			if (!this.store().getMeta()) return new Response("Unknown event", { status: 404 });
-			await expireEvent(this.connections(), this.store(), Date.now());
+			await expireEvent(this.connections(), this.store(), Date.now(), "taken-down");
 			return new Response("Deleted");
 		}
 		const files = FILES_PATH.exec(url.pathname);
@@ -179,7 +179,7 @@ export class EventRoom extends DurableObject<EventEnv> {
 			await this.ctx.storage.deleteAll();
 			return;
 		}
-		await expireEvent(this.connections(), this.store(), Date.now());
+		await expireEvent(this.connections(), this.store(), Date.now(), "timed-out");
 	}
 
 	/** Delete every post, file record and R2 object of this event; cancel unfinished uploads. */
