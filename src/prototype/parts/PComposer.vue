@@ -24,15 +24,15 @@
         <textarea ref="input" v-model="text" rows="1" :placeholder="placeholder" aria-label="Paste or type"
           :class="{ mono: kind === 'code' }" @focus="focused = true" @blur="focused = false" @paste="onPaste"
           @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit" @input="grow" />
-        <div v-if="text || (showRecipient && room.devices.length > 1)" class="chips">
+        <div v-if="text || (showRecipient && room && room.devices.length > 1)" class="chips">
           <button v-if="text" type="button" class="chip" @click="cycleKind" :aria-label="`Type: ${kindLabel}. Change`">
             <PIcon :name="kindIcon" :size="14" /> {{ kindLabel }}<template v-if="kind === 'code'"> · {{ languageLabel }}</template>
           </button>
-          <span v-if="showRecipient" class="chip to">To {{ recipientLabel }}</span>
+          <span v-if="showRecipient && room" class="chip to">To {{ recipientLabel }}</span>
         </div>
       </div>
 
-      <button type="submit" class="send" :disabled="!!disabledReason" :aria-label="disabledReason ?? 'Send'" :title="disabledReason ?? 'Send (⌘↵)'">
+      <button type="submit" class="send" :disabled="!!disabledReason" :aria-label="disabledReason ?? sendLabel" :title="disabledReason ?? `${sendLabel} (⌘↵)`">
         <PIcon name="send" :size="20" />
       </button>
     </div>
@@ -43,7 +43,8 @@
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
 import PIcon from "./PIcon.vue";
-import { deviceById, detectKind, formatSize, send, type PasteKind, type ProtoFile, type Room } from "../mock";
+import { deviceById, detectKind, formatSize, send, type Draft, type PasteKind, type ProtoFile, type Room } from "../mock";
+import { postBlocked, postToEvent, type ProtoEvent } from "../mock-event";
 import type { IconName } from "./icons";
 
 const KINDS: PasteKind[] = ["text", "code", "markdown"];
@@ -53,7 +54,10 @@ const ICON: Partial<Record<PasteKind, IconName>> = { text: "text", code: "code",
 export default defineComponent({
   components: { PIcon },
   props: {
-    room: { type: Object as PropType<Room>, required: true },
+    /** Exactly one of room or event. */
+    room: { type: Object as PropType<Room | null>, default: null },
+    /** Event host: posts to the event instead ("Post"). */
+    event: { type: Object as PropType<ProtoEvent | null>, default: null },
     /** Concepts that already show who you're sending to hide the "To …" chip. */
     showRecipient: { type: Boolean, default: true },
   },
@@ -75,10 +79,22 @@ export default defineComponent({
       return "Paste or type";
     },
     recipientLabel(): string {
-      return this.room.recipient === "everyone" ? "everyone" : deviceById(this.room, this.room.recipient)?.name ?? "everyone";
+      const room = this.room;
+      if (!room) return "everyone";
+      return room.recipient === "everyone" ? "everyone" : deviceById(room, room.recipient)?.name ?? "everyone";
+    },
+    sendLabel(): string {
+      return this.event ? "Post" : "Send";
     },
     disabledReason(): string | null {
+      if (this.event) {
+        if (this.event.phase === "ended") return "The event has ended. Nothing more can be posted";
+        if (!this.hasContent) return "Paste, type or add a file first";
+        const draft: Draft = { kind: "file", files: this.files };
+        return postBlocked(this.event, draft);
+      }
       if (!this.hasContent) return "Paste, type or add a file first";
+      if (!this.room) return "Not connected";
       if (this.room.banner) return "Reconnecting. Send will work again in a moment";
       if (!this.room.devices.length) return "Nobody else is here yet. Add a device first";
       return null;
@@ -139,14 +155,18 @@ export default defineComponent({
     },
     submit() {
       if (this.disabledReason) return;
+      const deliver = (draft: Draft) => {
+        if (this.event) postToEvent(this.event, draft);
+        else if (this.room) send(this.room, draft);
+      };
       if (this.files.length) {
         const images = this.files.every((f) => f.type.startsWith("image/"));
-        send(this.room, { kind: images ? "image" : "file", files: [...this.files] });
+        deliver({ kind: images ? "image" : "file", files: [...this.files] });
       }
       if (this.text.trim()) {
         const found = this.kind === "text" ? detectKind(this.text) : { kind: this.kind, language: this.language };
         const kind = found.kind === "otp" || found.kind === "link" ? found.kind : this.kind;
-        send(this.room, { kind, text: this.text, ...(found.language ? { language: found.language } : {}) });
+        deliver({ kind, text: this.text, ...(found.language ? { language: found.language } : {}) });
       }
       this.text = "";
       this.files = [];

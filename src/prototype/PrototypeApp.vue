@@ -2,13 +2,19 @@
   <div class="stage" :class="{ framed: frameSize }">
     <div class="frame" :class="frameSize ? `frame-${frameSize}` : ''" :data-skin="tokenSkin" :data-scheme="scheme"
       :style="vars">
-      <component :is="conceptComponent" :room="room" />
+      <component :is="conceptComponent" v-if="mode === 'room'" :room="room" />
+      <component :is="conceptComponent" v-else :event="event" :view="mode" />
     </div>
   </div>
 
   <!-- PROTOTYPE switcher: not part of the design -->
   <div class="proto-bar" :class="{ open: panelOpen, corner: !frameSize }" role="region" aria-label="Prototype controls">
     <div v-if="panelOpen" class="proto-panel">
+      <label>Screen
+        <select v-model="mode">
+          <option v-for="(label, key) in MODES" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </label>
       <label>Look
         <select v-model="skinChoice">
           <option value="auto">Match this device ({{ detected }})</option>
@@ -30,6 +36,7 @@
           <option value="auto">Auto</option>
           <option value="phone">Phone</option>
           <option value="tablet">Tablet</option>
+          <option value="projector">Projector (16:9)</option>
           <option value="none">Full window</option>
         </select>
       </label>
@@ -39,12 +46,25 @@
             :style="{ background: `oklch(0.62 0.17 ${h})` }" :aria-label="`Hue ${h}`" @click="hue = h"></button>
         </span>
       </label>
-      <label>Situation
+      <label v-if="mode === 'room'">Situation
         <select v-model="scenario">
           <option v-for="(label, key) in SCENARIOS" :key="key" :value="key">{{ label }}</option>
         </select>
       </label>
-      <div class="sim">
+      <label v-else>Situation
+        <select v-model="eventScenario">
+          <option v-for="(label, key) in EVENT_SCENARIOS" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </label>
+      <div v-if="mode !== 'room'" class="sim">
+        <span>Simulate</span>
+        <button type="button" @click="peopleJoin(event)">5 people join</button>
+        <button type="button" @click="peopleLeave(event)">5 people leave</button>
+        <button v-if="mode !== 'host'" type="button" @click="hostPosts(event)">Host posts something</button>
+        <button v-if="mode === 'attendee'" type="button" @click="reloadHistory(event)">Open the link again</button>
+        <button type="button" :disabled="event.phase !== 'live'" @click="endEvent(event)">Host ends the event</button>
+      </div>
+      <div v-else class="sim">
         <span>Simulate</span>
         <button type="button" @click="joinDevice(room)">A device joins</button>
         <button type="button" @click="receive(room)">Something arrives</button>
@@ -65,20 +85,25 @@
 import { defineComponent, markRaw } from "vue";
 import { cssVariables, skinTokens, type Scheme, type SkinName } from "../design/tokens";
 import { createRoom, dropConnection, joinDevice, leaveDevice, loadScenario, receive, SCENARIOS, type Scenario } from "./mock";
+import { createEvent, endEvent, EVENT_SCENARIOS, hostPosts, loadEventScenario, peopleJoin, peopleLeave, reloadHistory, type EventScenario } from "./mock-event";
 import NativeRoom from "./concepts/NativeRoom.vue";
-import TableRoom from "./concepts/TableRoom.vue";
+import NativeEvent from "./concepts/NativeEvent.vue";
 import OrbitRoom from "./concepts/OrbitRoom.vue";
+import OrbitEvent from "./concepts/OrbitEvent.vue";
 import LanesRoom from "./concepts/LanesRoom.vue";
+import LanesEvent from "./concepts/LanesEvent.vue";
 
 const CONCEPTS = {
   native: "Native",
-  table: "Signature: The table",
   orbit: "Signature: Orbit",
   lanes: "Signature: Lanes",
 } as const;
 type Concept = keyof typeof CONCEPTS;
 const ORDER = Object.keys(CONCEPTS) as Concept[];
-const COMPONENTS = { native: markRaw(NativeRoom), table: markRaw(TableRoom), orbit: markRaw(OrbitRoom), lanes: markRaw(LanesRoom) };
+const COMPONENTS = { native: markRaw(NativeRoom), orbit: markRaw(OrbitRoom), lanes: markRaw(LanesRoom) };
+const EVENT_COMPONENTS = { native: markRaw(NativeEvent), orbit: markRaw(OrbitEvent), lanes: markRaw(LanesEvent) };
+const MODES = { room: "Room", host: "Event: host", presenter: "Event: projector", attendee: "Event: attendee" } as const;
+type Mode = keyof typeof MODES;
 const HUES = [0, 30, 60, 100, 150, 190, 220, 260, 290, 330];
 
 /** The default-skin rule from guidelines/11-adaptation.md §1. */
@@ -98,18 +123,24 @@ const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T)
 };
 
 export default defineComponent({
-  setup: () => ({ CONCEPTS, SCENARIOS, HUES, joinDevice, receive, dropConnection }),
+  setup: () => ({ CONCEPTS, SCENARIOS, EVENT_SCENARIOS, MODES, HUES, joinDevice, receive, dropConnection, peopleJoin, peopleLeave, hostPosts, reloadHistory, endEvent }),
   data() {
     const room = createRoom();
     const scenario = pick<Scenario>("scenario", Object.keys(SCENARIOS) as Scenario[], "busy");
     loadScenario(room, scenario);
+    const event = createEvent();
+    const eventScenario = pick<EventScenario>("event", Object.keys(EVENT_SCENARIOS) as EventScenario[], "live");
+    loadEventScenario(event, eventScenario);
     return {
       room,
       scenario,
+      event,
+      eventScenario,
+      mode: pick<Mode>("mode", Object.keys(MODES) as Mode[], "room"),
       concept: pick<Concept>("concept", ORDER, "native"),
       skinChoice: pick("skin", ["auto", "ios", "android", "mac", "windows"] as const, "auto"),
       schemeChoice: pick("scheme", ["system", "light", "dark"] as const, "system"),
-      frameChoice: pick("frame", ["auto", "phone", "tablet", "none"] as const, "auto"),
+      frameChoice: pick("frame", ["auto", "phone", "tablet", "projector", "none"] as const, "auto"),
       hue: Number(params.get("hue") ?? 0) || 0,
       detected: detectSkin(),
       systemDark: matchMedia("(prefers-color-scheme: dark)").matches,
@@ -121,7 +152,7 @@ export default defineComponent({
   },
   computed: {
     conceptComponent(): unknown {
-      return COMPONENTS[this.concept];
+      return this.mode === "room" ? COMPONENTS[this.concept] : EVENT_COMPONENTS[this.concept];
     },
     platformSkin(): Exclude<SkinName, "signature"> {
       return this.skinChoice === "auto" ? this.detected : this.skinChoice;
@@ -132,9 +163,12 @@ export default defineComponent({
     scheme(): Scheme {
       return this.schemeChoice === "system" ? (this.systemDark ? "dark" : "light") : this.schemeChoice;
     },
-    frameSize(): "phone" | "tablet" | null {
+    frameSize(): "phone" | "tablet" | "projector" | null {
       if (this.frameChoice === "none") return null;
       if (this.frameChoice !== "auto") return this.viewport > 500 ? this.frameChoice : null;
+      // The projector view is a 16:9 screen; attendees are on phones.
+      if (this.mode === "presenter") return this.viewport > 900 ? "projector" : null;
+      if (this.mode === "attendee") return this.viewport > 600 ? "phone" : null;
       const mobile = this.platformSkin === "ios" || this.platformSkin === "android";
       return mobile && this.viewport > 600 ? "phone" : null;
     },
@@ -144,7 +178,8 @@ export default defineComponent({
     },
     conceptNote(): string {
       const look = { ios: "iOS", android: "Android", mac: "macOS", windows: "Windows" }[this.platformSkin];
-      return this.concept === "native" ? `${look} look · ${this.scheme}` : `on ${look} · ${this.scheme}`;
+      const where = this.mode === "room" ? "" : `${MODES[this.mode].replace("Event: ", "event ")} · `;
+      return this.concept === "native" ? `${where}${look} look · ${this.scheme}` : `${where}on ${look} · ${this.scheme}`;
     },
   },
   watch: {
@@ -152,6 +187,11 @@ export default defineComponent({
       loadScenario(this.room, value);
       this.sync();
     },
+    eventScenario(value: EventScenario) {
+      loadEventScenario(this.event, value);
+      this.sync();
+    },
+    mode: "sync",
     concept: "sync",
     skinChoice: "sync",
     schemeChoice: "sync",
@@ -185,6 +225,8 @@ export default defineComponent({
         frame: this.frameChoice,
         hue: String(this.hue),
         scenario: this.scenario,
+        mode: this.mode,
+        event: this.eventScenario,
       });
       history.replaceState(null, "", `?${q}`);
     },
@@ -230,6 +272,13 @@ body {
   height: min(768px, 100%);
   border-radius: 28px;
   box-shadow: 0 0 0 12px #0b0b0c, 0 30px 80px rgba(0, 0, 0, 0.5);
+}
+.frame-projector {
+  width: min(1280px, 100%, (100vh - 140px) * 16 / 9);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  box-shadow: 0 0 0 8px #0b0b0c, 0 30px 80px rgba(0, 0, 0, 0.5);
 }
 .frame * {
   box-sizing: border-box;

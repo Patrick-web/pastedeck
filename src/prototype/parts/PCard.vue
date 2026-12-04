@@ -3,7 +3,7 @@
     <header v-if="!grouped" class="head">
       <PAvatar v-if="!mine && sender" :device="sender" :size="24" />
       <span class="who">{{ mine ? "You" : sender?.name ?? "A device that left" }}</span>
-      <span v-if="mine" class="to">→ {{ toLabel }}</span>
+      <span v-if="mine && !eventRole" class="to">→ {{ toLabel }}</span>
       <span class="time">{{ time }}</span>
     </header>
 
@@ -22,7 +22,7 @@
 
       <!-- Code -->
       <div v-else-if="paste.kind === 'code'" class="code">
-        <div class="code-bar"><span class="lang">{{ languageLabel }}</span><span>{{ lineCount }} lines</span></div>
+        <div class="code-bar"><span class="lang">{{ languageLabel }}</span><span>{{ lineCount }} {{ lineCount === 1 ? "line" : "lines" }}</span></div>
         <pre><code v-html="highlighted"></code></pre>
       </div>
 
@@ -51,6 +51,12 @@
       <!-- Plain text -->
       <p v-else class="text clamp" dir="auto">{{ paste.text }}</p>
 
+      <div v-if="paste.download !== undefined" class="arriving">
+        <div class="bar"><span :style="{ transform: `scaleX(${paste.download})` }"></span></div>
+        <span>Downloading and decrypting on this device… {{ Math.round(paste.download * 100) }}%</span>
+      </div>
+      <p v-if="paste.missed" class="missed">Shared live, not kept. Only people connected at the time got it.</p>
+
       <div v-if="paste.arriving !== undefined" class="arriving">
         <div class="bar"><span :style="{ transform: `scaleX(${paste.arriving})` }"></span></div>
         <span>Arriving from {{ sender?.name }}… {{ Math.round(paste.arriving * 100) }}%</span>
@@ -66,12 +72,12 @@
           <span v-else class="mini-bar"><span :style="{ transform: `scaleX(${summary.progress})` }"></span></span>
         </span>
         <span>{{ summary.label }}</span>
-        <span class="who-got">
+        <span v-if="!eventRole" class="who-got">
           <PAvatar v-for="t in targets" :key="t.device.id" :device="t.device" :size="22" :ring="t.ring" :progress="t.progress" />
         </span>
       </div>
       <div class="actions">
-        <button v-if="failedReason" class="btn" type="button" @click="$emit('retry', paste)">Send again</button>
+        <button v-if="failedReason && !eventRole" class="btn" type="button" @click="$emit('retry', paste)">Send again</button>
         <button v-else-if="primary" class="btn" :class="{ done: copied }" type="button" @click="act">
           <PIcon :name="copied ? 'check' : primary.icon" :size="16" /> {{ copied ? "Copied" : primary.label }}
         </button>
@@ -105,32 +111,40 @@ const MarkdownView = defineComponent({
   },
 });
 
+/** Attendees don't see devices: posts come from "Host". */
+const HOST: Device = { id: "host", name: "Host", kind: "laptop", hue: 265, link: "direct" };
+
 const LANG_LABEL: Record<string, string> = { typescript: "TypeScript", python: "Python", json: "JSON", bash: "Shell", diff: "Diff" };
 
 export default defineComponent({
   components: { PAvatar, PIcon, MarkdownView },
   props: {
     paste: { type: Object as PropType<ProtoPaste>, required: true },
-    room: { type: Object as PropType<Room>, required: true },
+    /** Null for event posts. */
+    room: { type: Object as PropType<Room | null>, default: null },
+    /** Event posts: "host" (your own posts, with post state) or "attendee" (the host's posts). */
+    eventRole: { type: String as PropType<"host" | "attendee" | null>, default: null },
     grouped: { type: Boolean, default: false },
     now: { type: Number, required: true },
     /** Show delivery for this one device only (e.g. inside a per-device column). */
     forDevice: { type: String, default: null },
   },
-  emits: ["open", "retry"],
+  emits: ["open", "retry", "download"],
   data: () => ({ copied: false }),
   computed: {
     mine(): boolean {
-      return this.paste.from === "me";
+      return this.paste.from === "me" || this.eventRole === "host";
     },
     sender(): Device | undefined {
-      return deviceById(this.room, this.paste.from);
+      if (this.eventRole) return HOST;
+      return this.room ? deviceById(this.room, this.paste.from) : undefined;
     },
     time(): string {
       return relativeTime(this.paste.at, this.now);
     },
     toLabel(): string {
-      return this.paste.to === "everyone" ? "Everyone" : deviceById(this.room, this.paste.to)?.name ?? "A device that left";
+      if (this.paste.to === "everyone") return "Everyone";
+      return (this.room && deviceById(this.room, this.paste.to)?.name) ?? "A device that left";
     },
     spacedCode(): string {
       const c = (this.paste.text ?? "").replace(/\s/g, "");
@@ -156,17 +170,26 @@ export default defineComponent({
       return language ? hljs.highlight(text, { language }).value : hljs.highlight(text, { language: "plaintext" }).value;
     },
     summary(): ReturnType<typeof deliverySummary> | null {
-      return this.mine ? deliverySummary(this.paste, this.room) : null;
+      const post = this.paste.post;
+      if (this.eventRole === "host" && post) {
+        if (post.state === "posting") return { label: `Posting… ${Math.round(post.progress * 100)}%`, tone: "pending", progress: post.progress };
+        if (post.state === "refused") return { label: "Not posted", tone: "failed", progress: post.progress };
+        return { label: "Posted", tone: "arrived", progress: 1 };
+      }
+      return this.mine && this.room ? deliverySummary(this.paste, this.room) : null;
     },
     targets(): Array<{ device: Device; ring: Ring; progress: number }> {
+      const room = this.room;
+      if (!room) return [];
       return Object.entries(this.paste.delivery ?? {}).flatMap(([id, d]) => {
-        const device = deviceById(this.room, id);
+        const device = deviceById(room, id);
         if (!device) return [];
         const ring: Ring = d.state === "arrived" ? "arrived" : d.state === "failed" ? "failed" : d.state === "waiting" ? "connecting" : d.state === "sent" ? "progress" : "progress";
         return [{ device, ring, progress: d.progress }];
       });
     },
     failedReason(): string | null {
+      if (this.eventRole) return this.paste.post?.state === "refused" ? this.paste.post.reason ?? "Not posted" : null;
       const deliveries = this.forDevice ? [this.paste.delivery?.[this.forDevice]] : Object.values(this.paste.delivery ?? {});
       const failed = deliveries.find((d) => d?.state === "failed");
       return failed?.reason ?? null;
@@ -185,6 +208,10 @@ export default defineComponent({
         case "image":
           return { label: (this.paste.files?.length ?? 1) > 1 ? "View all" : "View", icon: "image" };
         case "file":
+          if (this.eventRole === "attendee") {
+            if (this.paste.missed || this.paste.download !== undefined) return null;
+            return this.paste.saved ? { label: "Saved", icon: "check" } : { label: "Download", icon: "save" };
+          }
           return { label: (this.paste.files?.length ?? 1) > 1 ? "Save all" : "Save", icon: "save" };
       }
       return null;
@@ -208,6 +235,7 @@ export default defineComponent({
         this.copied = true;
         setTimeout(() => (this.copied = false), 2000);
       } else if (this.paste.kind === "image") this.$emit("open", this.paste);
+      else if (this.eventRole === "attendee" && this.paste.kind === "file" && !this.paste.saved) this.$emit("download", this.paste);
     },
   },
 });
@@ -442,6 +470,11 @@ export default defineComponent({
 .file-meta {
   color: var(--pd-color-text-secondary);
   font-size: var(--pd-type-footnote-size);
+}
+.missed {
+  margin: 8px 0 0;
+  font-size: var(--pd-type-footnote-size);
+  color: var(--pd-color-text-secondary);
 }
 .arriving {
   margin-top: 8px;

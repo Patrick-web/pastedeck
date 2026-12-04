@@ -48,6 +48,21 @@ export interface ProtoPaste {
 	/** Pastes arriving to you: 0–1 while arriving. */
 	arriving?: number;
 	to: "everyone" | string;
+	/** Events, host side: where the post is. */
+	post?: PostStatus;
+	/** Events, attendee side: 0–1 while downloading and decrypting a file. */
+	download?: number;
+	/** Events, attendee side: the file was already saved. */
+	saved?: boolean;
+	/** Events in live-files mode: a late attendee missed this file ("Shared live, not kept"). */
+	missed?: boolean;
+}
+
+export interface PostStatus {
+	state: "posting" | "posted" | "refused";
+	/** 0–1 while posting. */
+	progress: number;
+	reason?: string;
 }
 
 export type Banner = null | "reconnecting" | "offline";
@@ -74,12 +89,12 @@ const NAMES: Array<Omit<Device, "id" | "link">> = [
 	{ name: "Kindle Fire", kind: "tablet", hue: 100 },
 ];
 
-let nextId = 1;
-const id = (prefix: string) => `${prefix}-${nextId++}`;
+export let nextId = 1;
+export const id = (prefix: string) => `${prefix}-${nextId++}`;
 const MIN = 60_000;
 
 /** A gradient "photo" drawn locally, so the prototype has real images without fetching any. */
-function drawImage(w: number, h: number, hueA: number, hueB: number, label: string): string {
+export function drawImage(w: number, h: number, hueA: number, hueB: number, label: string): string {
 	const canvas = document.createElement("canvas");
 	canvas.width = w;
 	canvas.height = h;
@@ -102,7 +117,7 @@ function drawImage(w: number, h: number, hueA: number, hueB: number, label: stri
 	return canvas.toDataURL("image/jpeg", 0.85);
 }
 
-const fixture = (fid: string) => TEXT_FIXTURES.find((f) => f.id === fid)?.text ?? "";
+export const fixture = (fid: string) => TEXT_FIXTURES.find((f) => f.id === fid)?.text ?? "";
 
 export function detectKind(text: string): { kind: PasteKind; language?: string } {
 	const t = text.trim();
