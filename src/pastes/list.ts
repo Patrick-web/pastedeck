@@ -2,10 +2,25 @@ import { reactive } from "vue";
 import { safeBlobType } from "./blobType";
 import type { ListedPaste, ObjectUrls, Paste } from "./types";
 
-const defaultUrls: ObjectUrls = {
+export const defaultUrls: ObjectUrls = {
 	create: (blob) => URL.createObjectURL(blob),
 	revoke: (url) => URL.revokeObjectURL(url),
 };
+
+/**
+ * A paste ready to show: file pastes get a local blob URL made from their
+ * bytes, typed by `safeBlobType` rather than the sender's claim, so it can
+ * never run as a page. The caller owns the URL; free it with `freeListed`.
+ */
+export function listPaste(paste: Paste, urls: ObjectUrls = defaultUrls): ListedPaste {
+	if (!("file_buffer" in paste)) return { ...paste };
+	return { ...paste, file_url: urls.create(new Blob([paste.file_buffer], { type: safeBlobType(paste.file_type) })) };
+}
+
+/** Free the blob URL `listPaste` made, if any. */
+export function freeListed(paste: ListedPaste, urls: ObjectUrls = defaultUrls): void {
+	if ("file_url" in paste) urls.revoke(paste.file_url);
+}
 
 export interface PasteList {
 	/** Newest first. */
@@ -33,11 +48,7 @@ export function createPasteList({ max = 100, urls = defaultUrls }: { max?: numbe
 		add(paste) {
 			if (list.items.some((p) => p.id === paste.id)) return false;
 
-			const entry: ListedPaste =
-				"file_buffer" in paste
-					? { ...paste, file_url: urls.create(new Blob([paste.file_buffer], { type: safeBlobType(paste.file_type) })) }
-					: { ...paste };
-			list.items.unshift(entry);
+			list.items.unshift(listPaste(paste, urls));
 
 			list.items.splice(max).forEach(free);
 			return true;
@@ -54,9 +65,7 @@ export function createPasteList({ max = 100, urls = defaultUrls }: { max?: numbe
 		},
 	});
 
-	function free(paste: ListedPaste) {
-		if ("file_url" in paste) urls.revoke(paste.file_url);
-	}
+	const free = (paste: ListedPaste) => freeListed(paste, urls);
 
 	return list;
 }
