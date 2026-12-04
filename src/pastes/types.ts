@@ -47,11 +47,33 @@ export type ListedPaste = TextPaste | ListedFilePaste;
 /** "full": the event has no room for more posts or files (event mode). */
 export type SendResult = "sent" | "empty" | "not-connected" | "no-peers" | "too-big" | "full" | "failed";
 
+/** Where one paste is, for one device: being sent, all of it sent, or the link failed. */
+export type PeerSendState = "sending" | "sent" | "failed";
+
+export interface SendOptions {
+	/** Send only to this device id. The result is "no-peers" if it isn't connected. */
+	to?: string;
+	/**
+	 * Progress for each device: "sending" with 0 when it starts, then the bytes
+	 * handed to its connection; finally "sent" (bytes = the paste's size) or "failed".
+	 */
+	onPeerProgress?: (peerId: string, bytes: number, state: PeerSendState) => void;
+}
+
 /** Where pastes are sent: the room connection (src/room/connection.ts). */
 export interface PasteChannel {
 	readonly connected: boolean;
-	/** `onProgress` gets the bytes sent so far. */
-	send(paste: Paste, onProgress?: (bytesSent: number) => void): Promise<Exclude<SendResult, "empty">>;
+	/** `onProgress` gets the bytes sent so far (averaged over the devices). */
+	send(
+		paste: Paste,
+		onProgress?: (bytesSent: number) => void,
+		options?: SendOptions,
+	): Promise<Exclude<SendResult, "empty">>;
+}
+
+/** A paste's size in bytes: a file's size, or a text's UTF-8 length. */
+export function pasteBytes(paste: Paste): number {
+	return isFilePaste(paste) ? paste.file_size : new TextEncoder().encode(paste.text_content).length;
 }
 
 /** Creates and frees object URLs. Normally URL.createObjectURL/revokeObjectURL. */

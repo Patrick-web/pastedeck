@@ -10,6 +10,10 @@ type Handler = (event: never) => void;
  */
 export class FakePeerConnection implements PeerConnectionLike {
 	static all = new Map<string, FakePeerConnection>();
+	/** Test control: connections made from now on report a relayed (TURN) path in getStats(). */
+	static relayNext = false;
+	/** Whether getStats() reports the selected path as going through a relay. */
+	relay = FakePeerConnection.relayNext;
 	readonly id = crypto.randomUUID();
 	connectionState: RTCPeerConnectionState = "new";
 	localDescription: RTCSessionDescriptionInit | null = null;
@@ -79,6 +83,24 @@ export class FakePeerConnection implements PeerConnectionLike {
 				ours.emitOpen();
 			}, 0);
 		}
+	}
+
+	/** Stats shaped like a real RTCStatsReport: a transport, its selected pair and both candidates. */
+	async getStats(): Promise<Map<string, Record<string, unknown>>> {
+		const type = this.relay ? "relay" : "host";
+		const entries = [
+			{ id: "T1", type: "transport", selectedCandidatePairId: "P1" },
+			{ id: "P1", type: "candidate-pair", localCandidateId: "L1", remoteCandidateId: "R1", state: "succeeded", nominated: true },
+			{ id: "L1", type: "local-candidate", candidateType: type },
+			{ id: "R1", type: "remote-candidate", candidateType: "host" },
+		];
+		return new Map(entries.map((entry) => [entry.id, entry]));
+	}
+
+	/** Test control: ICE moved the connection to a direct or relayed path. */
+	switchPath(relay: boolean) {
+		this.relay = relay;
+		this.emit("connectionstatechange", {});
 	}
 
 	/** Test control: the network dropped. */
