@@ -8,7 +8,7 @@
             <rect width="1" height="1" class="grid-dot" />
           </pattern>
         </defs>
-        <rect v-if="variant !== 'strip'" :width="box.w" :height="box.h" :fill="`url(#${gridId})`" />
+        <rect v-if="!thin" :width="box.w" :height="box.h" :fill="`url(#${gridId})`" />
 
         <!-- Legs on both chips -->
         <rect v-for="(l, i) in legs" :key="`l${i}`" class="leg" :x="l.x" :y="l.y" :width="l.w" :height="l.h" />
@@ -27,8 +27,8 @@
             :style="{ '--i': i % 24 }" />
         </g>
 
-        <text v-if="variant !== 'strip'" class="silk" :x="L.host.x - L.size / 2" :y="L.host.y - L.size / 2 - legLen - 4">U1</text>
-        <text v-if="variant !== 'strip'" class="silk" :x="L.locker.x - L.size / 2" :y="L.locker.y - L.size / 2 - legLen - 4">U2 · LOCKER</text>
+        <text v-if="!thin" class="silk" :x="L.host.x - L.size / 2" :y="L.host.y - L.size / 2 - legLen - 4">U1</text>
+        <text v-if="!thin" class="silk" :x="L.locker.x - L.size / 2" :y="L.locker.y - L.size / 2 - legLen - 4">U2 · LOCKER</text>
       </svg>
 
       <div class="chip host" aria-hidden="true" :style="square(L.host.x, L.host.y, L.size)">
@@ -44,7 +44,7 @@
 
       <p v-if="expired" class="label" aria-hidden="true" :style="rect(L.label)"><b>Deleted · nothing kept</b></p>
 
-      <span v-if="trace.word && variant !== 'strip'" class="step-word" :class="`p-${trace.tone}`" aria-hidden="true" data-test="stage-step"
+      <span v-if="trace.word && !thin" class="step-word" :class="`p-${trace.tone}`" aria-hidden="true" data-test="stage-step"
         :style="{ transform: `translate(${(L.host.x + L.locker.x) / 2}px, ${L.host.y - L.size / 2 - 2}px) translate(-50%, -100%)` }">{{ trace.word }}</span>
 
       <!-- Attendee: a new post drops out of the locker -->
@@ -58,9 +58,9 @@
 import { defineComponent, type PropType } from "vue";
 import PIcon from "../../ui/PIcon.vue";
 import { SecondThrottle } from "./throttle";
-import { layoutBoard, type BoardLayout, type Rect } from "./eventLayout";
+import { layoutBoard, type BoardLayout, type BoardVariant, type Rect } from "./eventLayout";
 
-export type StageVariant = "full" | "compact" | "strip" | "projector";
+export type StageVariant = BoardVariant;
 
 /** The host's post on its way to the locker. `stored`: a file uploaded in parts (not text, not live). */
 export interface StageUpload {
@@ -114,6 +114,10 @@ export default defineComponent({
     };
   },
   computed: {
+    /** The one-row strips: no grid, no silkscreen, no step word. */
+    thin(): boolean {
+      return this.variant === "strip" || this.variant === "line";
+    },
     expired(): boolean {
       return this.phase === "expired";
     },
@@ -123,7 +127,7 @@ export default defineComponent({
       return layoutBoard(this.box.w, this.box.h, this.variant, Math.max(1, this.capacity), lines);
     },
     legLen(): number {
-      return this.variant === "strip" ? 3 : this.variant === "projector" ? 8 : 5;
+      return this.thin ? 3 : this.variant === "projector" ? 8 : 5;
     },
     legs(): Array<{ x: number; y: number; w: number; h: number }> {
       const L = this.L;
@@ -155,7 +159,7 @@ export default defineComponent({
       const u = this.upload;
       const stored = !!u && u.stored && u.total > 0;
       // Stored files: one step per 8 MB part. Text: one step. Live files and idle: even steps by length.
-      const even = Math.max(3, Math.round(len / (this.variant === "strip" ? 10 : 16)));
+      const even = Math.max(3, Math.round(len / (this.thin ? 10 : 16)));
       const n = u ? (stored ? Math.max(1, Math.min(48, Math.ceil(u.total / PART))) : u.total > 0 && !u.stored ? even : 1) : even;
       const progress = u ? this.progress : this.settling ? 1 : 0;
       const lit = progress >= 1 ? n : Math.min(n - 1, Math.floor(progress * n));
@@ -363,7 +367,8 @@ export default defineComponent({
   font-size: calc(var(--f) * 1.05);
   letter-spacing: 0.08em;
 }
-.v-strip .chip-word {
+.v-strip .chip-word,
+.v-line .chip-word {
   font-size: 8px;
   letter-spacing: 0;
 }
@@ -378,7 +383,8 @@ export default defineComponent({
   height: 5px;
   background: currentColor;
 }
-.v-strip .pin1 {
+.v-strip .pin1,
+.v-line .pin1 {
   display: none;
 }
 /* The locker: a secure chip, double-walled. */
@@ -386,7 +392,8 @@ export default defineComponent({
   outline: 2px solid var(--pd-color-text);
   outline-offset: 3px;
 }
-.v-strip .locker {
+.v-strip .locker,
+.v-line .locker {
   outline-offset: 2px;
   outline-width: 1px;
 }

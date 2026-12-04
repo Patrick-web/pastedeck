@@ -37,25 +37,29 @@ export function ledGrid(n: number, w: number, h: number, max = 40): { cell: numb
 
 const lineCount = (text: string, width: number, font: number) => Math.max(1, Math.ceil((text.length * font * 0.62) / Math.max(40, width)));
 
-export function layoutBoard(w: number, h: number, variant: "full" | "compact" | "strip" | "projector", capacity: number, lines: string[]): BoardLayout {
+/** "line" is the feed-first strip: one row, no labels, as short as the chips allow (about 44 px). */
+export type BoardVariant = "full" | "compact" | "strip" | "line" | "projector";
+
+export function layoutBoard(w: number, h: number, variant: BoardVariant, capacity: number, lines: string[]): BoardLayout {
 	const short = Math.min(w, h);
-	const pad = variant === "strip" ? 6 : variant === "compact" ? 10 : variant === "projector" ? Math.round(short * 0.04) : 16;
-	const font = variant === "projector" ? Math.max(12, Math.min(30, h * 0.03)) : variant === "strip" ? 9.5 : 11;
+	const line = variant === "line";
+	const pad = line ? 4 : variant === "strip" ? 6 : variant === "compact" ? 10 : variant === "projector" ? Math.round(short * 0.04) : 16;
+	const font = variant === "projector" ? Math.max(12, Math.min(30, h * 0.03)) : variant === "strip" || line ? 9.5 : 11;
 	const lineH = font * 1.3;
-	const row = variant === "strip" || w / h >= 2.6;
+	const row = variant === "strip" || line || w / h >= 2.6;
 
 	if (row) {
-		const span = Math.max(60, Math.min(220, w * 0.24));
+		const span = line ? Math.max(60, Math.min(260, w * 0.3)) : Math.max(60, Math.min(220, w * 0.24));
 		const labelW = span + 10;
-		const labelH = lines.reduce((s, t) => s + lineCount(t, labelW, font), 0) * lineH;
-		const size = Math.max(20, Math.min(44, h - 2 * pad - labelH - 8));
+		const labelH = line ? 0 : lines.reduce((s, t) => s + lineCount(t, labelW, font), 0) * lineH;
+		const size = line ? Math.max(16, Math.min(32, h - 2 * pad - 8)) : Math.max(20, Math.min(44, h - 2 * pad - labelH - 8));
 		const y = pad + size / 2 + 2;
 		const host = { x: pad + size / 2, y };
 		const locker = { x: host.x + size + span, y };
 		const label = { x: host.x - size / 2, y: y + size / 2 + 6, w: locker.x + size / 2 - (host.x - size / 2), h: labelH };
 		const gx = locker.x + size / 2 + 22;
 		const region = { w: Math.max(10, w - pad - gx), h: Math.max(10, h - 2 * pad) };
-		const g = ledGrid(capacity, region.w, region.h, 14);
+		const g = ledGrid(capacity, region.w, region.h, line ? 7 : 14);
 		const led = { x: gx, y: pad + (region.h - g.rows * g.cell) / 2, cell: g.cell, cols: g.cols };
 		return { row, size, host, locker, label, font, led, bus: [{ x: locker.x + size / 2 + 4, y }, { x: gx - 4, y }] };
 	}

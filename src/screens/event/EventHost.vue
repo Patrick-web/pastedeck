@@ -40,7 +40,8 @@
         <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" @notify="notify" />
       </aside>
 
-      <section class="sky-col" aria-label="Your event">
+      <!-- Feed first: header, a thin board strip, then the posts in a centred column with the composer under them -->
+      <section class="sky-col" aria-label="Your event" data-test="posts-col">
         <header class="bar">
           <div class="title">
             <h1 class="pd-caps">Event</h1>
@@ -55,7 +56,7 @@
               <PIcon v-if="expiry.urgent" name="alert" :size="15" />{{ expiry.text }}
             </p>
           </div>
-          <button v-if="!expanded && state.host" type="button" class="event-btn pd-caps" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
+          <button v-if="!expanded && state.host" ref="panelBtn" type="button" class="event-btn pd-caps" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
             <PIcon name="qr" :size="18" /> Event
           </button>
           <button type="button" class="icon-btn" aria-label="Settings" data-test="settings" @click="$emit('settings')"><PIcon name="settings" :size="20" /></button>
@@ -63,43 +64,34 @@
         </header>
 
         <div class="stage-box pd-grid">
-          <EventStage :variant="expanded ? 'full' : 'compact'" centre-label="You" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
+          <EventStage variant="line" centre-label="You" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
             :kept="kept" :live-files="liveFiles" :upload="upload" :refused-key="refusedKey" />
         </div>
 
-        <template v-if="!expanded">
-          <div class="posts-head pd-legend"><b>Your posts</b><span class="pill-count pd-readout" data-test="post-count">{{ postCount }}</span></div>
-          <div class="list" data-test="posts">
-            <EmptyBoard v-if="!timeline.items.length" label="No posts yet" data-test="empty" />
-            <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :now="now" :names="NAMES" data-test="post" @open="viewing = $event" @retry="retry" />
-          </div>
-        </template>
-
-        <StatusToast :text="toastText" data-test="event-notice" />
-      </section>
-
-      <section v-if="expanded" class="posts-col" aria-label="Your posts">
         <div class="posts-head pd-legend pd-via-start"><b>Your posts</b><span class="pill-count pd-readout" data-test="post-count">{{ postCount }}</span></div>
         <div class="list" data-test="posts">
           <EmptyBoard v-if="!timeline.items.length" label="No posts yet" data-test="empty" />
           <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :now="now" :names="NAMES" data-test="post" @open="viewing = $event" @retry="retry" />
         </div>
-      </section>
 
-      <!-- One composer for both layouts, kept mounted through reconnects so the draft survives -->
-      <div class="composer-slot" :class="{ docked: expanded }">
-        <Composer v-if="phase !== 'ended'" label="Post" :send="post" :blocked="blocked" :max-bytes="fileLimit" @result="onResult" />
-        <div v-else class="ended-box" role="status" data-test="ended">
-          <PIcon name="lock" :size="18" /><span><b>Ended.</b> Nothing more can be posted.<template v-if="expiry"> {{ expiry.text }}</template></span>
+        <!-- The status line docks just above the composer -->
+        <div class="toast-dock"><StatusToast :text="toastText" data-test="event-notice" /></div>
+
+        <!-- Kept mounted through reconnects and resizes so the draft survives -->
+        <div class="composer-slot">
+          <Composer v-if="phase !== 'ended'" label="Post" :send="post" :blocked="blocked" :max-bytes="fileLimit" @result="onResult" />
+          <div v-else class="ended-box" role="status" data-test="ended">
+            <PIcon name="lock" :size="18" /><span><b>Ended.</b> Nothing more can be posted.<template v-if="expiry"> {{ expiry.text }}</template></span>
+          </div>
         </div>
-      </div>
+      </section>
     </template>
 
     <!-- Phone: the panel in a sheet -->
-    <div v-if="sheetShown" class="scrim bottom" @click.self="sheet = false" @keydown.esc="sheet = false">
+    <div v-if="sheetShown" class="scrim bottom" @click.self="closeSheet">
       <div class="sheet" role="dialog" aria-label="Event" aria-modal="true" data-test="panel-sheet">
         <MountHoles />
-        <div class="sheet-head pd-pads"><b class="pd-caps">Event</b><button type="button" class="icon-btn" aria-label="Close" @click="sheet = false"><PIcon name="x" :size="20" /></button></div>
+        <div class="sheet-head pd-pads"><b class="pd-caps">Event</b><button type="button" class="icon-btn" aria-label="Close" @click="closeSheet"><PIcon name="x" :size="20" /></button></div>
         <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" @notify="notify" />
       </div>
     </div>
@@ -427,7 +419,18 @@ export default defineComponent({
       this.sheet = false;
       this.presenting = true;
     },
+    /** Closes the phone sheet and puts focus back on the button that opened it. */
+    closeSheet() {
+      this.sheet = false;
+      this.$nextTick(() => (this.$refs.panelBtn as HTMLElement | undefined)?.focus());
+    },
     onKey(e: KeyboardEvent) {
+      // Escape closes the sheet from anywhere while it's open.
+      if (e.key === "Escape" && this.sheetShown && !this.confirming && !this.phone && !this.viewing) {
+        e.preventDefault();
+        this.closeSheet();
+        return;
+      }
       if (this.presenting || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
@@ -541,12 +544,15 @@ h1 {
   display: flex;
   flex-direction: column;
   position: relative;
+  /* Feed first: a centred 720px reading column; the list still scrolls at the screen's edge. */
+  --gutter: max(var(--pd-size-margin, 16px), calc((100% - 720px) / 2));
 }
 .compact .sky-col {
   flex: 1;
 }
 /* With the phone sheet open, the status line docks along the screen's bottom edge, over the sheet. */
-.compact.sheet-open .sky-col {
+.compact.sheet-open .sky-col,
+.compact.sheet-open .toast-dock {
   position: static;
 }
 .bar {
@@ -620,29 +626,24 @@ h1 {
   place-items: center;
   cursor: pointer;
 }
+/* The board as one thin row: you, the locker with its kept count, who's connected. */
 .stage-box {
   position: relative;
-  flex: 1;
-  min-height: 0;
-  margin: 8px 24px 0;
-}
-.compact .stage-box {
   flex: none;
-  height: 196px;
-  margin: 2px 8px 0;
+  height: 44px;
+  margin: 6px var(--gutter) 0;
 }
-.posts-col {
-  width: clamp(360px, 36%, 480px);
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  border-left: 1px solid var(--pd-color-border-strong);
+.expanded .stage-box {
+  margin-top: 10px;
 }
 .posts-head {
-  padding: 16px var(--pd-size-margin, 16px);
+  flex: none;
+  margin: 8px var(--gutter) 0;
+  padding: 10px 0;
 }
-.compact .posts-head {
-  padding-block: 10px;
+.expanded .posts-head {
+  margin-top: 10px;
+  padding: 14px 0 10px;
 }
 .pill-count {
   font-size: var(--pd-type-caption-size);
@@ -659,21 +660,23 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 var(--pd-size-margin, 16px) 16px;
+  padding: 0 var(--gutter) 16px;
 }
 .list > * {
   flex: none;
 }
-/* Expanded: the composer docks under the posts column. */
-.composer-slot.docked {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: clamp(360px, 36%, 480px);
-  border-left: 1px solid var(--pd-color-border-strong);
+.toast-dock {
+  position: relative;
+  flex: none;
+  height: 0;
+  margin: 0 var(--gutter);
 }
-.expanded .posts-col {
-  padding-bottom: 120px;
+.composer-slot {
+  flex: none;
+}
+/* Wide: the composer sits under the posts at the column's width; on a phone it spans the screen. */
+.expanded .composer-slot {
+  padding: 0 calc(var(--gutter) - var(--pd-size-margin, 16px));
 }
 .ended-box {
   display: flex;

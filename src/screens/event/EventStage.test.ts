@@ -54,4 +54,14 @@ describe("EventStage", () => {
 		expect(stage.find(".kept").exists()).toBe(false);
 		expect(stage.attributes("aria-label")).toMatch(/deleted/i);
 	});
+
+	it("draws the line strip without grid, silkscreen or step word", async () => {
+		const MB = 1024 * 1024;
+		const stage = await mountStage({ variant: "line", upload: { title: "talk.mp4", bytes: 9 * MB, total: 24 * MB, stored: true } });
+		expect(stage.classes()).toContain("v-line");
+		expect(stage.find(".silk").exists()).toBe(false);
+		expect(stage.find("[data-test=stage-step]").exists()).toBe(false);
+		// The trace still steps while a post goes up.
+		expect(stage.findAll(".seg.lit")).toHaveLength(1);
+	});
 });

@@ -36,8 +36,9 @@
             @click="session.retryNow()">Try now</button>
         </p>
 
-        <div class="strip pd-grid" :class="{ tall: expanded }">
-          <EventStage :variant="expanded ? 'compact' : 'strip'" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
+        <!-- Feed first: one thin row (host, locker, who's connected) -->
+        <div class="strip pd-grid">
+          <EventStage variant="line" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
             :kept="timeline.items.length" :live-files="liveFiles" :drop-key="dropKey" />
         </div>
         <p class="privacy">End-to-end encrypted</p>
@@ -308,12 +309,11 @@ h1 {
   cursor: pointer;
 }
 .strip {
-  height: 112px;
-  margin: 2px calc(var(--pd-size-margin, 16px) * -1) 0;
+  height: 44px;
+  margin: 4px 0 2px;
   position: relative;
 }
-.strip.tall {
-  height: 220px;
+.expanded .strip {
   margin: 12px 0 4px;
 }
 .privacy {

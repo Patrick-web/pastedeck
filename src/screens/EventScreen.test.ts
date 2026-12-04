@@ -184,6 +184,40 @@ describe("EventScreen host", () => {
 		expect(screen.find("[data-test=panel-sheet] [data-test=qr]").exists()).toBe(true);
 	});
 
+	it("puts the posts in the centre with the composer under them, and the board as a thin strip", async () => {
+		const { screen } = await ready();
+		await flushPromises();
+		expect(screen.find("[data-test=event-stage]").classes()).toContain("v-line");
+		const posts = screen.find("[data-test=posts-col]");
+		expect(posts.find("[data-test=posts]").exists()).toBe(true);
+		expect(posts.find("[data-test=composer]").exists()).toBe(true);
+		// The panel stays on the left.
+		expect(screen.find("aside.panel [data-test=qr]").exists()).toBe(true);
+	});
+
+	it("uses the same strip and column on a phone", async () => {
+		stubResize(390, 800);
+		const { screen } = await ready();
+		await flushPromises();
+		expect(screen.find("[data-test=event-stage]").classes()).toContain("v-line");
+		expect(screen.find("[data-test=posts-col] [data-test=composer]").exists()).toBe(true);
+	});
+
+	it("closes the phone sheet with Escape from anywhere, and returns focus to its button", async () => {
+		stubResize(400, 800);
+		const { screen } = await ready();
+		await flushPromises();
+		const opener = screen.find("[data-test=open-panel]");
+		(opener.element as HTMLElement).focus();
+		await opener.trigger("click");
+		expect(screen.find("[data-test=panel-sheet]").exists()).toBe(true);
+
+		document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		await flushPromises();
+		expect(screen.find("[data-test=panel-sheet]").exists()).toBe(false);
+		expect(document.activeElement).toBe(opener.element);
+	});
+
 	it("copies the attendee link, and says so when it can't", async () => {
 		const writeText = vi.fn(async () => {});
 		vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -322,6 +356,13 @@ describe("EventScreen attendee", () => {
 		expect(screen.find("[data-test=composer]").exists()).toBe(false);
 		expect(screen.find("[data-test=end-event]").exists()).toBe(false);
 		expect(screen.find("[data-test=delete-event]").exists()).toBe(false);
+	});
+
+	it.each([390, 1200])("shows the board as a thin strip at %ipx", async (w) => {
+		stubResize(w, 800);
+		const { screen } = await ready({}, { host: false });
+		await flushPromises();
+		expect(screen.find("[data-test=event-stage]").classes()).toContain("v-line");
 	});
 
 	it("says Live without a count when nobody else is connected", async () => {
