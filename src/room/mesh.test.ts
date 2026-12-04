@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PeerInfo } from "../../shared/signaling";
 import type { FilePaste, Paste, TextPaste } from "../pastes/types";
-import type { Progress } from "../transfer/receive";
+import type { IncomingProgress } from "../transfer/receive";
 import { CHUNK_BYTES } from "../transfer/protocol";
 import { FakePeerConnection } from "../test/webrtc";
 import { createPeerMesh, parseSignal, type PeerMesh } from "./mesh";
@@ -10,7 +10,9 @@ interface Device {
 	id: string;
 	mesh: PeerMesh;
 	received: Paste[];
-	progress: Progress[];
+	/** Who each received paste came from, in the same order. */
+	senders: string[];
+	progress: IncomingProgress[];
 	connections: FakePeerConnection[];
 }
 
@@ -21,6 +23,7 @@ function room(...ids: string[]) {
 		const device: Device = {
 			id,
 			received: [],
+			senders: [],
 			progress: [],
 			connections: [],
 			mesh: createPeerMesh({
@@ -34,7 +37,10 @@ function room(...ids: string[]) {
 					device.connections.push(pc);
 					return pc;
 				},
-				onPaste: (paste) => device.received.push(paste),
+				onPaste: (paste, from) => {
+					device.received.push(paste);
+					device.senders.push(from);
+				},
 				onProgress: (p) => device.progress.push(p),
 			}),
 		};
@@ -57,10 +63,21 @@ function room(...ids: string[]) {
 
 const settle = () => vi.runAllTimersAsync();
 const text = (content: string): TextPaste => ({ id: crypto.randomUUID(), paste_type: "text", text_content: content, live_paste: true });
+const file = (size: number): FilePaste => ({
+	id: crypto.randomUUID(),
+	paste_type: "file",
+	text_content: "",
+	file_name: "notes.pdf",
+	file_type: "application/pdf",
+	file_size: size,
+	file_buffer: new Uint8Array(size).fill(7).buffer,
+	live_paste: true,
+});
 
 beforeEach(() => {
 	vi.useFakeTimers();
 	FakePeerConnection.all.clear();
+	FakePeerConnection.relayNext = false;
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -191,6 +208,170 @@ describe("sending", () => {
 		await settle();
 
 		expect(await r.get("a").mesh.send(text("x".repeat(300_000)))).toBe("too-big");
+	});
+});
+
+describe("who a paste is from", () => {
+	it("tells which device sent each paste", async () => {
+		const r = room("a", "b", "c");
+		r.announce();
+		await settle();
+
+		const fromB = r.get("b").mesh.send(text("from b"));
+		const fromC = r.get("c").mesh.send(file(10));
+		await settle();
+		await Promise.all([fromB, fromC]);
+
+		expect(r.get("a").senders.sort()).toEqual(["b", "c"]);
+		const fromIndex = r.get("a").received.findIndex((p) => p.paste_type === "text");
+		expect(r.get("a").senders[fromIndex]).toBe("b");
+	});
+
+	it("tells which device a file is arriving from", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+
+		const result = r.get("b").mesh.send(file(CHUNK_BYTES + 1));
+		await settle();
+		await result;
+
+		expect(r.get("a").progress.length).toBeGreaterThan(0);
+		expect(r.get("a").progress.every((p) => p.from === "b")).toBe(true);
+	});
+});
+
+describe("sending to each device", () => {
+	it("reports progress for each device separately", async () => {
+		const r = room("a", "b", "c");
+		r.announce();
+		await settle();
+		const size = CHUNK_BYTES * 2 + 1;
+		const events: Array<[string, number, string]> = [];
+
+		const result = r.get("a").mesh.send(file(size), undefined, { onPeerProgress: (peer, bytes, state) => events.push([peer, bytes, state]) });
+		await settle();
+
+		expect(await result).toBe("sent");
+		for (const peer of ["b", "c"]) {
+			const mine = events.filter(([id]) => id === peer);
+			expect(mine[0]).toEqual([peer, 0, "sending"]);
+			expect(mine.at(-1)).toEqual([peer, size, "sent"]);
+			expect(mine.filter(([, , state]) => state === "sent")).toHaveLength(1);
+		}
+	});
+
+	it("reports a text as sent in full, by its UTF-8 size", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const events: Array<[string, number, string]> = [];
+
+		const result = r.get("a").mesh.send(text("héllo"), undefined, { onPeerProgress: (peer, bytes, state) => events.push([peer, bytes, state]) });
+		await settle();
+		await result;
+
+		expect(events.at(-1)).toEqual(["b", 6, "sent"]);
+	});
+
+	it("says which device failed when its link drops part way", async () => {
+		const r = room("a", "b", "c");
+		r.announce();
+		await settle();
+		const states = new Map<string, string>();
+
+		const result = r.get("a").mesh.send(file(CHUNK_BYTES * 40), undefined, { onPeerProgress: (peer, _bytes, state) => states.set(peer, state) });
+		// b's link drops while the file is on its way.
+		r.get("a").connections[0]?.fail();
+		await settle();
+
+		expect(await result).toBe("failed");
+		expect(states.get("b")).toBe("failed");
+		expect(states.get("c")).toBe("sent");
+	});
+
+	it("keeps the averaged progress across devices", async () => {
+		const r = room("a", "b", "c");
+		r.announce();
+		await settle();
+		const size = CHUNK_BYTES * 2;
+		const sent: number[] = [];
+
+		const result = r.get("a").mesh.send(file(size), (bytes) => sent.push(bytes), { onPeerProgress: () => {} });
+		await settle();
+		await result;
+
+		expect(sent.at(-1)).toBe(size);
+	});
+
+	it("sends to one device only when asked", async () => {
+		const r = room("a", "b", "c");
+		r.announce();
+		await settle();
+		const paste = text("just for c");
+		const peers: string[] = [];
+
+		const result = r.get("a").mesh.send(paste, undefined, { to: "c", onPeerProgress: (peer) => peers.push(peer) });
+		await settle();
+
+		expect(await result).toBe("sent");
+		expect(r.get("c").received).toEqual([paste]);
+		expect(r.get("b").received).toEqual([]);
+		expect(new Set(peers)).toEqual(new Set(["c"]));
+	});
+
+	it("says no-peers when the one device asked for isn't connected", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+
+		expect(await r.get("a").mesh.send(text("hi"), undefined, { to: "zz" })).toBe("no-peers");
+	});
+});
+
+describe("relayed connections", () => {
+	it("knows a connection is direct", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+
+		expect(r.get("a").mesh.state.relayed).toEqual([]);
+		expect(r.get("b").mesh.state.relayed).toEqual([]);
+	});
+
+	it("knows when a connection goes through a relay (TURN)", async () => {
+		const r = room("a", "b");
+		FakePeerConnection.relayNext = true;
+		r.announce();
+		await settle();
+
+		expect(r.get("a").mesh.state.relayed).toEqual(["b"]);
+		expect(r.get("b").mesh.state.relayed).toEqual(["a"]);
+	});
+
+	it("checks again when the connection changes path", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+
+		r.get("a").connections[0]?.switchPath(true);
+		await settle();
+		expect(r.get("a").mesh.state.relayed).toEqual(["b"]);
+
+		r.get("a").connections[0]?.switchPath(false);
+		await settle();
+		expect(r.get("a").mesh.state.relayed).toEqual([]);
+	});
+
+	it("forgets a relayed device that leaves", async () => {
+		const r = room("a", "b");
+		FakePeerConnection.relayNext = true;
+		r.announce();
+		await settle();
+
+		r.get("a").mesh.update("a", []);
+
+		expect(r.get("a").mesh.state.relayed).toEqual([]);
 	});
 });
 

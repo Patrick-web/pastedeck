@@ -5,6 +5,7 @@ import type { UploadedFile } from "./upload";
 type Fetch = (path: string, init?: RequestInit) => Promise<Response>;
 
 export interface DownloadOptions {
+	/** The event's route: its id, or "n/<id>" for a named event (eventRoute in links.ts). */
 	eventId: string;
 	key: CryptoKey;
 	file: UploadedFile;

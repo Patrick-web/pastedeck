@@ -1,0 +1,878 @@
+<template>
+  <div ref="root" class="room" :class="[expanded ? 'expanded' : 'compact', { alone }]" data-test="room-screen">
+    <section class="feed-room" aria-label="Room">
+      <header class="bar">
+        <div class="title">
+          <span class="eyebrow">Room</span>
+          <h1 class="words" data-test="room-code" :title="words.join(' ')">
+            <template v-for="(w, i) in words" :key="i"><span v-if="i" class="sep">-</span><span>{{ w }}</span></template>
+          </h1>
+          <span class="status pd-caps" role="status" data-test="room-status"><Led :state="led" data-test="room-led" /> {{ statusRest }}</span>
+        </div>
+        <button v-if="!pairing" type="button" class="icon-btn" aria-label="Add a device" aria-haspopup="dialog" data-test="add-device" @click="openAdd">
+          <PIcon name="qr" :size="20" />
+        </button>
+        <button type="button" class="icon-btn" aria-label="Settings" data-test="open-settings" @click="$emit('settings')">
+          <PIcon name="settings" :size="20" />
+        </button>
+        <button type="button" class="leave" data-test="leave-room" @click="$emit('leave')">Leave</button>
+      </header>
+
+      <div v-if="banner" class="banner" role="status" data-test="room-banner">
+        <PIcon :name="banner.icon" :size="18" />
+        <span class="pd-caps pd-readout">{{ banner.text }}</span>
+        <button v-if="banner.retry" type="button" class="link-btn" data-test="retry-now" @click="session.retryNow()">Try now</button>
+      </div>
+
+      <!-- Phone: the board as one row under the header -->
+      <RoomStrip v-if="!expanded" orientation="row" v-bind="stripProps" @pick="pick" @add="openAdd" @board="openBoard" />
+
+      <div class="feed-body">
+        <!-- Wide: the board as a rail beside the feed -->
+        <aside v-if="expanded" class="rail-col pd-grid" aria-label="Devices">
+          <RoomStrip orientation="column" :width="RAIL_INNER" v-bind="stripProps" @pick="pick" @add="openAdd" @board="openBoard" />
+        </aside>
+
+        <div class="feed-main">
+          <!-- Empty room: the pairing card sits where the feed will be -->
+          <div v-if="pairing" class="pair-slot" data-test="room-pairing">
+            <div class="pair-card pd-pads">
+              <MountHoles />
+              <Pairing :code="code" />
+            </div>
+          </div>
+
+          <div v-else class="feed-view">
+            <header class="tl-head pd-legend"><b>Timeline</b><span class="count pd-readout" data-test="timeline-count">{{ countText }}</span></header>
+            <div ref="list" class="list" @scroll="onScroll">
+              <div v-if="!count && !timeline.arrivals.length" class="item"><EmptyBoard label="No pastes yet" data-test="empty-timeline" /></div>
+              <div v-for="(e, i) in oldestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
+                <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(oldestFirst, i)" :number="i + 1" :devices="Object.keys(names)" @open="viewing = $event" @retry="retry" />
+              </div>
+              <div v-for="a in timeline.arrivals" :key="`a-${a.id}`" class="item">
+                <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
+                  <span class="arr-name">{{ a.name }}</span>
+                  <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
+                  <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'default'" />
+                  <span class="arr-word pd-readout">{{ arrivalWord(a) }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer-wrap">
+            <StatusToast :text="notice" data-test="room-notice" />
+            <!-- One composer for both layouts, so the draft survives a resize or a reconnect -->
+            <Composer v-if="showComposer" class="composer-slot" :send="sendPaste" :blocked="blocked" :status="composerStatus"
+              :status-action="composerAction" @status-action="pick('everyone')" @sent="onSent" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="showAdd" class="scrim" @click.self="closeAdd">
+      <div class="dialog pd-cut" role="dialog" aria-modal="true" aria-label="Add a device" data-test="add-dialog">
+        <MountHoles />
+        <button ref="addClose" type="button" class="icon-btn close" aria-label="Close" @click="closeAdd"><PIcon name="x" :size="20" /></button>
+        <Pairing :code="code" small />
+      </div>
+    </div>
+
+    <!-- The whole board: a panel on wide screens, a bottom sheet on phones -->
+    <div v-if="showBoard" class="scrim board-scrim" @click.self="closeBoard">
+      <section class="board-sheet pd-pads pd-cut" :class="{ 'pd-cut-open-bottom': !expanded }" role="dialog" aria-modal="true" aria-label="The board" data-test="board-panel">
+        <header class="board-head pd-legend">
+          <b>Board</b>
+          <button ref="boardClose" type="button" class="icon-btn" aria-label="Close" data-test="board-close" @click="closeBoard"><PIcon name="x" :size="20" /></button>
+        </header>
+        <div class="board-box" :style="{ width: `${boardBox.w}px`, height: `${boardBox.h}px` }">
+          <RoomStage :devices="devices" :self-name="deviceName" :code="code" :recipient="recipient" :items="timeline.items"
+            :arrivals="timeline.arrivals" :width="boardBox.w" :height="boardBox.h" :dense="!expanded" :offline="offline"
+            @pick="pick" @focus="fromBoard" />
+        </div>
+      </section>
+    </div>
+
+    <div v-if="viewingFile" class="viewer" role="dialog" aria-label="Image viewer" data-test="viewer" @click.self="viewing = null">
+      <div class="viewer-bar">
+        <button type="button" class="viewer-btn" aria-label="Close" data-test="viewer-close" @click="viewing = null"><PIcon name="x" :size="22" /></button>
+        <span class="viewer-title">{{ viewing?.fromName }} · {{ viewingTime }}</span>
+        <a class="viewer-btn" :href="viewingFile.file_url" :download="viewingFile.file_name" :aria-label="`Save ${viewingFile.file_name}`">
+          <PIcon name="save" :size="20" />
+        </a>
+      </div>
+      <img :src="viewingFile.file_url" :alt="viewingFile.file_name" />
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+/**
+ * The room, feed first: header (the room's name as words, a status line, add a device,
+ * settings, leave), the connection banner with Try now, the feed (oldest first,
+ * pinned to the end) with the composer under it, and the board shrunk beside it:
+ * a rail on the left from 840 px, a one-row strip under the header below that
+ * (RoomStrip: who is here, the recipient radiogroup, each link's health). The
+ * whole board (RoomStage) opens as a panel (wide) or a bottom sheet (phone).
+ * An empty room shows the pairing card where the feed will be.
+ *
+ * Props: `code`, `session` (RoomSession), `timeline` (the store; App feeds it
+ * received pastes and arrivals), `deviceName`, `canPost`. Emits `leave` and `settings`.
+ * Sending records your own entry (timeline.addOwn) and feeds each device's progress
+ * into it (timeline.progress / failOwn).
+ */
+import { defineComponent, type PropType } from "vue";
+import { phraseWords } from "../../shared/phrase";
+import PIcon from "../ui/PIcon.vue";
+import PasteCard from "../ui/PasteCard.vue";
+import Composer from "../ui/Composer.vue";
+import Pairing from "../ui/Pairing.vue";
+import RoomStage from "./room/RoomStage.vue";
+import RoomStrip from "./room/RoomStrip.vue";
+import BoardMeter from "../ui/board/BoardMeter.vue";
+import EmptyBoard from "../ui/board/EmptyBoard.vue";
+import Led, { type LedState } from "../ui/board/Led.vue";
+import MountHoles from "../ui/board/MountHoles.vue";
+import StatusToast from "../ui/board/StatusToast.vue";
+import { pad } from "../ui/board/readout";
+import type { IconName } from "../ui/icons";
+import { relativeTime } from "../ui/delivery";
+import { devicesOf, statusLine, type StageDevice } from "./room/roomModel";
+import type { ListedFilePaste, ListedPaste, Paste, SendResult } from "../pastes/types";
+import type { RoomSession } from "../room/session";
+import type { Timeline } from "../timeline/timeline";
+import type { Arrival, TimelineEntry } from "../timeline/types";
+
+/** The wide layout's rail column, and the width its drawing gets inside the padding. */
+const RAIL_COL = 280;
+const RAIL_INNER = RAIL_COL - 32;
+/** Used until the layout has been measured (and in tests, where nothing is). */
+const FALLBACK = { w: 1024, h: 720 };
+
+/** A listed paste as it goes over the wire: without this device's blob URL. */
+function toPaste(p: ListedPaste): Paste {
+  if (!("file_url" in p)) return p;
+  const { file_url, ...rest } = p;
+  void file_url;
+  return rest;
+}
+
+export default defineComponent({
+  components: { BoardMeter, Composer, EmptyBoard, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusToast },
+  props: {
+    code: { type: String, required: true },
+    session: { type: Object as PropType<RoomSession>, required: true },
+    timeline: { type: Object as PropType<Timeline>, required: true },
+    deviceName: { type: String, required: true },
+    canPost: { type: Boolean, default: true },
+  },
+  emits: ["leave", "settings"],
+  setup: () => ({ RAIL_INNER }),
+  data: () => ({
+    width: 0,
+    height: 0,
+    now: Date.now(),
+    showAdd: false,
+    showBoard: false,
+    /** The control that opened the add dialog or the board, to give focus back to. */
+    opener: null as HTMLElement | null,
+    viewing: null as TimelineEntry | null,
+    lit: null as string | null,
+    atBottom: true,
+    recipient: "everyone",
+    /** The picked device's name, kept in case it leaves. */
+    recipientName: "",
+    notice: "",
+    slowConnect: false,
+    timers: [] as Array<ReturnType<typeof setTimeout>>,
+    clock: 0 as ReturnType<typeof setInterval> | 0,
+    observer: null as ResizeObserver | null,
+  }),
+  computed: {
+    expanded(): boolean {
+      return this.width >= 840;
+    },
+    words(): string[] {
+      return phraseWords(this.code);
+    },
+    devices(): StageDevice[] {
+      const s = this.session.state;
+      return devicesOf(s.room.peers, s.connected, s.relayed);
+    },
+    names(): Record<string, string> {
+      return Object.fromEntries(this.devices.map((d) => [d.id, d.name]));
+    },
+    alone(): boolean {
+      return this.devices.length === 0;
+    },
+    count(): number {
+      return this.timeline.items.length;
+    },
+    countText(): string {
+      return pad(this.count);
+    },
+    /** Empty room: the pairing card takes the feed's place until a device joins or a paste lands. */
+    pairing(): boolean {
+      return this.alone && !this.count && !this.timeline.arrivals.length;
+    },
+    stripProps(): { devices: StageDevice[]; selfName: string; recipient: string; items: TimelineEntry[]; arrivals: Arrival[]; offline: boolean } {
+      return { devices: this.devices, selfName: this.deviceName, recipient: this.recipient, items: this.timeline.items, arrivals: this.timeline.arrivals, offline: this.offline };
+    },
+    /** The header LED: the room's connection, then how the devices are linked. */
+    led(): LedState {
+      const s = this.session.state.room.status;
+      if (s === "connecting") return "connecting";
+      if (s === "closed") return "ended";
+      if (s !== "connected") return "offline";
+      if (this.devices.some((d) => d.link === "connecting")) return "connecting";
+      if (this.devices.some((d) => d.link === "relayed")) return "relay";
+      return "live";
+    },
+    /** The status words the LED doesn't already say. */
+    statusRest(): string {
+      return this.session.state.room.status === "connecting" ? "" : statusLine(this.session.state.room, this.devices, pad);
+    },
+    offline(): boolean {
+      const s = this.session.state.room.status;
+      return s === "reconnecting" || s === "refused";
+    },
+    banner(): { icon: IconName; text: string; retry: boolean } | null {
+      const room = this.session.state.room;
+      switch (room.status) {
+        case "reconnecting":
+          return { icon: "wifiOff", text: room.attempt > 4 ? `Offline · try ${room.attempt}` : "Offline · reconnecting", retry: true };
+        case "refused":
+          return { icon: "alert", text: room.refusal === "not-allowed" ? "Not allowed here" : "Too many attempts", retry: true };
+        case "full":
+          return { icon: "alert", text: "Room full", retry: false };
+        case "connecting":
+          return this.slowConnect ? { icon: "wifiOff", text: "Connecting…", retry: false } : null;
+        default:
+          return null;
+      }
+    },
+    showComposer(): boolean {
+      const s = this.session.state.room.status;
+      return s !== "full" && s !== "closed";
+    },
+    recipientGone(): boolean {
+      return this.recipient !== "everyone" && !this.devices.some((d) => d.id === this.recipient);
+    },
+    blocked(): string | null {
+      const room = this.session.state.room;
+      if (room.status === "connecting") return "Connecting";
+      if (room.status === "reconnecting") return "Reconnecting";
+      if (room.status !== "connected") return "Not connected";
+      if (!this.canPost) return "Not connected";
+      if (this.alone) return "No one else here";
+      if (this.recipientGone) return `${this.recipientName || "That device"} left`;
+      const connected = this.session.state.connected;
+      if (this.recipient !== "everyone") {
+        return connected.includes(this.recipient) ? null : `Connecting to ${this.recipientName}`;
+      }
+      if (!this.devices.some((d) => connected.includes(d.id))) {
+        return this.devices.length === 1 ? `Connecting to ${this.devices[0]!.name}` : `Connecting to ${this.devices.length} devices`;
+      }
+      return null;
+    },
+    composerStatus(): string {
+      if (this.blocked) return "";
+      const linking = this.devices.filter((d) => d.link === "connecting");
+      if (this.recipient !== "everyone" || !linking.length) return "";
+      return linking.length === 1 ? `Connecting to ${linking[0]!.name}` : `Connecting to ${linking.length} devices`;
+    },
+    composerAction(): string {
+      return this.recipientGone ? "Send to everyone" : "";
+    },
+    oldestFirst(): TimelineEntry[] {
+      return [...this.timeline.items].reverse();
+    },
+    viewingFile(): ListedFilePaste | null {
+      const p = this.viewing?.paste;
+      return p && p.paste_type === "image" ? p : null;
+    },
+    viewingTime(): string {
+      return this.viewing ? relativeTime(this.viewing.at, this.now) : "";
+    },
+    /** The whole board's drawing: a panel up to 820 × 540 (wide), or a sheet two thirds of the screen tall (phone). */
+    boardBox(): { w: number; h: number } {
+      const w = this.width || FALLBACK.w;
+      const h = this.height || FALLBACK.h;
+      if (this.expanded) return { w: Math.max(0, Math.min(w - 64, 820)), h: Math.max(0, Math.min(h - 140, 540)) };
+      return { w, h: Math.max(0, Math.round(Math.min(h * 0.66, 560)) - 52) };
+    },
+  },
+  watch: {
+    count() {
+      if (this.atBottom) this.$nextTick(() => this.toEnd());
+    },
+    pairing(now: boolean) {
+      if (!now) this.$nextTick(() => this.toEnd());
+    },
+    expanded() {
+      this.$nextTick(() => this.toEnd());
+    },
+    "session.state.room.status": {
+      handler(status: string) {
+        this.slowConnect = false;
+        if (status === "connecting") this.after(1500, () => (this.slowConnect = this.session.state.room.status === "connecting"));
+      },
+      immediate: true,
+    },
+  },
+  mounted() {
+    if (typeof ResizeObserver !== "undefined") {
+      this.observer = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          this.width = entry.contentRect.width;
+          this.height = entry.contentRect.height;
+        }
+      });
+      const root = this.$refs.root as HTMLElement | undefined;
+      if (root) this.observer.observe(root);
+    } else {
+      this.width = window.innerWidth;
+      this.height = window.innerHeight;
+    }
+    this.clock = setInterval(() => (this.now = Date.now()), 15_000);
+    document.addEventListener("keydown", this.onKey);
+    this.$nextTick(() => this.toEnd());
+  },
+  beforeUnmount() {
+    this.observer?.disconnect();
+    if (this.clock) clearInterval(this.clock);
+    for (const t of this.timers) clearTimeout(t);
+    document.removeEventListener("keydown", this.onKey);
+  },
+  methods: {
+    after(ms: number, fn: () => void) {
+      const t = setTimeout(() => {
+        this.timers = this.timers.filter((x) => x !== t);
+        fn();
+      }, ms);
+      this.timers.push(t);
+    },
+    /** Escape closes the top-most thing that is open, from anywhere. */
+    onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (this.viewing) this.viewing = null;
+      else if (this.showBoard) this.closeBoard();
+      else if (this.showAdd) this.closeAdd();
+    },
+    remember() {
+      this.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    },
+    /** Give focus back to whatever opened the dialog (or the same control, if the layout swapped it). */
+    restore(fallback: string) {
+      const opener = this.opener;
+      this.opener = null;
+      this.$nextTick(() => {
+        if (opener?.isConnected) opener.focus();
+        else (this.$el as HTMLElement).querySelector<HTMLElement>(fallback)?.focus();
+      });
+    },
+    openAdd() {
+      this.remember();
+      this.showAdd = true;
+      this.$nextTick(() => (this.$refs.addClose as HTMLElement | undefined)?.focus());
+    },
+    closeAdd() {
+      this.showAdd = false;
+      this.restore("[data-test=add-device]");
+    },
+    openBoard() {
+      this.remember();
+      this.showBoard = true;
+      this.$nextTick(() => (this.$refs.boardClose as HTMLElement | undefined)?.focus());
+    },
+    closeBoard() {
+      this.showBoard = false;
+      this.restore("[data-test=open-board]");
+    },
+    /** A marker on the full board was tapped: close it and show that paste in the feed. */
+    fromBoard(id: string) {
+      this.closeBoard();
+      this.focusPaste(id);
+    },
+    pick(id: string) {
+      this.recipient = id;
+      this.recipientName = id === "everyone" ? "" : (this.names[id] ?? "");
+    },
+    say(text: string) {
+      this.notice = text;
+      this.after(4000, () => {
+        if (this.notice === text) this.notice = "";
+      });
+    },
+    /** The composer's `send`: one paste to the picked recipient, recorded in the timeline. */
+    async sendPaste(paste: Paste): Promise<SendResult> {
+      const connected = this.session.state.connected;
+      const to = this.recipient;
+      const peers = to === "everyone" ? this.devices.filter((d) => connected.includes(d.id)).map((d) => d.id) : [to];
+      if (to !== "everyone" && !connected.includes(to)) return "no-peers";
+      if (!peers.length) return "no-peers";
+      this.timeline.addOwn(paste, to, peers);
+      const result = await this.session.send(paste, undefined, {
+        ...(to === "everyone" ? {} : { to }),
+        onPeerProgress: (peerId, bytes, state) => this.timeline.progress(paste.id, peerId, bytes, state),
+      });
+      if (result !== "sent") this.timeline.failOwn(paste.id);
+      return result;
+    },
+    /** Send again to the devices that didn't get it and are still connected. */
+    async retry(entry: TimelineEntry) {
+      const connected = this.session.state.connected;
+      const failed = Object.entries(entry.delivery ?? {}).filter(([, d]) => d.state === "failed").map(([id]) => id);
+      const targets = failed.filter((id) => connected.includes(id));
+      if (!targets.length) {
+        this.say(failed.some((id) => this.names[id]) ? "Not connected" : "Left the room");
+        return;
+      }
+      const paste = toPaste(entry.paste);
+      await Promise.all(
+        targets.map(async (to) => {
+          this.timeline.progress(entry.id, to, 0, "sending");
+          const result = await this.session.send(paste, undefined, {
+            to,
+            onPeerProgress: (peerId, bytes, state) => this.timeline.progress(entry.id, peerId, bytes, state),
+          });
+          if (result !== "sent") this.timeline.progress(entry.id, to, 0, "failed");
+        }),
+      );
+    },
+    arrivalWord(a: Arrival): string {
+      if (a.failed) return "FAILED";
+      const p = a.size > 0 ? a.received / a.size : 0;
+      return `RECEIVING ${Math.min(99, Math.floor(p * 100))}%`;
+    },
+    isGrouped(list: TimelineEntry[], i: number): boolean {
+      const e = list[i];
+      const prev = list[i - 1];
+      if (!e || !prev) return false;
+      return e.from === prev.from && Math.abs(e.at - prev.at) < 5 * 60_000;
+    },
+    onSent() {
+      this.$nextTick(() => this.toEnd());
+    },
+    onScroll() {
+      const el = this.$refs.list as HTMLElement | undefined;
+      if (el) this.atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    },
+    toEnd() {
+      const el = this.$refs.list as HTMLElement | undefined;
+      el?.scrollTo?.({ top: el.scrollHeight });
+    },
+    focusPaste(id: string) {
+      this.lit = id;
+      this.$nextTick(() => {
+        const el = (this.$refs.list as HTMLElement | undefined)?.querySelector(`[data-paste="${CSS.escape(id)}"]`);
+        el?.scrollIntoView?.({ block: "nearest" });
+      });
+      this.after(1600, () => {
+        if (this.lit === id) this.lit = null;
+      });
+    },
+  },
+});
+</script>
+
+<style scoped>
+.room {
+  height: 100%;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  background: var(--pd-color-bg);
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-ui);
+}
+.feed-room {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* ---------- Header ---------- */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--pd-size-bar, 56px);
+  padding: calc(env(safe-area-inset-top) + 12px) calc(var(--pd-size-margin, 16px) - 8px) 4px var(--pd-size-margin, 16px);
+  position: relative;
+  z-index: 4;
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.eyebrow {
+  font-family: var(--pd-font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pd-color-text-secondary);
+}
+.words {
+  margin: 0;
+  font-size: 21px;
+  line-height: 26px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The words are joined by hyphens (copying gives the code), drawn as spaces. */
+.sep {
+  display: inline-block;
+  width: 0.3em;
+  color: transparent;
+  user-select: all;
+}
+.status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
+  color: var(--pd-color-text-secondary);
+}
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  color: var(--pd-color-text);
+  cursor: pointer;
+  flex: none;
+}
+.icon-btn:hover {
+  outline: 1px solid var(--pd-color-border);
+  outline-offset: -1px;
+}
+.leave {
+  min-height: 44px;
+  padding: 0 12px;
+  margin-left: 4px;
+  border: 1px solid var(--pd-color-border);
+  background: transparent;
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-display);
+  font-weight: 600;
+  cursor: pointer;
+}
+.leave:hover {
+  border-color: var(--pd-color-text);
+}
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 var(--pd-size-margin, 16px) 4px;
+  padding: 4px 12px;
+  min-height: 44px;
+  background: var(--pd-color-surface-sunken);
+  border: 1px solid var(--pd-color-border);
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-footnote-size, 13px);
+  position: relative;
+  z-index: 4;
+}
+.link-btn {
+  margin-left: auto;
+  min-height: 36px;
+  border: 0;
+  background: none;
+  color: var(--pd-color-text);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* ---------- Feed first ---------- */
+.feed-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.rail-col {
+  width: 280px;
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 24px;
+  border-right: 1px solid var(--pd-color-border-strong);
+  scrollbar-width: thin;
+}
+.feed-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.feed-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tl-head {
+  flex: none;
+  width: 100%;
+  max-width: calc(720px + 2 * var(--pd-size-margin, 16px));
+  margin-inline: auto;
+  padding: 12px var(--pd-size-margin, 16px) 4px;
+}
+.tl-head::before {
+  left: var(--pd-size-margin, 16px);
+  right: var(--pd-size-margin, 16px);
+}
+.count {
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-caption-size, 12px);
+  font-weight: 700;
+  padding: 0 6px;
+  margin-left: 6px;
+  border: 1px solid var(--pd-color-border);
+  color: var(--pd-color-text-secondary);
+}
+.pair-slot {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  padding: 16px var(--pd-size-margin, 16px);
+}
+.pair-card {
+  position: relative;
+  margin: auto;
+  width: 100%;
+  max-width: 720px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
+  padding-top: 20px;
+}
+.pair-ref {
+  position: absolute;
+  top: 8px;
+  left: 28px;
+  font-family: var(--pd-font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--pd-color-text-muted);
+}
+.composer-wrap {
+  flex: none;
+  position: relative;
+  width: 100%;
+}
+/* The toast sits on the composer's top edge, over the end of the feed. */
+.composer-wrap :deep(.toast-host) {
+  bottom: 100%;
+}
+.expanded .composer-wrap {
+  max-width: calc(720px + 2 * var(--pd-size-margin, 16px));
+  margin-inline: auto;
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px var(--pd-size-margin, 16px) 16px;
+}
+.item {
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+.item.lit {
+  outline: 2px solid var(--pd-color-text);
+  outline-offset: 2px;
+}
+.arrival {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  background: var(--pd-color-surface);
+  border: 1px dashed var(--pd-color-border-strong);
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-footnote-size, 13px);
+}
+.arr-name {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.arr-from {
+  color: var(--pd-color-text-secondary);
+  text-align: right;
+}
+.arr-meter {
+  align-self: center;
+}
+.arr-word {
+  letter-spacing: 0.04em;
+  text-align: right;
+}
+.arrival.failed {
+  border-color: var(--pd-color-danger);
+}
+.arrival.failed .arr-word {
+  color: var(--pd-color-danger);
+}
+.list > :first-child {
+  margin-top: auto;
+}
+.expanded .bar {
+  padding: 20px 24px 14px 32px;
+  border-bottom: 1px solid var(--pd-color-border-strong);
+}
+.expanded .words {
+  font-size: calc(var(--pd-type-title-size, 22px) * 1.25);
+  line-height: 1.2;
+}
+.expanded .banner {
+  margin-top: 8px;
+}
+
+/* ---------- Overlays ---------- */
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  background: var(--pd-color-scrim);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.dialog {
+  position: relative;
+  max-width: 420px;
+  width: 100%;
+  background: var(--pd-color-surface-overlay);
+  border: 1px solid var(--pd-color-border-strong);
+}
+.dialog .close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+}
+.board-scrim {
+  padding: 24px;
+}
+.compact .board-scrim {
+  place-items: end stretch;
+  padding: 0;
+}
+.board-sheet {
+  --legend-bg: var(--pd-color-bg);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--pd-color-bg);
+  border: 1px solid var(--pd-color-border-strong);
+  animation: drop-in var(--pd-motion-medium, 200ms) var(--pd-motion-ease-enter, ease-out);
+}
+.compact .board-sheet {
+  border-width: 1px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  animation-name: rise;
+}
+.board-head {
+  height: 52px;
+  padding: 0 4px 0 0;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--pd-color-border-subtle);
+}
+.board-head::before {
+  right: 52px;
+}
+.board-box {
+  position: relative;
+  overflow: hidden;
+}
+@keyframes drop-in {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+.viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 16px 16px;
+}
+.viewer img {
+  max-width: 100%;
+  max-height: 100%;
+}
+.viewer-bar {
+  position: absolute;
+  top: env(safe-area-inset-top);
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: #fff;
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-footnote-size, 13px);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.viewer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.viewer-btn {
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: transparent;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-sheet {
+    animation: none;
+  }
+}
+</style>

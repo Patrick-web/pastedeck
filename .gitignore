@@ -32,3 +32,6 @@ deno.lock
 
 # Local Worker secrets (TURN key)
 .dev.vars*
+
+# Generated design fixtures (bun scripts/designFixtures.ts)
+design-fixtures

@@ -10,7 +10,7 @@ import { decryptJson, encryptJson, importEventKey } from "./crypto";
 import { type DownloadError, downloadEventFile } from "./download";
 import { decryptChunk, encryptChunk, newFileSecrets } from "./fileCrypto";
 import { LIVE_CHUNK_BYTES, liveChunkCount, liveFrame, parseLiveFrame } from "../../shared/liveFrames";
-import type { EventLink } from "./links";
+import { eventRoute, type EventLink } from "./links";
 import { type UploadedFile, uploadEventFile } from "./upload";
 
 type Fetch = (path: string, init?: RequestInit) => Promise<Response>;
@@ -104,7 +104,7 @@ export function createEventSession({
 		if (!remote || remote.status === "downloading") return;
 		remote.status = "downloading";
 		const result = await downloadEventFile(
-			{ eventId: link.eventId, key: await keyPromise, file: remote.file, fetcher },
+			{ eventId: eventRoute(link), key: await keyPromise, file: remote.file, fetcher },
 			(received) => (remote.received = received),
 		);
 		if (!result.ok) {
@@ -268,7 +268,7 @@ export function createEventSession({
 				let refused = 0;
 				const uploaded = await uploadEventFile(
 					{
-						eventId: link.eventId,
+						eventId: eventRoute(link),
 						hostToken: link.hostToken,
 						key,
 						data: new Uint8Array(paste.file_buffer),

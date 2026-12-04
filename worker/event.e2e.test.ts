@@ -8,6 +8,7 @@ import { importEventKey } from "../src/events/crypto";
 import { downloadEventFile } from "../src/events/download";
 import { uploadEventFile } from "../src/events/upload";
 import { liveFrame } from "../shared/liveFrames";
+import { phraseId } from "../shared/phrase";
 
 // Runs the real Worker and EventRoom Durable Object in workerd and talks to
 // it over HTTP and real WebSockets.
@@ -39,21 +40,26 @@ afterAll(async () => {
 	await worker?.dispose();
 });
 
-async function createEvent() {
-	const hostToken = newSecret();
-	const response = await fetch(new URL("/api/events", base), {
+/** Ask for a new event (a named one when eventId is given), without checking the answer. */
+async function requestEvent(hostToken: string, eventId?: string) {
+	return fetch(new URL("/api/events", base), {
 		method: "POST",
 		headers: { Origin: ORIGIN, "Content-Type": "application/json" },
-		body: JSON.stringify({ hostHash: await hashToken(hostToken) }),
+		body: JSON.stringify({ hostHash: await hashToken(hostToken), ...(eventId ? { eventId } : {}) }),
 	});
+}
+
+async function createEvent() {
+	const hostToken = newSecret();
+	const response = await requestEvent(hostToken);
 	expect(response.status).toBe(201);
 	const { eventId } = (await response.json()) as { eventId: string };
 	return { eventId, hostToken };
 }
 
-/** Open the event's WebSocket, send a join, and collect what comes back. */
-function join(eventId: string, hostToken?: string) {
-	const url = new URL(`/ws/event/${eventId}`, base);
+/** Open the event's WebSocket ("n/<id>" for a named event), send a join, and collect what comes back. */
+function join(route: string, hostToken?: string) {
+	const url = new URL(`/ws/event/${route}`, base);
 	url.protocol = url.protocol.replace("http", "ws");
 	const ws = new WebSocket(url.href, { headers: { Origin: ORIGIN } } as unknown as string[]);
 	const inbox: EventServerMessage[] = [];
@@ -121,6 +127,89 @@ describe("event roles (real Worker)", () => {
 		expect(history.type === "items" && history.items.map((item) => item.id)).toEqual(posts.map((p) => p.id));
 		host.close();
 		late.close();
+	});
+});
+
+describe("named events (real Worker)", () => {
+	const newName = async () => phraseId("event", `e2e-${crypto.randomUUID().slice(0, 8)}`);
+	const takeDown = (route: string) =>
+		fetch(new URL(`/api/admin/events/${route}/delete`, base), { method: "POST", headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } });
+
+	it("keeps a name for one live event, and frees it once its host deletes the event", async () => {
+		const eventId = await newName();
+		const firstToken = newSecret();
+		const created = await requestEvent(firstToken, eventId);
+		expect(created.status).toBe(201);
+		expect(await created.json()).toEqual({ eventId });
+		expect((await requestEvent(newSecret(), eventId)).status).toBe(409);
+
+		const first = join(`n/${eventId}`, firstToken);
+		await first.next("welcome");
+		first.send({ type: "post", item: { id: crypto.randomUUID(), data: "b2xk" } });
+		await first.next("item");
+		first.send({ type: "delete" });
+		await first.next("state");
+
+		const secondToken = newSecret();
+		expect((await requestEvent(secondToken, eventId)).status).toBe(201);
+		const host = join(`n/${eventId}`, secondToken);
+		expect(await host.next("welcome")).toMatchObject({ host: true, state: "live" });
+		const attendee = join(`n/${eventId}`);
+		await attendee.next("welcome");
+		expect(attendee.inbox.some((m) => m.type === "items" && m.items.length > 0)).toBe(false);
+		const oldHost = join(`n/${eventId}`, firstToken);
+		expect(await oldHost.next("error")).toEqual({ type: "error", error: "not-host" });
+		host.close();
+		attendee.close();
+	});
+
+	it("gives one of two creates at once the name, and the other 409, even over a deleted event", async () => {
+		const fresh = await newName();
+		const both = await Promise.all([requestEvent(newSecret(), fresh), requestEvent(newSecret(), fresh)]);
+		expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+
+		const reused = await newName();
+		const hostToken = newSecret();
+		await requestEvent(hostToken, reused);
+		const host = join(`n/${reused}`, hostToken);
+		await host.next("welcome");
+		host.send({ type: "delete" });
+		await host.next("state");
+		const again = await Promise.all([requestEvent(newSecret(), reused), requestEvent(newSecret(), reused)]);
+		expect(again.map((r) => r.status).sort()).toEqual([201, 409]);
+	});
+
+	it("never frees a name an admin took down", async () => {
+		const eventId = await newName();
+		await requestEvent(newSecret(), eventId);
+
+		expect((await takeDown(`n/${eventId}`)).status).toBe(200);
+
+		expect((await requestEvent(newSecret(), eventId)).status).toBe(409);
+	});
+
+	it("keeps chosen ids away from random events, so nobody can take one over", async () => {
+		const { eventId, hostToken } = await createEvent();
+		const victim = join(eventId, hostToken);
+		await victim.next("welcome");
+		victim.send({ type: "post", item: { id: crypto.randomUUID(), data: "cmFuZG9t" } });
+		await victim.next("item");
+
+		// Same id, asked for as a name: a different event, which sees none of the random one's posts.
+		const impostorToken = newSecret();
+		expect((await requestEvent(impostorToken, eventId)).status).toBe(201);
+		const impostor = join(`n/${eventId}`, impostorToken);
+		expect(await impostor.next("welcome")).toMatchObject({ host: true });
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(impostor.inbox.some((m) => m.type === "items" && m.items.length > 0)).toBe(false);
+		expect(await join(eventId, impostorToken).next("error")).toEqual({ type: "error", error: "not-host" });
+
+		// A random event an admin took down stays down too.
+		expect((await takeDown(eventId)).status).toBe(200);
+		const late = join(eventId);
+		expect(await late.next("welcome")).toMatchObject({ state: "expired" });
+		victim.close();
+		impostor.close();
 	});
 });
 

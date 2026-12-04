@@ -1,9 +1,10 @@
 import { reactive } from "vue";
 import type { PeerInfo } from "../../shared/signaling";
-import type { Paste, SendResult } from "../pastes/types";
+import { type Paste, pasteBytes, type SendOptions, type SendResult } from "../pastes/types";
 import type { DataChannelLike } from "../transfer/channel";
-import { createReceiver, type Progress, type Receiver } from "../transfer/receive";
+import { createReceiver, type IncomingProgress, type Receiver } from "../transfer/receive";
 import { fitsInMessage, sendOverChannel } from "../transfer/send";
+import { isRelayed, type StatsLike, statsEntries } from "./relay";
 
 /** A data channel as the mesh uses it. */
 export type MeshChannel = DataChannelLike & { binaryType: BinaryType; close(): void };
@@ -24,6 +25,8 @@ export interface PeerConnectionLike {
 	): void;
 	addEventListener(type: "datachannel", handler: (event: { channel: MeshChannel }) => void): void;
 	addEventListener(type: "connectionstatechange", handler: () => void): void;
+	/** Used to tell whether the connection goes through a TURN relay; without it, it counts as direct. */
+	getStats?(): Promise<StatsLike>;
 	close(): void;
 }
 
@@ -34,14 +37,22 @@ export type Signal =
 export type MeshSendResult = Extract<SendResult, "sent" | "too-big" | "no-peers" | "failed">;
 
 export interface PeerMesh {
-	/** Ids of the devices with an open data channel. */
-	readonly state: { connected: string[] };
+	readonly state: {
+		/** Ids of the devices with an open data channel. */
+		connected: string[];
+		/** Ids of connected devices whose connection goes through a TURN relay rather than directly. */
+		relayed: string[];
+	};
 	/** Call whenever this device's id or the room's peer list changes. */
 	update(selfId: string | null, peers: PeerInfo[]): void;
 	/** A signal another device sent through the room. */
 	handleSignal(from: string, data: unknown): void;
-	/** Send a paste to every connected device. */
-	send(paste: Paste, onProgress?: (bytesSent: number) => void): Promise<MeshSendResult>;
+	/**
+	 * Send a paste to every connected device, or only to `options.to`.
+	 * `onProgress` gets the bytes sent averaged over the devices;
+	 * `options.onPeerProgress` gets each device's own progress.
+	 */
+	send(paste: Paste, onProgress?: (bytesSent: number) => void, options?: SendOptions): Promise<MeshSendResult>;
 	close(): void;
 }
 
@@ -49,8 +60,10 @@ export interface PeerMeshOptions {
 	/** Largest incoming file accepted, in bytes. */
 	maxBytes: number;
 	sendSignal: (to: string, data: Signal) => void;
-	onPaste: (paste: Paste) => void;
-	onProgress?: (progress: Progress) => void;
+	/** A paste arrived; `from` is the id of the device that sent it. Check it with readIncomingPaste before use. */
+	onPaste: (paste: Paste, from: string) => void;
+	/** A file arriving; `progress.from` is the sending device's id. */
+	onProgress?: (progress: IncomingProgress) => void;
 	/** The STUN/TURN servers to use for each new connection; null for Cloudflare's public STUN only. */
 	iceServers?: () => RTCIceServer[] | null;
 	createConnection?: (iceServers: RTCIceServer[]) => PeerConnectionLike;
@@ -87,7 +100,7 @@ export function createPeerMesh({
 	iceServers = () => null,
 	createConnection = (servers) => new RTCPeerConnection({ iceServers: servers }),
 }: PeerMeshOptions): PeerMesh {
-	const state = reactive({ connected: [] as string[] });
+	const state = reactive({ connected: [] as string[], relayed: [] as string[] });
 	const peers = new Map<string, Peer>();
 	let selfId: string | null = null;
 	let present = new Set<string>();
@@ -97,6 +110,25 @@ export function createPeerMesh({
 	function setConnected(peerId: string, connected: boolean) {
 		const others = state.connected.filter((id) => id !== peerId);
 		state.connected = connected ? [...others, peerId] : others;
+		if (!connected) setRelayed(peerId, false);
+	}
+
+	function setRelayed(peerId: string, relayed: boolean) {
+		if (state.relayed.includes(peerId) === relayed) return;
+		const others = state.relayed.filter((id) => id !== peerId);
+		state.relayed = relayed ? [...others, peerId] : others;
+	}
+
+	/** Ask the connection which path it uses; ignore the answer if the peer has gone or reconnected since. */
+	function checkRelay(peerId: string, peer: Peer) {
+		if (!peer.pc.getStats) return;
+		peer.pc
+			.getStats()
+			.then((report) => {
+				if (peers.get(peerId) !== peer || !state.connected.includes(peerId)) return;
+				setRelayed(peerId, isRelayed(statsEntries(report)));
+			})
+			.catch(() => {});
 	}
 
 	function open(peerId: string) {
@@ -105,7 +137,11 @@ export function createPeerMesh({
 			pc,
 			channel: null,
 			pending: [],
-			receiver: createReceiver({ maxBytes, onPaste, onProgress }),
+			receiver: createReceiver({
+				maxBytes,
+				onPaste: (paste) => onPaste(paste, peerId),
+				onProgress: onProgress && ((progress) => onProgress({ ...progress, from: peerId })),
+			}),
 			queue: Promise.resolve(),
 		};
 		peers.set(peerId, peer);
@@ -116,6 +152,8 @@ export function createPeerMesh({
 		pc.addEventListener("datachannel", (event) => attach(peerId, peer, event.channel));
 		pc.addEventListener("connectionstatechange", () => {
 			if (pc.connectionState === "failed") failed(peerId, peer);
+			// The path can change (ICE restart, network switch): check again.
+			else if (pc.connectionState === "connected") checkRelay(peerId, peer);
 		});
 
 		if (isOfferer(peerId)) {
@@ -134,12 +172,18 @@ export function createPeerMesh({
 		peer.channel = channel;
 		channel.binaryType = "arraybuffer";
 		channel.addEventListener("message", (event) => peer.receiver.handle(event.data));
-		channel.addEventListener("open", () => setConnected(peerId, true));
+		channel.addEventListener("open", () => {
+			setConnected(peerId, true);
+			checkRelay(peerId, peer);
+		});
 		channel.addEventListener("close", () => {
 			if (peers.get(peerId) === peer) setConnected(peerId, false);
 			peer.receiver.clear();
 		});
-		if (channel.readyState === "open") setConnected(peerId, true);
+		if (channel.readyState === "open") {
+			setConnected(peerId, true);
+			checkRelay(peerId, peer);
+		}
 	}
 
 	function drop(peerId: string) {
@@ -219,20 +263,30 @@ export function createPeerMesh({
 					if (current) failed(from, current);
 				});
 		},
-		async send(paste, onProgress = () => {}) {
-			const channels = state.connected
-				.map((id) => peers.get(id)?.channel)
-				.filter((channel): channel is MeshChannel => channel?.readyState === "open");
-			if (channels.length === 0) return "no-peers";
+		async send(paste, onProgress = () => {}, { to, onPeerProgress = () => {} }: SendOptions = {}) {
+			const targets = state.connected
+				.filter((id) => to === undefined || id === to)
+				.map((id) => ({ id, channel: peers.get(id)?.channel }))
+				.filter((t): t is { id: string; channel: MeshChannel } => t.channel?.readyState === "open");
+			if (targets.length === 0) return "no-peers";
 			if (!fitsInMessage(paste)) return "too-big";
-			const sent = channels.map(() => 0);
+			const total = pasteBytes(paste);
+			const sent = targets.map(() => 0);
 			const results = await Promise.allSettled(
-				channels.map((channel, i) =>
-					sendOverChannel(channel, paste, (bytes) => {
-						sent[i] = bytes;
-						onProgress(Math.floor(sent.reduce((a, b) => a + b, 0) / channels.length));
-					}),
-				),
+				targets.map(async ({ id, channel }, i) => {
+					onPeerProgress(id, 0, "sending");
+					try {
+						await sendOverChannel(channel, paste, (bytes) => {
+							sent[i] = bytes;
+							onPeerProgress(id, bytes, "sending");
+							onProgress(Math.floor(sent.reduce((a, b) => a + b, 0) / targets.length));
+						});
+					} catch (error) {
+						onPeerProgress(id, sent[i] ?? 0, "failed");
+						throw error;
+					}
+					onPeerProgress(id, total, "sent");
+				}),
 			);
 			return results.every((result) => result.status === "fulfilled") ? "sent" : "failed";
 		},

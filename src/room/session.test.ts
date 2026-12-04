@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TextPaste } from "../pastes/types";
+import type { Paste, TextPaste } from "../pastes/types";
 import { FakeSocket } from "../test/roomSocket";
 import { FakePeerConnection } from "../test/webrtc";
 import { createRoomSession } from "./session";
@@ -7,11 +7,12 @@ import { createRoomSession } from "./session";
 function setup() {
 	const sockets: FakeSocket[] = [];
 	const configs: RTCIceServer[][] = [];
+	const received: Array<{ paste: Paste; from: string }> = [];
 	const session = createRoomSession({
 		url: "ws://localhost/ws/maple-river-tiger-cloud",
 		name: "Laptop",
 		maxBytes: 1024,
-		onPaste: () => {},
+		onPaste: (paste, from) => received.push({ paste, from }),
 		openSocket: (url) => {
 			const socket = new FakeSocket(url);
 			sockets.push(socket);
@@ -27,7 +28,26 @@ function setup() {
 		if (!s) throw new Error("no socket");
 		return s;
 	};
-	return { session, socket, configs };
+	return { session, socket, configs, received };
+}
+
+/**
+ * Join this session to a fake device "zz": answer its offer by hand and
+ * return the far end of the data channel, which the test can use directly.
+ */
+async function connectToZz(socket: () => FakeSocket) {
+	socket().open();
+	socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }] });
+	await vi.runAllTimersAsync();
+	const offer = signalsSent(socket()).find((m) => "description" in m.data);
+	const remote = new FakePeerConnection();
+	await remote.setRemoteDescription(offer?.data.description as RTCSessionDescriptionInit);
+	const answer = await remote.createAnswer();
+	socket().receive({ type: "signal", from: "zz", data: { description: answer } });
+	await vi.runAllTimersAsync();
+	const far = remote.channels[0];
+	if (!far) throw new Error("not connected");
+	return far;
 }
 
 const signalsSent = (socket: FakeSocket) =>
@@ -37,6 +57,7 @@ const text: TextPaste = { id: crypto.randomUUID(), paste_type: "text", text_cont
 
 beforeEach(() => {
 	vi.useFakeTimers();
+	FakePeerConnection.relayNext = false;
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -93,6 +114,41 @@ describe("createRoomSession", () => {
 
 		expect(session.connected).toBe(true);
 		expect(await session.send(text)).toBe("no-peers");
+	});
+
+	it("tells which device each paste came from", async () => {
+		const { socket, received } = setup();
+		const far = await connectToZz(socket);
+
+		far.send(JSON.stringify({ id: text.id, type: "text", content: "hi" }));
+		await vi.runAllTimersAsync();
+
+		expect(received).toEqual([{ paste: text, from: "zz" }]);
+	});
+
+	it("sends to one device with progress for it", async () => {
+		const { session, socket } = setup();
+		const far = await connectToZz(socket);
+		const messages: unknown[] = [];
+		far.addEventListener("message", (event) => messages.push(event.data));
+		const states: string[] = [];
+
+		const result = session.send(text, undefined, { to: "zz", onPeerProgress: (peer, _bytes, state) => states.push(`${peer}:${state}`) });
+		await vi.runAllTimersAsync();
+
+		expect(await result).toBe("sent");
+		expect(messages).toHaveLength(1);
+		expect(states).toEqual(["zz:sending", "zz:sent"]);
+		expect(await session.send(text, undefined, { to: "nobody" })).toBe("no-peers");
+	});
+
+	it("says which connections go through a relay", async () => {
+		FakePeerConnection.relayNext = true;
+		const { session, socket } = setup();
+		await connectToZz(socket);
+
+		expect(session.state.connected).toEqual(["zz"]);
+		expect(session.state.relayed).toEqual(["zz"]);
 	});
 
 	it("closes the room and every direct connection", async () => {
