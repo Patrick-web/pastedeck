@@ -40,6 +40,16 @@ describe("outgoingFor", () => {
 		expect(out.a?.state).toBe("landing");
 	});
 
+	it("treats a paste the device confirmed as done, not still sending", () => {
+		expect(outgoingFor([own("p", { a: d("arrived", 100) })], {}).a).toBeUndefined();
+		expect(outgoingFor([own("p", { a: d("arrived", 100) })], { "p:a": 1 }).a?.state).toBe("landing");
+		expect(outgoingFor([own("n", { a: d("arrived", 100) }), own("p", { a: d("failed", 10) })], {}).a).toBeUndefined();
+	});
+
+	it("shows a paste the device refused as failed", () => {
+		expect(outgoingFor([own("p", { a: d("refused", 0) })], {}).a?.state).toBe("failed");
+	});
+
 	it("keeps a failure on the device until a newer paste goes through", () => {
 		expect(outgoingFor([own("p", { a: d("failed", 10) })], {}).a?.state).toBe("failed");
 		expect(outgoingFor([own("n", { a: d("sent", 100) }), own("p", { a: d("failed", 10) })], {}).a).toBeUndefined();
@@ -180,5 +190,13 @@ describe("deliveryStatesOf and justLanded", () => {
 		const now = deliveryStatesOf([own("p", { a: d("sent", 100), b: d("sent", 100) })]);
 		expect(justLanded(now, before)).toEqual(["p:a"]);
 		expect(justLanded(now, {})).toEqual([]);
+	});
+
+	it("counts a confirmed arrival as landing, but only once", () => {
+		const sending = deliveryStatesOf([own("p", { a: d("sending", 10) })]);
+		const sent = deliveryStatesOf([own("p", { a: d("sent", 100) })]);
+		const arrived = deliveryStatesOf([own("p", { a: d("arrived", 100) })]);
+		expect(justLanded(arrived, sending)).toEqual(["p:a"]);
+		expect(justLanded(arrived, sent)).toEqual([]);
 	});
 });

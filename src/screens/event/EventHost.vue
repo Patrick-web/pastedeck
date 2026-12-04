@@ -83,17 +83,17 @@
       </div>
 
       <!-- Status strip: one line along the bottom. Left: the event's state. Right: only what needs attention now. -->
-      <footer class="status-strip" data-test="status-strip">
-        <p class="st-left" role="status" data-test="event-status">
-          <Led :state="led" data-test="event-led" />
-          <template v-if="state.status === 'connected' && (phase === 'live' || phase === 'ended')"><CountFade :value="state.attendees" :width="3" /> connected</template>
-          <template v-else>{{ statusRest }}</template>
-          <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="st-action" data-test="retry-now"
-            @click="session.retryNow()">Try now</button>
-        </p>
-        <p v-if="expiry && expiry.urgent" class="st-item" data-test="expires"><PIcon name="alert" :size="14" />{{ expiry.text }}</p>
-        <p v-if="usageWarning" class="st-item" data-test="usage-warning"><PIcon name="alert" :size="14" />{{ usageWarning }}</p>
-      </footer>
+      <StatusStrip status-test="event-status" :wide="expanded" data-test="status-strip">
+        <Led :state="led" data-test="event-led" />
+        <template v-if="state.status === 'connected' && (phase === 'live' || phase === 'ended')"><CountFade :value="state.attendees" :width="3" /> connected</template>
+        <template v-else>{{ statusRest }}</template>
+        <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="st-action" data-test="retry-now"
+          @click="session.retryNow()">Try now</button>
+        <template #right>
+          <p v-if="expiry && expiry.urgent" class="st-item" data-test="expires"><PIcon name="alert" :size="14" />{{ expiry.text }}</p>
+          <p v-if="usageWarning" class="st-item" data-test="usage-warning"><PIcon name="alert" :size="14" />{{ usageWarning }}</p>
+        </template>
+      </StatusStrip>
     </template>
 
     <!-- Phone: the panel in a sheet -->
@@ -198,6 +198,7 @@ import { formatBytes } from "../../utils/index";
 import BoardMeter from "../../ui/board/BoardMeter.vue";
 import EmptyBoard from "../../ui/board/EmptyBoard.vue";
 import Led, { type LedState } from "../../ui/board/Led.vue";
+import StatusStrip from "../../ui/StatusStrip.vue";
 import MountHoles from "../../ui/board/MountHoles.vue";
 import StatusToast from "../../ui/board/StatusToast.vue";
 import { clock } from "../../ui/board/readout";
@@ -238,7 +239,7 @@ function toPaste(entry: TimelineEntry): Paste {
 
 export default defineComponent({
   directives: { trapFocus },
-  components: { BoardMeter, Composer, CountFade, EmptyBoard, EventManage, EventPanel, EventPresenter, EventStage, Led, MountHoles, PasteCard, PIcon, PQr, StatusToast },
+  components: { BoardMeter, Composer, CountFade, EmptyBoard, EventManage, EventPanel, EventPresenter, EventStage, Led, MountHoles, PasteCard, PIcon, PQr, StatusStrip, StatusToast },
   props: {
     link: { type: Object as PropType<EventLink>, required: true },
     session: { type: Object as PropType<EventSession>, required: true },
@@ -580,54 +581,6 @@ export default defineComponent({
 }
 .compact .main {
   flex-direction: column;
-}
-/* The status strip: thin, plain text (the LED carries the colour), state on the left, warnings on the right. */
-.status-strip {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-height: 30px;
-  padding: 0 var(--pd-size-margin, 16px) env(safe-area-inset-bottom);
-  border-top: 1px solid var(--pd-color-border-strong);
-  background: var(--pd-color-bg);
-  font-family: var(--pd-font-mono);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--pd-color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.expanded .status-strip {
-  padding-left: 24px;
-  padding-right: 24px;
-}
-.status-strip p {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  white-space: nowrap;
-}
-.st-left {
-  margin-right: auto !important;
-}
-.st-item {
-  color: var(--pd-color-text);
-}
-.st-item :deep(svg) {
-  flex: none;
-  color: var(--pd-color-warning);
-}
-.st-action {
-  min-height: 24px;
-  padding: 0 8px;
-  margin-left: 4px;
-  border: 1px solid var(--pd-color-border-strong);
-  background: transparent;
-  color: var(--pd-color-text);
-  font: inherit;
-  cursor: pointer;
 }
 /* The strip takes the bottom edge, so the composer above it doesn't pad for the home indicator. */
 .composer-slot :deep(.composer) {
