@@ -74,16 +74,6 @@ background: linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00f
           v-model="hueValue"
         />
       </div>
-
-      <!--
-        <div class="w-full grid place-items-center mt-5">
-          <base-button
-          label="Logout"
-          @click="$emit('showAuthContainer')"
-          class="bg-btn-color"
-          />
-          </div>
-          -->
     </div>
   </div>
 </template>
@@ -132,7 +122,7 @@ export default {
   props: {
     showSettings: Boolean,
   },
-  emits: ["openSettings", "closeSettings", "showAuthContainer"],
+  emits: ["openSettings", "closeSettings"],
 };
 </script>
 <style lang="scss">

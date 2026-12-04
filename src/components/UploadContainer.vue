@@ -83,10 +83,6 @@
         <file-uploader v-if="activePasteBox == 'files'" ref="fileUploader" />
         <image-uploader v-if="activePasteBox == 'images'" ref="imageUploader" />
         <div class="flex gap-2">
-          <button @click="upload"
-            class="bg-btn-color px-10 py-2 rounded-[40px] font-medium hover:rounded-xl sm:hover:saturate-150">
-            Upload
-          </button>
           <button @click="emit"
             class="bg-btn-color px-10 py-2 rounded-[40px] font-medium hover:rounded-xl sm:hover:saturate-150">Emit</button>
         </div>
@@ -126,20 +122,6 @@ export default {
     };
   },
   methods: {
-    upload() {
-      if (this.activePasteBox == "text") {
-        this.$refs.textUploader.uploadText()
-      }
-      if (this.activePasteBox == "code") {
-        this.$refs.codeUploader.uploadCode()
-      }
-      if (this.activePasteBox == "images") {
-        this.$refs.imageUploader.uploadImages()
-      }
-      if (this.activePasteBox == "files") {
-        this.$refs.fileUploader.uploadFiles()
-      }
-    },
     emit() {
       if (this.activePasteBox == "text") {
         this.$refs.textUploader.emitText()
