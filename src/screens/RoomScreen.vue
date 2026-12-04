@@ -72,7 +72,7 @@
               </div>
             </div>
             <div v-for="(e, i) in newestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
-              <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(newestFirst, i)" @open="viewing = $event" @retry="retry" />
+              <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(newestFirst, i)" :number="count - i" :devices="Object.keys(names)" @open="viewing = $event" @retry="retry" />
             </div>
           </div>
         </section>
@@ -86,7 +86,7 @@
       <div ref="list" class="list" @scroll="onScroll">
         <p v-if="!count && !timeline.arrivals.length" class="empty-list">Nothing yet</p>
         <div v-for="(e, i) in oldestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
-          <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(oldestFirst, i)" @open="viewing = $event" @retry="retry" />
+          <PasteCard :entry="e" :now="now" :names="names" :grouped="isGrouped(oldestFirst, i)" :number="i + 1" :devices="Object.keys(names)" @open="viewing = $event" @retry="retry" />
         </div>
         <div v-for="a in arrivalsShown" :key="`a-${a.id}`" class="item">
           <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">

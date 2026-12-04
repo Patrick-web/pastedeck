@@ -1,9 +1,16 @@
 <template>
   <article class="card" :class="[`kind-${kind}`, { mine, grouped }]" data-test="paste-card" :data-kind="kind">
+    <!-- Board details (1, 2, 4): footprint pins, pin 1, the trace in (others) or bus out (yours), silkscreen line and chip marking -->
+    <span class="pins" aria-hidden="true"></span>
+    <span class="pin1" aria-hidden="true"></span>
+    <span class="trace" aria-hidden="true"><i v-if="!mine" class="via"></i></span>
+    <div class="silk" aria-hidden="true">
+      <span data-test="silk">{{ silk }}</span><b class="chip" data-test="chip">{{ chip }}</b>
+    </div>
     <header v-if="!grouped" class="head">
       <span class="who" data-test="sender">{{ mine ? "You" : entry.fromName || "A device that left" }}</span>
       <span v-if="mine && toLabel" class="to">→ {{ toLabel }}</span>
-      <span class="time pd-num" data-test="time">{{ time }}</span>
+      <span class="time pd-num" data-test="time">{{ readout(time) }}</span>
     </header>
 
     <div class="body">
@@ -22,7 +29,11 @@
       <!-- Code -->
       <div v-else-if="kind === 'code'" class="code" data-test="paste-code">
         <div class="code-bar"><span>Code</span><span class="pd-num">{{ lineCount }} {{ lineCount === 1 ? "line" : "lines" }}</span></div>
-        <pre v-highlightjs><code>{{ text }}</code></pre>
+        <!-- Board detail 5: a terminal with a line-number gutter and a still block cursor -->
+        <div class="term">
+          <pre class="gutter" aria-hidden="true" data-test="gutter">{{ gutter }}</pre>
+          <pre v-highlightjs class="src"><code>{{ text }}</code><span class="cursor" aria-hidden="true"></span></pre>
+        </div>
       </div>
 
       <!-- Formatted text -->
@@ -40,7 +51,7 @@
         <span class="file-icon"><PIcon name="file" :size="22" /><b>{{ ext }}</b></span>
         <span class="file-text">
           <span class="file-name" :title="file.file_name">{{ middle(file.file_name) }}</span>
-          <span class="file-meta pd-num">{{ formatBytes(file.file_size) }}</span>
+          <span class="file-meta pd-num">{{ readout(formatBytes(file.file_size)) }}</span>
         </span>
       </div>
 
@@ -49,11 +60,24 @@
     </div>
 
     <footer class="foot">
-      <div v-if="summary" class="delivery" :class="`tone-${summary.tone}`" role="status" data-test="delivery">
-        <PIcon v-if="summary.tone === 'sent'" name="check" :size="16" />
-        <PIcon v-else-if="summary.tone === 'failed'" name="alert" :size="16" />
-        <span v-else class="steps" aria-hidden="true"><i v-for="i in STEPS" :key="i" :class="{ on: i <= litSteps }"></i></span>
-        <span class="pd-num">{{ summary.label }}</span>
+      <div v-if="summary" class="delivery" :class="`tone-${summary.tone}`" role="status">
+        <span class="sr-only" data-test="delivery">{{ summary.label }}</span>
+        <!-- Board detail 3: one LED per device, numbered as on the room board -->
+        <span v-if="leds" class="leds" aria-hidden="true">
+          <span v-for="l in leds" :key="l.id" class="led" :class="`led-${l.state}`" :title="l.label" data-test="led">
+            <span class="led-box">
+              <i v-for="n in LED_STEPS" :key="n" :class="{ on: n <= l.lit }"></i>
+              <svg v-if="l.state === 'failed'" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" /></svg>
+            </span>
+            <span class="led-ref">{{ l.ref }}</span>
+          </span>
+        </span>
+        <span v-else class="line" aria-hidden="true">
+          <PIcon v-if="summary.tone === 'sent'" name="check" :size="16" />
+          <PIcon v-else-if="summary.tone === 'failed'" name="alert" :size="16" />
+          <span v-else class="steps"><i v-for="i in STEPS" :key="i" :class="{ on: i <= litSteps }"></i></span>
+          <span class="pd-num" data-test="delivery-line">{{ readout(summary.label) }}</span>
+        </span>
       </div>
       <div class="actions">
         <button v-if="canRetry" class="btn" type="button" data-test="retry" @click="$emit('retry', entry)">Send again</button>
@@ -81,7 +105,10 @@
  * One entry in the timeline: a paste from you or another device.
  * Props: `entry` (a TimelineEntry), `now` (ms, for "5 min"), `names` (current
  * device names by id, for "→ Phone"), `grouped` (hide the header under the
- * previous card from the same sender).
+ * previous card from the same sender), `number` (P3 on the silkscreen line) and
+ * `devices` (board order, for the delivery LEDs D1, D2…).
+ * Circuit board details: footprint pins, trace, silkscreen line, chip marking,
+ * terminal code, delivery LEDs, numbers as readouts.
  * Emits `open(entry)` to view an image and `retry(entry)` to send a failed paste again.
  * Text is never rendered as HTML: formatted text goes through renderMarkdown (vnodes),
  * links through linkUrl, code through v-highlightjs.
@@ -89,9 +116,10 @@
 import { defineComponent, h, type PropType } from "vue";
 import PIcon from "./PIcon.vue";
 import { renderMarkdown } from "./markdown";
-import { textLook, type TextLook } from "./textKind";
-import { deliverySummary, relativeTime, type DeliverySummary } from "./delivery";
-import type { ListedFilePaste } from "../pastes/types";
+import { textLook } from "./textKind";
+import { createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, relativeTime, type DeliveryLed, type DeliverySummary } from "./delivery";
+import { CHIP, readout, silkLine, type CardKind } from "./card/marks";
+import { pasteBytes, type ListedFilePaste } from "../pastes/types";
 import type { TimelineEntry } from "../timeline/types";
 import { formatBytes, linkUrl } from "../utils/index";
 
@@ -102,7 +130,9 @@ const MarkdownView = defineComponent({
   },
 });
 
-type Kind = TextLook | "code" | "image" | "file";
+type Kind = CardKind;
+/** Where each device last sat on the room board, shared by every card so a device that left keeps its number. */
+const slots = createSlotMemory();
 /** The delivery meter: 20 cells, all bytes to all recipients (transfer.md). */
 const STEPS = 20;
 
@@ -114,12 +144,28 @@ export default defineComponent({
     /** Device names by id, for who your paste went to. */
     names: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
     grouped: { type: Boolean, default: false },
+    /** The paste's place in the room timeline (P3); 0 for event posts, which have none. */
+    number: { type: Number, default: 0 },
+    /**
+     * Room only: the other devices' ids in the order the board shows them (D1, D2…). Your pastes
+     * then show one delivery LED per device; without it (events) they keep the delivery line.
+     */
+    devices: { type: Array as PropType<string[] | null>, default: null },
   },
   emits: {
     open: (entry: TimelineEntry) => Boolean(entry),
     retry: (entry: TimelineEntry) => Boolean(entry),
   },
-  data: () => ({ copied: false, copyFailed: false, STEPS }),
+  data: () => ({ copied: false, copyFailed: false, STEPS, LED_STEPS }),
+  watch: {
+    // Learn the board's places even before any of your pastes needs them.
+    devices: {
+      handler(order: string[] | null) {
+        if (order) slots.remember(order);
+      },
+      immediate: true,
+    },
+  },
   computed: {
     mine(): boolean {
       return this.entry.from === "me";
@@ -178,12 +224,26 @@ export default defineComponent({
       const p = this.summary?.progress ?? 0;
       return p >= 1 ? STEPS : Math.min(STEPS - 1, Math.floor(p * STEPS));
     },
+    leds(): DeliveryLed[] | null {
+      if (!this.devices || !this.mine || !this.entry.delivery) return null;
+      return deliveryLeds(this.entry.delivery, this.devices, this.names, slots);
+    },
+    chip(): string {
+      return CHIP[this.kind];
+    },
+    silk(): string {
+      return silkLine({ number: this.number, kind: this.kind, bytes: pasteBytes(this.entry.paste) });
+    },
+    gutter(): string {
+      return Array.from({ length: this.lineCount }, (_, i) => String(i + 1)).join("\n");
+    },
     canRetry(): boolean {
       return this.mine && Object.values(this.entry.delivery ?? {}).some((d) => d.state === "failed");
     },
   },
   methods: {
     formatBytes,
+    readout,
     middle(name: string): string {
       if (name.length <= 34) return name;
       const dot = name.lastIndexOf(".");
@@ -209,6 +269,7 @@ export default defineComponent({
 
 <style scoped>
 .card {
+  position: relative;
   background: var(--pd-color-surface);
   border: 1px solid var(--pd-color-border);
   padding: 12px 14px;
@@ -227,13 +288,15 @@ export default defineComponent({
   display: flex;
   align-items: baseline;
   gap: 8px;
+  font-family: var(--pd-font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   font-size: var(--pd-type-footnote-size);
   line-height: var(--pd-type-footnote-line);
   color: var(--pd-color-text-secondary);
   min-width: 0;
 }
 .who {
-  font-family: var(--pd-font-display);
   font-weight: 700;
   color: var(--pd-color-text);
   white-space: nowrap;
@@ -303,30 +366,59 @@ export default defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* (5) Code as a terminal: inverse title bar, line-number gutter, a still block cursor. */
 .code {
   background: var(--pd-color-surface-sunken);
-  border: 1px solid var(--pd-color-border);
+  border: 1px solid var(--pd-color-border-strong);
   overflow: hidden;
 }
 .code-bar {
   display: flex;
   justify-content: space-between;
-  padding: 6px 10px;
-  font-family: var(--pd-font-display);
+  padding: 3px 10px;
+  font-family: var(--pd-font-mono);
   font-size: var(--pd-type-caption-size);
-  color: var(--pd-color-text-secondary);
-  border-bottom: 1px solid var(--pd-color-border-subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  background: var(--pd-color-surface-inverse);
+  color: var(--pd-color-on-inverse);
+}
+.term {
+  display: flex;
+  max-height: 16em;
+  overflow-y: auto;
 }
 .code pre {
   margin: 0;
   padding: 8px 10px 10px;
-  max-height: 16em;
-  overflow: auto;
   font-size: calc(var(--pd-type-code-size, 15px) * 0.86);
   line-height: 1.5;
   tab-size: 4;
 }
+.code .gutter {
+  flex: none;
+  padding-right: 8px;
+  text-align: right;
+  color: var(--pd-color-text-muted);
+  border-right: 1px solid var(--pd-color-border-subtle);
+  user-select: none;
+}
+.code .src {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+}
+.cursor {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.2em;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  background: var(--pd-color-text);
+}
 .code pre code {
+  display: inline;
   background: none;
   padding: 0;
 }
@@ -432,6 +524,9 @@ export default defineComponent({
   text-overflow: ellipsis;
 }
 .file-meta {
+  font-family: var(--pd-font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--pd-color-text-secondary);
   font-size: var(--pd-type-footnote-size);
 }
@@ -445,13 +540,14 @@ export default defineComponent({
   border-top: 1px solid var(--pd-color-border-subtle);
   padding-top: 8px;
 }
-.delivery {
+.delivery,
+.line {
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   display: flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--pd-font-display);
+  font-family: var(--pd-font-mono);
   font-size: var(--pd-type-footnote-size);
   color: var(--pd-color-text-secondary);
   min-width: 0;
@@ -490,7 +586,9 @@ export default defineComponent({
   border: 1px solid var(--pd-color-border);
   background: transparent;
   color: var(--pd-color-text);
-  font-family: var(--pd-font-display);
+  font-family: var(--pd-font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   font-weight: 600;
   font-size: var(--pd-type-subhead-size);
   text-decoration: none;
@@ -501,5 +599,131 @@ export default defineComponent({
 }
 .btn.icon {
   padding: 0 10px;
+}
+/* ---------- Board details (1, 2, 4): footprint, trace, silkscreen line, chip marking ---------- */
+.pins {
+  position: absolute;
+  left: -6px;
+  top: 34px;
+  bottom: 12px;
+  width: 5px;
+  background: repeating-linear-gradient(to bottom, var(--pd-color-border-strong) 0 2px, transparent 2px 8px);
+}
+.mine .pins {
+  left: -8px;
+}
+.pin1 {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 5px;
+  height: 5px;
+  background: var(--pd-color-text);
+}
+.silk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: -2px;
+  font-family: var(--pd-font-mono);
+  font-size: 10px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--pd-color-text-muted);
+}
+.silk > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chip {
+  margin-left: auto;
+  flex: none;
+  padding: 0 5px;
+  font-weight: 700;
+  background: var(--pd-color-surface-inverse);
+  color: var(--pd-color-on-inverse);
+}
+/* Others' cards: a thin trace comes in from the left and lands on a via. Yours: a solid bus goes out. */
+.trace {
+  position: absolute;
+  top: 18px;
+  left: -17px;
+  width: 16px;
+  height: 1px;
+  background: var(--pd-color-border-strong);
+}
+.via {
+  position: absolute;
+  right: -4px;
+  top: -3px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--pd-color-text);
+  background: var(--pd-color-surface);
+}
+.mine .trace {
+  top: 17px;
+  left: -19px;
+  height: 3px;
+  background: var(--pd-color-text);
+}
+
+/* ---------- Board detail 3: delivery LEDs. Empty: waiting; steps: sending; solid: sent; red X: failed. ---------- */
+.leds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+}
+.led {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.led-box {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  gap: 1px;
+  padding: 1px;
+  border: 1px solid var(--pd-color-text);
+}
+.led-box i {
+  flex: 1;
+}
+.led-box i.on {
+  background: var(--pd-color-text);
+}
+.led-sent .led-box {
+  background: var(--pd-color-text);
+}
+.led-waiting .led-box {
+  border-color: var(--pd-color-text-muted);
+}
+.led-failed .led-box {
+  border-color: var(--pd-color-danger);
+  color: var(--pd-color-danger);
+}
+.led-box svg {
+  position: absolute;
+  inset: 1px;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  fill: none;
+}
+.led-ref {
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: var(--pd-color-text-secondary);
+}
+.led-failed .led-ref {
+  color: var(--pd-color-danger);
 }
 </style>

@@ -26,8 +26,8 @@ const file = (paste_type: "image" | "file", file_name: string): ListedPaste => (
 	file_buffer: new ArrayBuffer(0),
 	file_url: "blob:local#1",
 });
-const mountCard = (e: TimelineEntry, names: Record<string, string> = {}) =>
-	mount(PasteCard, { props: { entry: e, now: NOW, names }, global: { directives: { highlightjs: {} } } });
+const mountCard = (e: TimelineEntry, names: Record<string, string> = {}, more: { number?: number; devices?: string[] } = {}) =>
+	mount(PasteCard, { props: { entry: e, now: NOW, names, ...more }, global: { directives: { highlightjs: {} } } });
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -38,7 +38,7 @@ describe("PasteCard: who and when", () => {
 	it("shows the sender and how long ago it arrived", () => {
 		const card = mountCard(entry(text("hi")));
 		expect(card.find("[data-test=sender]").text()).toBe("Phone");
-		expect(card.find("[data-test=time]").text()).toBe("5 min");
+		expect(card.find("[data-test=time]").text()).toBe("05 min");
 	});
 
 	it("shows your own pastes as yours, with who they went to", () => {
@@ -125,7 +125,7 @@ describe("PasteCard: images and files", () => {
 
 		expect(save.attributes("href")).toBe("blob:local#1");
 		expect(save.attributes("download")).toBe("report.pdf");
-		expect(card.text()).toContain("2 KB");
+		expect(card.text()).toContain("002 KB");
 	});
 
 	it("offers no save for your own files", () => {
@@ -134,9 +134,51 @@ describe("PasteCard: images and files", () => {
 	});
 });
 
+describe("PasteCard: board marks", () => {
+	it("shows its place in the room, kind and size on the silkscreen line, and a chip marking", () => {
+		const card = mountCard(entry(text("hi")), {}, { number: 3 });
+		expect(card.find("[data-test=silk]").text()).toContain("P03 · Text · 002 Bytes");
+		expect(card.find("[data-test=chip]").text()).toBe("TXT");
+	});
+
+	it("has no place number on event posts", () => {
+		expect(mountCard(entry(text("hi"))).find("[data-test=silk]").text()).not.toContain("P");
+	});
+
+	it("shows code in a terminal with line numbers", () => {
+		const card = mountCard(entry(text("a\nb\nc", "code")));
+		expect(card.find("[data-test=gutter]").text()).toBe("1\n2\n3");
+		expect(card.find("[data-test=gutter]").attributes("aria-hidden")).toBe("true");
+		expect(card.find("[data-test=chip]").text()).toBe("CODE");
+	});
+});
+
 describe("PasteCard: delivery of your pastes", () => {
 	const d = (state: Delivery["state"], bytes: number): Delivery => ({ state, bytes, total: 100 });
 	const own = (delivery: Record<string, Delivery>) => entry(text("hi"), { from: "me", delivery });
+
+	it("in a room, lights one LED per device, numbered as on the board, and keeps the sentence for screen readers", () => {
+		const card = mountCard(own({ r2: d("sending", 50), r1: d("sent", 100) }), { r1: "Phone", r2: "Tablet" }, { devices: ["r1", "r2"] });
+		const leds = card.findAll("[data-test=led]");
+		expect(leds.map((l) => l.text())).toEqual(["D1", "D2"]);
+		expect(leds[1]!.attributes("title")).toBe("D2 Tablet: sending 50%");
+		expect(leds[0]!.classes()).toContain("led-sent");
+		expect(card.find("[data-test=delivery]").text()).toBe("SENDING 75% · 1 OF 2");
+		expect(card.find("[data-test=delivery]").classes()).toContain("sr-only");
+	});
+
+	it("keeps a device's number after it leaves", async () => {
+		const card = mountCard(own({ k2: d("failed", 10), k3: d("sent", 100) }), {}, { devices: ["k1", "k2", "k3"] });
+		await card.setProps({ devices: ["k1", "k3"] });
+		expect(card.findAll("[data-test=led]").map((l) => l.text())).toEqual(["D2", "D3"]);
+	});
+
+	it("keeps the delivery line on event posts", () => {
+		const card = mountCard(own({ event: d("sending", 7) }));
+		expect(card.find("[data-test=led]").exists()).toBe(false);
+		expect(card.find("[data-test=delivery-line]").text()).toBe("SENDING 007%");
+		expect(card.find("[data-test=delivery]").text()).toBe("SENDING 7%");
+	});
 
 	it("shows progress and who has it", () => {
 		const card = mountCard(own({ a: d("sent", 100), b: d("sending", 50) }));
