@@ -8,7 +8,7 @@
  * Built on its own by scripts/serviceWorker.ts, which fills in the two constants below.
  */
 import { readShareForm, storeShare } from "./share";
-import { routeFor } from "./swRoutes";
+import { routeFor, shareAllowed } from "./swRoutes";
 
 declare const self: ServiceWorkerGlobalScope;
 /** Every file of this build to keep on the device, from the bundle. */
@@ -74,6 +74,7 @@ async function file(request: Request): Promise<Response> {
 
 /** Another app shared something: keep it on the device for the app to take, and open the app. */
 async function takeShare(request: Request): Promise<Response> {
+	if (!shareAllowed(request.headers)) return Response.redirect("/?share=failed", 303);
 	try {
 		const id = crypto.randomUUID();
 		await storeShare(caches, id, readShareForm(await request.formData()));
