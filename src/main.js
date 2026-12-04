@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import App from "./App.vue";
 import "./index.css";
+import "animate.css";
 import VueHighlightJS from "vue3-highlightjs";
 import "vue3-highlightjs/styles/solarized-light.css";
 
