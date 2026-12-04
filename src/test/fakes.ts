@@ -26,12 +26,16 @@ export function fakeChannel({
 /** Object URL functions that keep track of which URLs are still live. */
 export function fakeUrls() {
 	const live = new Set<string>();
+	/** The blob behind each URL made so far. */
+	const blobs = new Map<string, Blob>();
 	let n = 0;
 	return {
 		live,
+		blobs,
 		create: (blob: Blob) => {
 			const url = `blob:${blob instanceof File ? blob.name : "blob"}#${n++}`;
 			live.add(url);
+			blobs.set(url, blob);
 			return url;
 		},
 		revoke: (url: string) => {
