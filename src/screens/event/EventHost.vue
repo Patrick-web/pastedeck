@@ -759,9 +759,10 @@ h1 {
 .composer-slot {
   flex: none;
 }
-/* Wide: the composer sits under the posts at the column's width; on a phone it spans the screen. */
-.expanded .composer-slot {
-  padding: 0 calc(var(--gutter) - var(--pd-size-margin, 16px));
+/* The composer spans the whole feed area, edge to edge, on every screen. */
+.expanded .composer-slot :deep(.composer) {
+  padding-left: 24px;
+  padding-right: 24px;
 }
 .ended-box {
   display: flex;
