@@ -18,6 +18,14 @@ describe("Pairing", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it("says it is waiting while you are alone, and how many devices are here once others joined", async () => {
+		const wrapper = mount(Pairing, { props: { code: "maple-river-tiger-cloud" } });
+		expect(wrapper.find("[data-test=pair-status]").text()).toBe("Waiting…");
+
+		await wrapper.setProps({ others: 1 });
+		expect(wrapper.find("[data-test=pair-status]").text()).toBe("2 devices here");
+	});
+
 	it("draws the QR as a chip, with no tiny label under it", async () => {
 		const wrapper = mount(Pairing, { props: { code: "maple-river-tiger-cloud" } });
 		await flushPromises();

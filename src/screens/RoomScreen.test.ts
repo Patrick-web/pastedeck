@@ -4,6 +4,7 @@ import { reactive } from "vue";
 import RoomScreen from "./RoomScreen.vue";
 import { createTimeline } from "../timeline/timeline";
 import { fakeUrls } from "../test/fakes";
+import { ICONS } from "../ui/icons";
 import type { RoomSession, RoomSessionState } from "../room/session";
 import type { Paste, SendOptions, SendResult } from "../pastes/types";
 
@@ -95,12 +96,59 @@ describe("RoomScreen: header", () => {
 		expect(wrapper.findAll("[data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac"]);
 	});
 
-	it("leaves and opens settings", async () => {
+	it("keeps the header to the name and Add device; the status lives in the strip along the bottom", () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper } = setup(session);
+		const header = wrapper.find("[data-test=room-header]");
+
+		expect(header.find("[data-test=room-status]").exists()).toBe(false);
+		expect(header.find("[data-test=open-settings]").exists()).toBe(false);
+		expect(header.find("[data-test=leave-room]").exists()).toBe(false);
+		expect(header.text()).not.toMatch(/^room/i);
+		expect(header.find("[data-test=add-device]").text()).toBe("Add device");
+		expect(wrapper.find("[data-test=status-strip] [data-test=room-status]").exists()).toBe(true);
+	});
+
+	it("puts Settings and Leave room at the bottom of the rail on wide screens", async () => {
 		const { wrapper } = setup();
-		await wrapper.find("[data-test=leave-room]").trigger("click");
-		await wrapper.find("[data-test=open-settings]").trigger("click");
+		(wrapper.vm as unknown as { width: number }).width = 1280;
+		await flushPromises();
+		const foot = wrapper.find("[data-test=rail-foot]");
+
+		expect(foot.find("[data-test=open-settings]").text()).toBe("Settings");
+		expect(foot.find("[data-test=leave-room]").text()).toBe("Leave room");
+		expect(foot.find("[data-test=leave-room] path").attributes("d")).toBe(ICONS.leave);
+		await foot.find("[data-test=leave-room]").trigger("click");
+		await foot.find("[data-test=open-settings]").trigger("click");
 		expect(wrapper.emitted("leave")).toHaveLength(1);
 		expect(wrapper.emitted("settings")).toHaveLength(1);
+	});
+
+	it("puts Settings and Leave room in a small menu on phones, closed with Escape", async () => {
+		const { wrapper } = setup();
+		(wrapper.vm as unknown as { width: number }).width = 390;
+		await flushPromises();
+		expect(wrapper.find("[data-test=rail-foot]").exists()).toBe(false);
+		expect(wrapper.find("[data-test=open-settings]").exists()).toBe(false);
+
+		const menuBtn = wrapper.find("[data-test=room-menu]");
+		await menuBtn.trigger("click");
+		expect(menuBtn.attributes("aria-expanded")).toBe("true");
+		const menu = wrapper.find("[data-test=room-menu-list]");
+		expect(menu.find("[data-test=open-settings]").text()).toBe("Settings");
+		await menu.find("[data-test=open-settings]").trigger("click");
+		expect(wrapper.emitted("settings")).toHaveLength(1);
+		expect(wrapper.find("[data-test=room-menu-list]").exists()).toBe(false);
+
+		await menuBtn.trigger("click");
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		await flushPromises();
+		expect(wrapper.find("[data-test=room-menu-list]").exists()).toBe(false);
+
+		await menuBtn.trigger("click");
+		await wrapper.find("[data-test=room-menu-list] [data-test=leave-room]").trigger("click");
+		expect(wrapper.emitted("leave")).toHaveLength(1);
 	});
 
 	it("shows how to add a device where the feed will be in the empty room, until a device joins", async () => {
@@ -134,6 +182,7 @@ describe("RoomScreen: header", () => {
 		await wrapper.find("[data-test=add-device]").trigger("click");
 
 		expect(wrapper.find("[data-test=add-dialog] [data-test=pairing]").exists()).toBe(true);
+		expect(wrapper.find("[data-test=add-dialog] [data-test=pair-status]").text()).toBe("3 devices here");
 	});
 });
 
@@ -151,6 +200,7 @@ describe("RoomScreen: connection", () => {
 
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/reconnecting/i);
 		expect(wrapper.find("[data-test=room-led]").attributes("data-state")).toBe("offline");
+		expect(wrapper.find("[data-test=status-strip] [data-test=retry-now]").exists()).toBe(true);
 		expect(wrapper.find("[data-test=room-rail]").classes()).toContain("offline");
 		expect(wrapper.find("[data-test=send]").attributes("aria-label")).toBe("Reconnecting");
 		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("draft");
@@ -178,16 +228,20 @@ describe("RoomScreen: connection", () => {
 		expect(wrapper.find("[data-test=retry-now]").exists()).toBe(true);
 	});
 
-	it("shows a banner only once connecting takes a while", async () => {
+	it("says it is connecting in the status strip, with no separate banner", async () => {
 		vi.useFakeTimers();
 		const { wrapper } = setup(fakeSession({ status: "connecting" }));
 		expect(wrapper.find("[data-test=room-status]").text()).toBe("Connecting");
 		expect(wrapper.find("[data-test=room-led]").attributes("data-state")).toBe("connecting");
-		expect(wrapper.find("[data-test=room-banner]").exists()).toBe(false);
 
-		vi.advanceTimersByTime(1500);
+		vi.advanceTimersByTime(5000);
 		await wrapper.vm.$nextTick();
-		expect(wrapper.find("[data-test=room-banner]").text()).toContain("Connecting");
+		expect(wrapper.find("[data-test=room-banner]").exists()).toBe(false);
+	});
+
+	it("says the room is full in the status strip", () => {
+		const { wrapper } = setup(fakeSession({ status: "full" }));
+		expect(wrapper.find("[data-test=status-strip] [data-test=room-status]").text()).toMatch(/room full/i);
 	});
 
 	it("hides the composer when the room is full", () => {
@@ -207,7 +261,8 @@ describe("RoomScreen: sending", () => {
 		expect(session.calls[0]?.options?.to).toBeUndefined();
 		expect(timeline.items[0]).toMatchObject({ from: "me", to: "everyone" });
 		expect(timeline.items[0]?.delivery).toMatchObject({ a: { state: "sent" }, b: { state: "sent" } });
-		expect(wrapper.find("[data-test=paste-card] [data-test=delivery]").text()).toBe("SENT TO ALL 2");
+		// Once it got there, the card stays quiet (the delivery line is only for sending or failures).
+		expect(wrapper.find("[data-test=paste-card] [data-test=delivery]").exists()).toBe(false);
 	});
 
 	it("sends to one device when it is picked, and to everyone when it is tapped again", async () => {
@@ -313,17 +368,40 @@ describe("RoomScreen: timeline", () => {
 		expect(wrapper.findAll("[data-test=arrival] [role=meter] span.on")).toHaveLength(8);
 	});
 
-	it("shows an empty board until something arrives, and counts pastes as a readout", async () => {
+	it("says in one line what to do until something arrives, with no count heading", async () => {
 		const session = fakeSession();
 		phoneAndMac(session);
 		const { wrapper, timeline } = setup(session);
-		expect(wrapper.find("[data-test=empty-timeline]").text()).toMatch(/no pastes yet/i);
-		expect(wrapper.find("[data-test=timeline-count]").text()).toBe("00");
+		const empty = wrapper.find("[data-test=empty-timeline]");
+		expect(empty.element.tagName).toBe("P");
+		expect(empty.text()).toBe("Paste or type below to send it to your other devices.");
+		expect(wrapper.find("[data-test=timeline-count]").exists()).toBe(false);
 
 		timeline.addReceived({ id: "t", paste_type: "text", text_content: "hi", live_paste: true }, "a", "Phone");
 		await flushPromises();
 		expect(wrapper.find("[data-test=empty-timeline]").exists()).toBe(false);
-		expect(wrapper.find("[data-test=timeline-count]").text()).toBe("01");
+	});
+
+	it("shows the delivery line only while a paste is on its way or failed, not once it got there", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		let finish: (() => void) | undefined;
+		session.reply((_paste, options) => {
+			for (const id of session.state.connected) options?.onPeerProgress?.(id, 2, "sending");
+			return new Promise((resolve) => {
+				finish = () => {
+					for (const id of session.state.connected) options?.onPeerProgress?.(id, 5, "arrived");
+					resolve("sent");
+				};
+			});
+		});
+		const { wrapper } = setup(session);
+		await type(wrapper, "on its way");
+		expect(wrapper.find("[data-test=delivery]").exists()).toBe(true);
+
+		finish?.();
+		await flushPromises();
+		expect(wrapper.find("[data-test=delivery]").exists()).toBe(false);
 	});
 
 	it("says on the status line when a retry has nowhere to go, then clears it", async () => {
@@ -345,6 +423,19 @@ describe("RoomScreen: timeline", () => {
 		vi.advanceTimersByTime(4000);
 		await wrapper.vm.$nextTick();
 		expect(wrapper.find("[data-test=room-notice]").exists()).toBe(false);
+	});
+
+	it("names the sender only when it changes, however far apart the pastes are", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper, timeline } = setup(session);
+		const now = Date.now();
+		timeline.addReceived({ id: "1", paste_type: "text", text_content: "one", live_paste: true }, "a", "Phone", now - 60 * 60_000);
+		timeline.addReceived({ id: "2", paste_type: "text", text_content: "two", live_paste: true }, "a", "Phone", now);
+		timeline.addReceived({ id: "3", paste_type: "text", text_content: "three", live_paste: true }, "b", "Mac", now);
+		await flushPromises();
+
+		expect(wrapper.findAll("[data-test=sender]").map((x) => x.text())).toEqual(["Phone", "Mac"]);
 	});
 
 	it("views an image and closes it with Escape", async () => {

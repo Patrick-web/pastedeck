@@ -31,6 +31,8 @@ export const ICONS = {
 	wifiOff: "M4 20v-2M9 20v-6M14 20V10M19 20V5M3 3l18 18",
 	chevronDown: "M6 9l6 6 6-6",
 	users: "M2 21v-6h12v6M5 4h6v7H5zM16 4h5v7h-5M17 15h5v6",
+	/** Leave: a door frame with an arrow going out of it. */
+	leave: "M10 3H4v18h6M14 7l5 5-5 5M19 12H9",
 	settings: "M7 7h10v10H7zM10 10h4v4h-4zM12 2v5M12 17v5M2 12h5M17 12h5M4 4l3 3M17 17l3 3M20 4l-3 3M7 17l-3 3",
 } as const;
 export type IconName = keyof typeof ICONS;

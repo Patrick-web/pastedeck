@@ -1,28 +1,33 @@
 <template>
   <div ref="root" class="room" :class="[expanded ? 'expanded' : 'compact', { alone }]" data-test="room-screen">
     <section class="feed-room" aria-label="Room">
-      <header class="bar">
+      <!-- Just the name and the one thing people do often here: add a device -->
+      <header class="bar" data-test="room-header">
         <div class="title">
-          <span class="eyebrow">Room</span>
           <h1 class="words" data-test="room-code" :title="words.join(' ')">
             <template v-for="(w, i) in words" :key="i"><span v-if="i" class="sep">-</span><span>{{ w }}</span></template>
           </h1>
-          <span class="status pd-caps" role="status" data-test="room-status"><Led :state="led" data-test="room-led" /> {{ statusRest }}</span>
         </div>
-        <button v-if="!pairing" type="button" class="icon-btn" aria-label="Add a device" aria-haspopup="dialog" data-test="add-device" @click="openAdd">
-          <PIcon name="qr" :size="20" />
+        <button v-if="!pairing" type="button" class="add-btn" aria-haspopup="dialog" data-test="add-device" @click="openAdd">
+          <PIcon name="qr" :size="18" />Add device
         </button>
-        <button type="button" class="icon-btn" aria-label="Settings" data-test="open-settings" @click="$emit('settings')">
-          <PIcon name="settings" :size="20" />
-        </button>
-        <button type="button" class="leave" data-test="leave-room" @click="$emit('leave')">Leave</button>
+        <!-- Phone: Settings and Leave room in a small menu (wide screens have them at the bottom of the rail) -->
+        <div v-if="!expanded" class="menu-wrap">
+          <button ref="menuBtn" type="button" class="icon-btn" aria-label="More" aria-haspopup="menu" :aria-expanded="menuOpen ? 'true' : 'false'"
+            data-test="room-menu" @click="menuOpen = !menuOpen">
+            <PIcon name="more" :size="20" />
+          </button>
+          <div v-if="menuOpen" class="menu-catch" @click="menuOpen = false"></div>
+          <div v-if="menuOpen" class="menu" role="menu" data-test="room-menu-list">
+            <button type="button" role="menuitem" class="menu-item" data-test="open-settings" @click="menuAction('settings')">
+              <PIcon name="settings" :size="18" />Settings
+            </button>
+            <button type="button" role="menuitem" class="menu-item" data-test="leave-room" @click="menuAction('leave')">
+              <PIcon name="leave" :size="18" />Leave room
+            </button>
+          </div>
+        </div>
       </header>
-
-      <div v-if="banner" class="banner" role="status" data-test="room-banner">
-        <PIcon :name="banner.icon" :size="18" />
-        <span class="pd-caps pd-readout">{{ banner.text }}</span>
-        <button v-if="banner.retry" type="button" class="link-btn" data-test="retry-now" @click="session.retryNow()">Try now</button>
-      </div>
 
       <!-- Phone: the board as one row under the header -->
       <RoomStrip v-if="!expanded" orientation="row" v-bind="stripProps" @pick="pick" @add="openAdd" @board="openBoard" />
@@ -31,6 +36,11 @@
         <!-- Wide: the board as a rail beside the feed -->
         <aside v-if="expanded" class="rail-col pd-grid" aria-label="Devices">
           <RoomStrip orientation="column" :width="RAIL_INNER" v-bind="stripProps" @pick="pick" @add="openAdd" @board="openBoard" />
+          <!-- App settings and leaving, apart from the devices: at the bottom of the rail -->
+          <div class="rail-foot" data-test="rail-foot">
+            <button type="button" class="foot-btn" data-test="open-settings" @click="$emit('settings')"><PIcon name="settings" :size="18" />Settings</button>
+            <button type="button" class="foot-btn" data-test="leave-room" @click="$emit('leave')"><PIcon name="leave" :size="18" />Leave room</button>
+          </div>
         </aside>
 
         <div class="feed-main">
@@ -42,12 +52,12 @@
             </div>
           </div>
 
-          <div v-else class="feed-view">
-            <header class="tl-head pd-legend"><b>Timeline</b><span class="count pd-readout" data-test="timeline-count">{{ countText }}</span></header>
+          <div v-else class="feed-view pd-circuit">
             <div ref="list" class="list" @scroll="onScroll">
-              <div v-if="!count && !timeline.arrivals.length" class="item"><EmptyBoard label="No pastes yet" data-test="empty-timeline" /></div>
+              <p v-if="!count && !timeline.arrivals.length" class="item empty" data-test="empty-timeline">Paste or type below to send it to your other devices.</p>
               <div v-for="(e, i) in oldestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
-                <PasteCard :entry="e" :names="names" :grouped="isGrouped(oldestFirst, i)" :number="i + 1" :devices="Object.keys(names)" @open="viewing = $event" @retry="retry" />
+                <PasteCard :entry="e" :names="names" :grouped="isGrouped(oldestFirst, i)" :number="i + 1" :devices="Object.keys(names)" quiet-sent
+                  @open="viewing = $event" @retry="retry" />
               </div>
               <div v-for="a in timeline.arrivals" :key="`a-${a.id}`" class="item">
                 <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
@@ -70,11 +80,17 @@
       </div>
     </section>
 
+    <!-- Status strip, shared with the event host: the room's state on the left, Try now when it's down -->
+    <StatusStrip status-test="room-status" :wide="expanded" data-test="status-strip">
+      <Led :state="led" data-test="room-led" /> {{ statusRest }}
+      <button v-if="offline" type="button" class="st-action" data-test="retry-now" @click="session.retryNow()">Try now</button>
+    </StatusStrip>
+
     <div v-if="showAdd" class="scrim" @click.self="closeAdd">
       <div v-trap-focus class="dialog pd-cut" role="dialog" aria-modal="true" aria-label="Add a device" data-test="add-dialog">
         <MountHoles />
         <button ref="addClose" type="button" class="icon-btn close" aria-label="Close" @click="closeAdd"><PIcon name="x" :size="20" /></button>
-        <Pairing :code="code" small />
+        <Pairing :code="code" small :others="devices.length" />
       </div>
     </div>
 
@@ -108,9 +124,10 @@
 
 <script lang="ts">
 /**
- * The room, feed first: header (the room's name as words, a status line, add a device,
- * settings, leave), the connection banner with Try now, the feed (oldest first,
- * pinned to the end) with the composer under it, and the board shrunk beside it:
+ * The room, feed first: header (the room's name as words and Add device; on phones a
+ * small menu with Settings and Leave room), the feed on a faint circuit board (oldest
+ * first, pinned to the end) with the composer under it, a status strip along the bottom
+ * (shared with the event host, with Try now when the room is down), and the board shrunk beside it:
  * a rail on the left from 840 px, a one-row strip under the header below that
  * (RoomStrip: who is here, the recipient radiogroup, each link's health). The
  * whole board (RoomStage) opens as a panel (wide) or a bottom sheet (phone).
@@ -132,12 +149,11 @@ import Pairing from "../ui/Pairing.vue";
 import RoomStage from "./room/RoomStage.vue";
 import RoomStrip from "./room/RoomStrip.vue";
 import BoardMeter from "../ui/board/BoardMeter.vue";
-import EmptyBoard from "../ui/board/EmptyBoard.vue";
 import Led, { type LedState } from "../ui/board/Led.vue";
 import MountHoles from "../ui/board/MountHoles.vue";
 import StatusToast from "../ui/board/StatusToast.vue";
+import StatusStrip from "../ui/StatusStrip.vue";
 import { pad } from "../ui/board/readout";
-import type { IconName } from "../ui/icons";
 import { relativeTime } from "../ui/delivery";
 import { devicesOf, statusLine, type StageDevice } from "./room/roomModel";
 import type { ListedFilePaste, ListedPaste, Paste, SendResult } from "../pastes/types";
@@ -161,7 +177,7 @@ function toPaste(p: ListedPaste): Paste {
 
 export default defineComponent({
   directives: { trapFocus },
-  components: { BoardMeter, Composer, EmptyBoard, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusToast },
+  components: { BoardMeter, Composer, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusStrip, StatusToast },
   props: {
     code: { type: String, required: true },
     session: { type: Object as PropType<RoomSession>, required: true },
@@ -186,7 +202,8 @@ export default defineComponent({
     /** The picked device's name, kept in case it leaves. */
     recipientName: "",
     notice: "",
-    slowConnect: false,
+    /** Phone: the small menu with Settings and Leave room. */
+    menuOpen: false,
     timers: [] as Array<ReturnType<typeof setTimeout>>,
     clock: 0 as ReturnType<typeof setInterval> | 0,
     observer: null as ResizeObserver | null,
@@ -210,9 +227,6 @@ export default defineComponent({
     },
     count(): number {
       return this.timeline.items.length;
-    },
-    countText(): string {
-      return pad(this.count);
     },
     /** Empty room: the pairing card takes the feed's place until a device joins or a paste lands. */
     pairing(): boolean {
@@ -238,21 +252,6 @@ export default defineComponent({
     offline(): boolean {
       const s = this.session.state.room.status;
       return s === "reconnecting" || s === "refused";
-    },
-    banner(): { icon: IconName; text: string; retry: boolean } | null {
-      const room = this.session.state.room;
-      switch (room.status) {
-        case "reconnecting":
-          return { icon: "wifiOff", text: room.attempt > 4 ? `Offline · try ${room.attempt}` : "Offline · reconnecting", retry: true };
-        case "refused":
-          return { icon: "alert", text: room.refusal === "not-allowed" ? "Not allowed here" : "Too many attempts", retry: true };
-        case "full":
-          return { icon: "alert", text: "Room full", retry: false };
-        case "connecting":
-          return this.slowConnect ? { icon: "wifiOff", text: "Connecting…", retry: false } : null;
-        default:
-          return null;
-      }
     },
     showComposer(): boolean {
       const s = this.session.state.room.status;
@@ -313,15 +312,9 @@ export default defineComponent({
     pairing(now: boolean) {
       if (!now) this.$nextTick(() => this.toEnd());
     },
-    expanded() {
+    expanded(now: boolean) {
+      if (now) this.menuOpen = false;
       this.$nextTick(() => this.toEnd());
-    },
-    "session.state.room.status": {
-      handler(status: string) {
-        this.slowConnect = false;
-        if (status === "connecting") this.after(1500, () => (this.slowConnect = this.session.state.room.status === "connecting"));
-      },
-      immediate: true,
     },
   },
   mounted() {
@@ -362,6 +355,16 @@ export default defineComponent({
       if (this.viewing) this.viewing = null;
       else if (this.showBoard) this.closeBoard();
       else if (this.showAdd) this.closeAdd();
+      else if (this.menuOpen) {
+        this.menuOpen = false;
+        (this.$refs.menuBtn as HTMLElement | undefined)?.focus();
+      }
+    },
+    /** Phone menu: close it, then do what was picked. */
+    menuAction(what: "settings" | "leave") {
+      this.menuOpen = false;
+      if (what === "settings") this.$emit("settings");
+      else this.$emit("leave");
     },
     remember() {
       this.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -449,11 +452,12 @@ export default defineComponent({
       const p = a.size > 0 ? a.received / a.size : 0;
       return `RECEIVING ${Math.min(99, Math.floor(p * 100))}%`;
     },
+    /** Name the sender only when it changes (for your own pastes: or where they went). */
     isGrouped(list: TimelineEntry[], i: number): boolean {
       const e = list[i];
       const prev = list[i - 1];
       if (!e || !prev) return false;
-      return e.from === prev.from && Math.abs(e.at - prev.at) < 5 * 60_000;
+      return e.from === prev.from && (e.from !== "me" || e.to === prev.to);
     },
     onSent() {
       this.$nextTick(() => this.toEnd());
@@ -484,6 +488,8 @@ export default defineComponent({
 .room {
   height: 100%;
   display: flex;
+  /* The room above, the status strip along the bottom */
+  flex-direction: column;
   position: relative;
   overflow: hidden;
   background: var(--pd-color-bg);
@@ -515,22 +521,18 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
 }
-.eyebrow {
-  font-family: var(--pd-font-display);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--pd-color-text-secondary);
-}
+/* The name wraps (up to two lines) rather than losing its last words */
 .words {
   margin: 0;
   font-size: 21px;
   line-height: 26px;
   font-weight: 700;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 /* The words are joined by hyphens (copying gives the code), drawn as spaces. */
 .sep {
@@ -538,15 +540,6 @@ export default defineComponent({
   width: 0.3em;
   color: transparent;
   user-select: all;
-}
-.status {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  font-size: 11px;
-  line-height: 18px;
-  font-weight: 700;
-  color: var(--pd-color-text-secondary);
 }
 .icon-btn {
   width: 44px;
@@ -559,50 +552,71 @@ export default defineComponent({
   cursor: pointer;
   flex: none;
 }
-.icon-btn:hover {
-  outline: 1px solid var(--pd-color-border);
-  outline-offset: -1px;
-}
-.leave {
-  min-height: 44px;
-  padding: 0 12px;
-  margin-left: 4px;
-  border: 1px solid var(--pd-color-border);
+.add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--pd-color-border-strong);
   background: transparent;
   color: var(--pd-color-text);
   font-family: var(--pd-font-display);
   font-weight: 600;
   cursor: pointer;
+  flex: none;
+  white-space: nowrap;
 }
-.leave:hover {
+.add-btn:hover {
   border-color: var(--pd-color-text);
 }
-.banner {
+.compact .add-btn {
+  min-height: 36px;
+  padding: 0 10px;
+}
+/* Phone: the small menu under the ⋯ button */
+.menu-wrap {
+  position: relative;
+  flex: none;
+}
+.menu-catch {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+}
+.menu {
+  position: absolute;
+  top: 100%;
+  right: 4px;
+  z-index: 10;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--pd-color-surface-overlay);
+  border: 1px solid var(--pd-color-border-strong);
+}
+.menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 var(--pd-size-margin, 16px) 4px;
-  padding: 4px 12px;
+  gap: 10px;
   min-height: 44px;
-  background: var(--pd-color-surface-sunken);
-  border: 1px solid var(--pd-color-border);
-  font-family: var(--pd-font-display);
-  font-size: var(--pd-type-footnote-size, 13px);
-  position: relative;
-  z-index: 4;
-}
-.link-btn {
-  margin-left: auto;
-  min-height: 36px;
+  padding: 0 12px;
   border: 0;
   background: none;
   color: var(--pd-color-text);
-  font: inherit;
-  font-weight: 700;
-  text-decoration: underline;
+  font-family: var(--pd-font-display);
+  font-size: 15px;
+  text-align: left;
   cursor: pointer;
-  padding: 0 4px;
-  white-space: nowrap;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--pd-color-surface-sunken);
+}
+.icon-btn:hover {
+  outline: 1px solid var(--pd-color-border);
+  outline-offset: -1px;
 }
 
 /* ---------- Feed first ---------- */
@@ -614,11 +628,39 @@ export default defineComponent({
 .rail-col {
   width: 280px;
   flex: none;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 16px 24px;
   border-right: 1px solid var(--pd-color-border-strong);
   scrollbar-width: thin;
+}
+/* Settings and Leave room, at the bottom of the rail */
+.rail-foot {
+  margin-top: auto;
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.foot-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--pd-color-text-secondary);
+  font-family: var(--pd-font-display);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.foot-btn:hover {
+  color: var(--pd-color-text);
+  border-color: var(--pd-color-border);
 }
 .feed-main {
   flex: 1;
@@ -632,26 +674,6 @@ export default defineComponent({
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-.tl-head {
-  flex: none;
-  width: 100%;
-  max-width: calc(720px + 2 * var(--pd-size-margin, 16px));
-  margin-inline: auto;
-  padding: 12px var(--pd-size-margin, 16px) 4px;
-}
-.tl-head::before {
-  left: var(--pd-size-margin, 16px);
-  right: var(--pd-size-margin, 16px);
-}
-.count {
-  font-family: var(--pd-font-display);
-  font-size: var(--pd-type-caption-size, 12px);
-  font-weight: 700;
-  padding: 0 6px;
-  margin-left: 6px;
-  border: 1px solid var(--pd-color-border);
-  color: var(--pd-color-text-secondary);
 }
 .pair-slot {
   flex: 1;
@@ -687,9 +709,20 @@ export default defineComponent({
 .composer-wrap :deep(.toast-host) {
   bottom: 100%;
 }
-.expanded .composer-wrap {
-  max-width: calc(720px + 2 * var(--pd-size-margin, 16px));
-  margin-inline: auto;
+/* The composer spans the whole feed area, edge to edge, on every screen; the strip below takes the home indicator. */
+.composer-wrap :deep(.composer) {
+  padding-bottom: 8px;
+}
+.expanded .composer-wrap :deep(.composer) {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+.empty {
+  margin-block: auto 8px;
+  text-align: center;
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-footnote-size, 13px);
+  color: var(--pd-color-text-secondary);
 }
 .list {
   flex: 1;
@@ -753,9 +786,6 @@ export default defineComponent({
 .expanded .words {
   font-size: calc(var(--pd-type-title-size, 22px) * 1.25);
   line-height: 1.2;
-}
-.expanded .banner {
-  margin-top: 8px;
 }
 
 /* ---------- Overlays ---------- */

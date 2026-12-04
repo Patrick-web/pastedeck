@@ -7,7 +7,7 @@
       <p class="words" data-test="pair-words" :aria-label="words.join(' ')">
         <span v-for="(w, i) in words" :key="i">{{ w }}</span>
       </p>
-      <p class="waiting" role="status"><span class="dot" aria-hidden="true"></span>Waiting…</p>
+      <p class="waiting" role="status" data-test="pair-status"><span class="dot" aria-hidden="true"></span>{{ others ? `${others + 1} devices here` : "Waiting…" }}</p>
       <div class="actions">
         <button type="button" class="btn primary" data-test="share-link" @click="share">{{ shareLabel }}</button>
         <button type="button" class="btn" data-test="copy-words" @click="copyWords">{{ copyLabel }}</button>
@@ -20,7 +20,8 @@
 /**
  * How another device joins: a QR code drawn locally, the room's name as words, and
  * Share link (the system share sheet, else copy) / Copy words (joined by spaces).
- * Props: `code` (the normalized name, gdg-ke-2027-speaker1), `small` (inside a dialog or the drawing).
+ * Props: `code` (the normalized name, gdg-ke-2027-speaker1), `small` (inside a dialog or the drawing),
+ * `others` (how many other devices are already here: "Waiting…" while none).
  */
 import { defineComponent } from "vue";
 import { phraseLink, phraseWords } from "../../shared/phrase";
@@ -33,6 +34,7 @@ export default defineComponent({
   props: {
     code: { type: String, required: true },
     small: { type: Boolean, default: false },
+    others: { type: Number, default: 0 },
   },
   data: () => ({ linkDone: "" as Done, wordsDone: "" as Done }),
   computed: {
