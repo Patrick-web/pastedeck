@@ -445,6 +445,17 @@ describe("live files (no file storage)", () => {
 		expect(b.frames).toEqual([]);
 	});
 
+	it("doesn't let attendees use up the host's budget, and closes an attendee who keeps trying", async () => {
+		const { host, a, b, relay } = await liveSetup();
+		for (let i = 0; i < 200; i++) relay(a, frame(i, false), 0);
+
+		relay(host, frame(), 0);
+
+		expect(b.frames).toHaveLength(1);
+		expect(host.closed).toBeNull();
+		expect(a.closed?.code).toBe(1008);
+	});
+
 	it("refuses frames when the event stores files instead", async () => {
 		const { host, a, relay, store } = await liveSetup();
 		store.files = "stored";
