@@ -3,7 +3,7 @@ import { hashToken, newSecret } from "../shared/eventIds";
 import { encryptedSize, PART_BYTES } from "../shared/eventFiles";
 import { type EventMeta, newEvent } from "./eventLogic";
 import { checkPart, checkUpload, downloadable, finishFile, startFile, type FileStore, type StoredFile } from "./eventFiles";
-import { planLimits } from "./plans";
+import { planLimits } from "../shared/plans";
 
 const HOST = newSecret();
 const MB = 1024 * 1024;
@@ -133,5 +133,27 @@ describe("checkUpload (before completing in R2)", () => {
 		expect(await checkUpload(store, { hostToken: HOST, fileId: crypto.randomUUID() }, 0)).toEqual({ ok: false, status: 404 });
 		files.set(fileId, { size: 500, uploadId: "u1", done: true });
 		expect(await checkUpload(store, { hostToken: HOST, fileId }, 0)).toEqual({ ok: false, status: 404 });
+	});
+});
+
+describe("file limits at their exact boundaries", () => {
+	const { maxFileSize, maxEventLifetime } = planLimits("free");
+
+	it("takes a file of exactly the plan's size, and not one byte more", async () => {
+		const { store } = await setup();
+		expect(await startFile(store, { hostToken: HOST, fileId: crypto.randomUUID(), size: encryptedSize(maxFileSize) }, 0)).toEqual({ ok: true });
+		expect(await startFile(store, { hostToken: HOST, fileId: crypto.randomUUID(), size: encryptedSize(maxFileSize + 1) }, 0)).toEqual({
+			ok: false,
+			status: 413,
+		});
+	});
+
+	it("serves downloads until the last millisecond before expiry", async () => {
+		const { store, files } = await setup();
+		const fileId = crypto.randomUUID();
+		files.set(fileId, { size: 100, uploadId: "u", done: true });
+
+		expect(downloadable(store, fileId, maxEventLifetime - 1)).toBe(true);
+		expect(downloadable(store, fileId, maxEventLifetime)).toBe(false);
 	});
 });

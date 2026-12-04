@@ -14,6 +14,8 @@ function mountBar(state: Partial<EventConnectionState> = {}, host = true) {
 		event: "live",
 		expiresAt: Date.UTC(2026, 11, 11, 9, 0),
 		attendees: 3,
+		plan: "free",
+		notice: "",
 		...state,
 	};
 	return mount(EventBar, { props: { link: host ? link : { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: full } });
@@ -70,6 +72,11 @@ describe("EventBar", () => {
 		expect(attendee.find("[data-test=delete-event]").exists()).toBe(false);
 	});
 
+	it("shows why the event refused something", () => {
+		expect(mountBar({ notice: "This event can't take more posts." }).find("[data-test=event-notice]").text()).toMatch(/more posts/);
+		expect(mountBar().find("[data-test=event-notice]").exists()).toBe(false);
+	});
+
 	it("shows when everything will be deleted", () => {
 		expect(mountBar().find("[data-test=expires]").text()).toMatch(/deleted/i);
 	});
@@ -90,7 +97,7 @@ describe("EventBar", () => {
 		await flushPromises();
 		expect(bar.find("[data-test=qr]").exists()).toBe(false);
 
-		await bar.setProps({ state: { status: "connected", host: true, event: "live", expiresAt: 1, attendees: 0 } });
+		await bar.setProps({ state: { status: "connected", host: true, event: "live", expiresAt: 1, attendees: 0, plan: "free", notice: "" } });
 		await flushPromises();
 
 		expect(bar.find("[data-test=qr] svg").exists()).toBe(true);

@@ -3,7 +3,7 @@ import type { FilePasteType, Paste, PasteChannel, SendResult } from "./types";
 
 /**
  * Send a paste to the other devices in the room. Returns "sent", or why it
- * wasn't sent: "not-connected", "no-peers", "too-big" or "failed".
+ * wasn't sent: "not-connected", "no-peers", "too-big", "full" or "failed".
  */
 export async function sendPaste(
 	channel: PasteChannel | undefined,

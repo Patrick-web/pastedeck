@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEventId, newSecret } from "../../shared/eventIds";
 import { MAX_ITEM_DATA } from "../../shared/eventMessages";
+import { planLimits } from "../../shared/plans";
 import { isFilePaste, type Paste } from "../pastes/types";
 import { FakeSocket } from "../test/roomSocket";
 import { fakeFileServer } from "../test/eventFiles";
@@ -106,6 +107,20 @@ describe("event session", () => {
 		expect(await session.send(text("x".repeat(MAX_ITEM_DATA)))).toBe("too-big");
 	});
 
+	it("says full once the event holds the plan's number of posts", async () => {
+		const host = open();
+		const key = await importEventKey(link.key);
+		const data = await encryptJson(key, { paste_type: "text", text_content: "x" });
+		const items = Array.from({ length: planLimits("free").maxPosts }, () => ({ id: crypto.randomUUID(), data, at: 1 }));
+		say({ type: "items", items });
+		// Let every post decrypt, so none spill into the next test.
+		await vi.waitFor(() => expect(received).toHaveLength(items.length), { timeout: 10_000 });
+		const before = socket().sent.length;
+
+		expect(await host.send(text("one more"))).toBe("full");
+		expect(socket().sent.length).toBe(before);
+	});
+
 	it("lets the host end and delete the event", () => {
 		const host = open();
 		expect(host.end()).toBe(true);
@@ -159,6 +174,22 @@ describe("event session", () => {
 			expect(posted.item.data).not.toContain("talk.pdf");
 		});
 
+		it("says too-big for a file over the plan's limit, without uploading anything", async () => {
+			const host = open();
+			const paste = { ...filePaste(10), file_size: planLimits("free").maxFileSize + 1 };
+
+			expect(await host.send(paste)).toBe("too-big");
+			expect(server.calls).toEqual([]);
+		});
+
+		it.each([
+			[413, "too-big"],
+			[507, "full"],
+		] as const)("says %s from the event as %s", async (status, result) => {
+			server.refuseUploads(status);
+			expect(await open().send(filePaste(10))).toBe(result);
+		});
+
 		it("says failed, and posts nothing, if the upload is refused", async () => {
 			server.refuseUploads();
 			const host = open();
@@ -172,7 +203,7 @@ describe("event session", () => {
 			const paste = filePaste(3000);
 			const { posted } = await hostPosts(paste);
 			say({ type: "item", item: { ...posted.item, at: 1 } });
-			await settle();
+			await vi.waitFor(() => expect(received).toHaveLength(1));
 
 			expect(received).toMatchObject([{ id: paste.id, paste_type: "file", file_name: "talk.pdf", file_size: 3000 }]);
 			expect(server.calls.some((c) => c.startsWith("GET"))).toBe(false);
@@ -183,7 +214,7 @@ describe("event session", () => {
 			const { posted } = await hostPosts(paste);
 			const attendee = open(false);
 			say({ type: "item", item: { ...posted.item, at: 1 } });
-			await settle();
+			await vi.waitFor(() => expect(attendee.files).toHaveLength(1));
 
 			expect(attendee.files).toMatchObject([{ id: paste.id, name: "talk.pdf", size: 3000, status: "waiting" }]);
 			expect(received).toEqual([]);

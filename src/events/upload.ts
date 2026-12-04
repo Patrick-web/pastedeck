@@ -15,6 +15,8 @@ export interface UploadOptions {
 	key: CryptoKey;
 	data: Uint8Array;
 	fetcher?: Fetch;
+	/** Called with the status when the event refuses the upload (403, 410, 413, 507…). */
+	onRefused?: (status: number) => void;
 }
 
 /**
@@ -23,7 +25,7 @@ export interface UploadOptions {
  * Returns null if the event refused it or the upload failed.
  */
 export async function uploadEventFile(
-	{ eventId, hostToken, key, data, fetcher = (path, init) => fetch(path, init) }: UploadOptions,
+	{ eventId, hostToken, key, data, fetcher = (path, init) => fetch(path, init), onRefused = () => {} }: UploadOptions,
 	onProgress: (bytesSent: number) => void = () => {},
 ): Promise<UploadedFile | null> {
 	const secrets = newFileSecrets();
@@ -34,7 +36,10 @@ export async function uploadEventFile(
 			try {
 				const response = await fetcher(path, { ...init, headers: { ...auth, ...(init.headers ?? {}) } });
 				if (response.status === expected) return true;
-				if (response.status < 500) return false;
+				if (response.status < 500 || response.status === 507) {
+					onRefused(response.status);
+					return false;
+				}
 			} catch {
 				// Network trouble: try once more.
 			}

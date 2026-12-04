@@ -2,7 +2,7 @@
 export function fakeFileServer() {
 	const files = new Map<string, { parts: Map<number, Uint8Array>; done: boolean }>();
 	const calls: string[] = [];
-	let refuseUploads = false;
+	let refuseWith = 0;
 
 	const fetcher = async (path: string, init: RequestInit = {}): Promise<Response> => {
 		const method = init.method ?? "GET";
@@ -10,7 +10,7 @@ export function fakeFileServer() {
 		const match = /^\/api\/events\/[^/]+\/files(?:\/([^/]+)(?:\/(?:parts\/(\d+)|(complete)))?)?$/.exec(path);
 		if (!match) return new Response(null, { status: 404 });
 		const [, fileId, part, complete] = match;
-		if (method !== "GET" && refuseUploads) return new Response(null, { status: 403 });
+		if (method !== "GET" && refuseWith) return new Response(null, { status: refuseWith });
 		if (method === "POST" && !fileId) {
 			const body = JSON.parse(String(init.body)) as { fileId: string };
 			files.set(body.fileId, { parts: new Map(), done: false });
@@ -39,6 +39,7 @@ export function fakeFileServer() {
 	return {
 		fetcher,
 		calls,
-		refuseUploads: () => (refuseUploads = true),
+		/** Answer every upload request with this status (403 by default). */
+		refuseUploads: (status = 403) => (refuseWith = status),
 	};
 }

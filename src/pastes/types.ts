@@ -44,7 +44,8 @@ export interface ListedFilePaste extends FilePaste {
 export type ListedPaste = TextPaste | ListedFilePaste;
 
 /** The result of trying to send. */
-export type SendResult = "sent" | "empty" | "not-connected" | "no-peers" | "too-big" | "failed";
+/** "full": the event has no room for more posts or files (event mode). */
+export type SendResult = "sent" | "empty" | "not-connected" | "no-peers" | "too-big" | "full" | "failed";
 
 /** Where pastes are sent: the room connection (src/room/connection.ts). */
 export interface PasteChannel {

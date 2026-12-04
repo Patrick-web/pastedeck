@@ -126,6 +126,30 @@ describe("event connection", () => {
 		expect(sockets).toHaveLength(1);
 	});
 
+	it("remembers the event's plan, free if the event doesn't say", () => {
+		const connection = connect();
+		socket().open();
+		expect(connection.state.plan).toBe("free");
+		say({ type: "welcome", host: false, state: "live", expiresAt: 5, attendees: 1, plan: "free" });
+		expect(connection.state.plan).toBe("free");
+	});
+
+	it.each([
+		["too-many-posts", /no more posts/i],
+		["event-ended", /ended/i],
+		["rate-limited", /too fast/i],
+	] as const)("explains a refused post (%s) and clears it on the next post", (error, text) => {
+		const host = connect(newSecret());
+		socket().open();
+		say({ type: "welcome", host: true, state: "live", expiresAt: 5, attendees: 0 });
+
+		say({ type: "error", error });
+		expect(host.state.notice).toMatch(text);
+
+		host.post({ id: crypto.randomUUID(), data: "x" });
+		expect(host.state.notice).toBe("");
+	});
+
 	it("closes when asked and doesn't come back", () => {
 		const connection = connect();
 		connection.close();

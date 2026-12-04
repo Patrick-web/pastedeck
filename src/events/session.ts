@@ -5,6 +5,7 @@ import { isFilePaste, type Paste, type PasteChannel } from "../pastes/types";
 import type { RoomSocket } from "../room/connection";
 import { createEventConnection, type EventConnectionState } from "./connection";
 import { fromBase64Url } from "../../shared/eventIds";
+import { planLimits } from "../../shared/plans";
 import { decryptJson, encryptJson, importEventKey } from "./crypto";
 import { downloadEventFile } from "./download";
 import type { EventLink } from "./links";
@@ -116,11 +117,15 @@ export function createEventSession({ url, link, maxBytes, onPaste, openSocket, f
 		if (remote.kind === "image" && remote.size <= AUTO_DOWNLOAD_BYTES) void download(remote.id);
 	}
 
+	/** Posts the event holds, to stop at the plan's limit before the event has to refuse. */
+	const postIds = new Set<string>();
+
 	const connection = createEventConnection({
 		url,
 		hostToken: link.hostToken,
 		openSocket,
 		onItems: (items) => {
+			for (const item of items) postIds.add(item.id);
 			for (const item of items) queue = queue.then(() => reveal(item)).catch(() => {});
 		},
 	});
@@ -148,14 +153,25 @@ export function createEventSession({ url, link, maxBytes, onPaste, openSocket, f
 		download,
 		async send(paste, onProgress) {
 			if (!this.connected || !link.hostToken) return "not-connected";
+			const limits = planLimits(connection.state.plan);
+			if (postIds.size >= limits.maxPosts) return "full";
+			if (isFilePaste(paste) && Math.max(paste.file_size, paste.file_buffer.byteLength) > limits.maxFileSize) return "too-big";
 			const key = await keyPromise;
 			let fields: Record<string, unknown> = { paste_type: paste.paste_type, text_content: paste.text_content };
 			if (isFilePaste(paste)) {
+				let refused = 0;
 				const uploaded = await uploadEventFile(
-					{ eventId: link.eventId, hostToken: link.hostToken, key, data: new Uint8Array(paste.file_buffer), fetcher },
+					{
+						eventId: link.eventId,
+						hostToken: link.hostToken,
+						key,
+						data: new Uint8Array(paste.file_buffer),
+						fetcher,
+						onRefused: (status) => (refused = status),
+					},
 					onProgress,
 				);
-				if (!uploaded) return "failed";
+				if (!uploaded) return refused === 413 ? "too-big" : refused === 507 ? "full" : "failed";
 				fields = {
 					paste_type: paste.paste_type,
 					file_name: paste.file_name,

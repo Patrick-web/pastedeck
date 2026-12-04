@@ -21,6 +21,10 @@ export interface EventConnectionState {
 	/** When the event's posts and files are deleted, in ms since 1970. */
 	expiresAt: number | null;
 	attendees: number;
+	/** The event's plan (shared/plans.ts), for its limits. */
+	plan: string;
+	/** Why the event last refused something this device sent; empty when all is well. */
+	notice: string;
 }
 
 export interface EventConnection {
@@ -43,6 +47,14 @@ export interface EventConnectionOptions {
 	onItems?: (items: EventItem[]) => void;
 	openSocket?: (url: string) => RoomSocket;
 }
+
+/** Refusals worth explaining to the host. */
+const NOTICES: Partial<Record<string, string>> = {
+	"too-many-posts": "No more posts fit in this event.",
+	"event-ended": "This event has ended, so nothing more can be posted.",
+	"rate-limited": "Posting too fast. Wait a moment and try again.",
+	"too-big": "That post was too big for the event.",
+};
 
 const RETRY_DELAYS = [1000, 2000, 5000, 10_000];
 const FINAL: Partial<Record<string, EventStatus>> = {
@@ -68,6 +80,8 @@ export function createEventConnection({
 		event: null,
 		expiresAt: null,
 		attendees: 0,
+		plan: "free",
+		notice: "",
 	});
 	let socket: RoomSocket;
 	let attempt = 0;
@@ -104,6 +118,7 @@ export function createEventConnection({
 					event: message.state,
 					expiresAt: message.expiresAt,
 					attendees: message.attendees,
+					plan: message.plan ?? "free",
 				});
 				break;
 			case "state":
@@ -123,6 +138,8 @@ export function createEventConnection({
 			case "error": {
 				const final = FINAL[message.error];
 				if (final) state.status = final;
+				const notice = NOTICES[message.error];
+				if (notice) state.notice = notice;
 				break;
 			}
 		}
@@ -138,7 +155,11 @@ export function createEventConnection({
 
 	return {
 		state,
-		post: (item) => hostSend({ type: "post", item }),
+		post(item) {
+			const sent = hostSend({ type: "post", item });
+			if (sent) state.notice = "";
+			return sent;
+		},
 		end: () => hostSend({ type: "end" }),
 		deleteEvent: () => hostSend({ type: "delete" }),
 		close() {
