@@ -1067,13 +1067,28 @@ kbd {
   box-shadow: 0 0 10px #ff3b3b, 0 0 0 2px #0c0d0f;
 }
 
+/*
+ * Panels set into pockets. A real gap is a hairline; what shows its depth is the light around it:
+ *   - the gap itself: 1px, 2px along the top where we look down into it, and not pure black
+ *   - the pocket's top wall throws a soft shadow onto the top of the panel
+ *   - the pocket's bottom rim, facing up, catches a thin line of light under the panel
+ *   - the panel's own top edge is slightly chamfered and lit
+ */
 .module.raised,
 .deck.raised {
   --r-h: 0px;
   box-shadow:
-    0 -2px 0 2px #08090a,
-    0 0 0 3px #0d0e10,
-    0 1px 0 3.5px rgb(255 255 255 / 0.11);
+    0 -1px 0 1px rgb(0 0 0 / 0.7),
+    0 0 0 1px rgb(0 0 0 / 0.6),
+    0 2px 0 1px rgb(255 255 255 / 0.09);
+}
+.module.raised::before,
+.deck.raised::before {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 0 6px 6px -4px rgb(0 0 0 / 0.55),
+    inset 1px 0 2px -1px rgb(0 0 0 / 0.35),
+    inset -1px 0 2px -1px rgb(0 0 0 / 0.35);
 }
 
 @media (forced-colors: active) {
