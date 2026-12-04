@@ -70,6 +70,11 @@ export interface Outgoing {
  * A failure stays until a newer paste to that device goes through.
  * `items` are newest first.
  */
+/** The device has the paste: sent in full, or it confirmed the arrival. */
+const done = (state: DeliveryState) => state === "sent" || state === "arrived";
+/** It won't get there: the send failed, or the device refused it. */
+const failed = (state: DeliveryState) => state === "failed" || state === "refused";
+
 export function outgoingFor(items: TimelineEntry[], landing: Record<string, number>): Record<string, Outgoing> {
 	const out: Record<string, Outgoing> = {};
 	const settled = new Set<string>();
@@ -77,19 +82,19 @@ export function outgoingFor(items: TimelineEntry[], landing: Record<string, numb
 		if (entry.from !== "me" || !entry.delivery) continue;
 		for (const [deviceId, d] of Object.entries(entry.delivery)) {
 			if (settled.has(deviceId)) continue;
-			const progress = d.state === "sent" ? 1 : d.total > 0 ? Math.min(1, d.bytes / d.total) : 0;
+			const progress = done(d.state) ? 1 : d.total > 0 ? Math.min(1, d.bytes / d.total) : 0;
 			const prev = out[deviceId];
-			if (d.state === "sent") {
+			if (done(d.state)) {
 				if (!prev && landing[`${entry.id}:${deviceId}`] !== undefined) out[deviceId] = { entry, state: "landing", progress: 1, count: 1 };
 				if (!prev || prev.state === "landing") settled.add(deviceId);
 				continue;
 			}
 			if (prev) {
-				if (d.state !== "failed") prev.count++;
+				if (!failed(d.state)) prev.count++;
 				continue;
 			}
-			out[deviceId] = { entry, state: d.state, progress, count: 1 };
-			if (d.state === "failed") settled.add(deviceId);
+			out[deviceId] = { entry, state: failed(d.state) ? "failed" : d.state, progress, count: 1 };
+			if (failed(d.state)) settled.add(deviceId);
 		}
 	}
 	return out;
@@ -316,9 +321,9 @@ export function deliveryStatesOf(items: TimelineEntry[]): Record<string, Deliver
 	return states;
 }
 
-/** Keys that became "sent" since `before` (not ones that were never seen). */
+/** Keys that reached the device (sent or arrived) since `before` (not ones that were never seen, nor ones already there). */
 export function justLanded(now: Record<string, DeliveryState>, before: Record<string, DeliveryState>): string[] {
 	return Object.entries(now)
-		.filter(([key, state]) => state === "sent" && before[key] !== undefined && before[key] !== "sent")
+		.filter(([key, state]) => done(state) && before[key] !== undefined && !done(before[key]))
 		.map(([key]) => key);
 }
