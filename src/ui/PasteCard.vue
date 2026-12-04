@@ -422,23 +422,6 @@ export default defineComponent({
   background: none;
   padding: 0;
 }
-.code :deep(.hljs-keyword),
-.code :deep(.hljs-built_in) {
-  font-weight: 700;
-}
-.code :deep(.hljs-string),
-.code :deep(.hljs-addition) {
-  color: var(--pd-color-success);
-}
-.code :deep(.hljs-comment),
-.code :deep(.hljs-meta) {
-  color: var(--pd-color-text-secondary);
-  font-style: italic;
-}
-.code :deep(.hljs-number),
-.code :deep(.hljs-deletion) {
-  color: var(--pd-color-danger);
-}
 .md :deep(h3),
 .md :deep(h4),
 .md :deep(h5) {
