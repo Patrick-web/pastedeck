@@ -35,10 +35,26 @@ export interface EventConnectionState {
 	attempt: number;
 }
 
+/** What became of a post: the event has it ("posted"), or why not. */
+export type PostOutcome = "posted" | "full" | "ended" | "rate-limited" | "too-big" | "not-connected" | "failed";
+
+/** Refusals of a post, as outcomes. Errors not listed here mean "failed". */
+const POST_REFUSALS: Partial<Record<string, PostOutcome>> = {
+	"too-many-posts": "full",
+	"event-ended": "ended",
+	"rate-limited": "rate-limited",
+	"too-big": "too-big",
+};
+/** How long to wait for the event to confirm a post. */
+const POST_TIMEOUT_MS = 15_000;
+
 export interface EventConnection {
 	readonly state: EventConnectionState;
-	/** Post an encrypted item. Only works once connected as host; returns whether it was sent. */
-	post(item: { id: string; data: string }): boolean;
+	/**
+	 * Post an encrypted item, as host. Resolves once the event has it (it sends
+	 * every post back to everyone), or with why it was refused.
+	 */
+	post(item: { id: string; data: string }): Promise<PostOutcome>;
 	/** Host: end the event; everything is deleted after the retention period. */
 	end(): boolean;
 	/** Host: delete everything now. */
@@ -104,6 +120,14 @@ export function createEventConnection({
 		attempt: 0,
 	});
 	let socket: RoomSocket;
+	/** Posts waiting for the event's answer, oldest first: it answers each connection's messages in order. */
+	const pending: Array<{ id: string; settle(outcome: PostOutcome): void }> = [];
+	function settleFirst(outcome: PostOutcome, id?: string) {
+		const i = id === undefined ? 0 : pending.findIndex((p) => p.id === id);
+		const [post] = i >= 0 ? pending.splice(i, 1) : [];
+		post?.settle(outcome);
+		return post !== undefined;
+	}
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 	const stopped = () => state.status === "closed" || state.status === "expired" || Object.values(FINAL).includes(state.status);
 
@@ -119,7 +143,10 @@ export function createEventConnection({
 			else if (event.data instanceof ArrayBuffer) onFrame(event.data);
 		});
 		current.addEventListener("close", (event) => {
-			if (current !== socket || stopped()) return;
+			if (current !== socket) return;
+			// Unanswered posts may or may not have arrived; say so rather than "sent".
+			while (pending.length) settleFirst("failed");
+			if (stopped()) return;
 			const refusal = REFUSALS.get(event.code ?? 0);
 			if (refusal) {
 				state.status = "refused";
@@ -161,11 +188,17 @@ export function createEventConnection({
 				onItems(message.items, false);
 				break;
 			case "item":
+				settleFirst("posted", message.item.id);
 				onItems([message.item], true);
 				break;
 			case "error": {
 				const final = FINAL[message.error];
 				if (final) state.status = final;
+				// A refusal while a post waits is that post's answer, shown where it was sent.
+				if (!final && pending.length) {
+					settleFirst(POST_REFUSALS[message.error] ?? "failed");
+					break;
+				}
 				const notice = NOTICES[message.error];
 				if (notice) state.notice = notice;
 				break;
@@ -184,9 +217,18 @@ export function createEventConnection({
 	return {
 		state,
 		post(item) {
-			const sent = hostSend({ type: "post", item });
-			if (sent) state.notice = "";
-			return sent;
+			if (!hostSend({ type: "post", item })) return Promise.resolve("not-connected");
+			state.notice = "";
+			return new Promise<PostOutcome>((resolve) => {
+				const timer = setTimeout(() => settleFirst("failed", item.id), POST_TIMEOUT_MS);
+				pending.push({
+					id: item.id,
+					settle: (outcome) => {
+						clearTimeout(timer);
+						resolve(outcome);
+					},
+				});
+			});
 		},
 		end: () => hostSend({ type: "end" }),
 		deleteEvent: () => hostSend({ type: "delete" }),

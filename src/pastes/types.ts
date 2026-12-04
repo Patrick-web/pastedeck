@@ -45,7 +45,20 @@ export type ListedPaste = TextPaste | ListedFilePaste;
 
 /** The result of trying to send. */
 /** "full": the event has no room for more posts or files (event mode). */
-export type SendResult = "sent" | "empty" | "not-connected" | "no-peers" | "too-big" | "full" | "failed";
+export type SendResult =
+	| "sent"
+	| "empty"
+	| "not-connected"
+	| "no-peers"
+	| "too-big"
+	| "full"
+	| "failed"
+	/** Events: the event has ended, so nothing more can be posted. */
+	| "ended"
+	/** Events: posting too fast. */
+	| "rate-limited"
+	/** Events: the event didn't accept this host link. */
+	| "not-allowed";
 
 /** Where pastes are sent: the room connection (src/room/connection.ts). */
 export interface PasteChannel {

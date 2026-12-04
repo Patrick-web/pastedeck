@@ -15,8 +15,11 @@ export class FakeSocket implements RoomSocket {
 	addEventListener(type: string, listener: (event: { data?: unknown; code?: number }) => void) {
 		(this.listeners[type] ??= []).push(listener);
 	}
+	/** Called with each text message sent, parsed: lets a test answer like the server would. */
+	onSend: (message: Record<string, unknown>) => void = () => {};
 	send(data: string | Uint8Array) {
 		this.sent.push(typeof data === "string" ? JSON.parse(data) : new Uint8Array(data));
+		if (typeof data === "string") this.onSend(JSON.parse(data));
 	}
 	close() {
 		this.closed = true;
