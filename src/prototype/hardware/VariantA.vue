@@ -302,22 +302,33 @@ export default defineComponent({
 }
 
 /*
- * Keys. The button is the socket: a hole in the faceplate. The cap sits in it on its skirt
- * (stacked shadows are the side wall), with a dished top lit from above. Pressing drops the
- * cap by its travel and squashes the skirt; releasing springs it back a little slower.
+ * Keys, built like the real thing in three layers (after Josh Comeau's 3D button):
+ *   ::after  the shadow: soft, in the socket under the key; it tightens as the key goes down.
+ *   ::before the edge: the key's front wall. It never moves; darker at the ends, where the
+ *            rounded corners turn away from the light.
+ *   .cap     the top, lifted above the edge by --lift so the wall shows under it. Its own
+ *            background is the sloped sides (it tapers like a keycap); .cap::before is the
+ *            flat top face inside them, slightly dished.
+ * Pressing drops the cap until 1px of wall is left (40ms); it springs back in 160ms.
  */
 .key {
-  --travel: 4px;
-  --cap-top: #737983;
-  --cap-bottom: #4b5058;
-  --skirt: #2c2f35;
-  --skirt-dark: #17191c;
+  --lift: 5px;
+  --gap: 4px;
+  --wall-hi: #8a909a;
+  --wall-lo: #4a4f57;
+  --face-hi: #7c828c;
+  --face-lo: #62676f;
+  --edge: #34373d;
+  --edge-dark: #1b1d21;
+  --glow: transparent;
   position: relative;
+  isolation: isolate;
   display: inline-flex;
-  min-height: 46px;
-  padding: 3px 3px calc(3px + var(--travel));
+  min-height: 48px;
+  padding: calc(var(--gap) + var(--lift)) var(--gap) var(--gap);
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
+  /* the socket: a hole cut into the faceplate */
   background: var(--socket);
   box-shadow:
     inset 0 2px 4px rgb(0 0 0 / 0.95),
@@ -328,30 +339,61 @@ export default defineComponent({
   color: inherit;
   -webkit-tap-highlight-color: transparent;
 }
+.key::before,
+.key::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--gap) + var(--lift)) var(--gap) var(--gap);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.key::after {
+  z-index: -2;
+  background: rgb(0 0 0 / 0.85);
+  filter: blur(3px);
+  transform: translateY(3px);
+  transition: transform 160ms ease-out, filter 160ms ease-out;
+}
+.key::before {
+  z-index: -1;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.06), transparent 40%),
+    linear-gradient(to right, var(--edge-dark) 0%, var(--edge) 9%, var(--edge) 91%, var(--edge-dark) 100%);
+}
 .cap {
   flex: 1;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 5px;
-  background:
-    radial-gradient(ellipse 90% 70% at 50% 30%, rgb(255 255 255 / 0.12), transparent 70%),
-    linear-gradient(180deg, var(--cap-top), var(--cap-bottom));
+  border-radius: 6px;
+  /* the sloped sides: the top wall faces the light, the bottom wall turns away */
+  background: linear-gradient(180deg, var(--wall-hi), var(--wall-lo));
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.38),
-    inset 0 -2px 3px rgb(0 0 0 / 0.25),
-    0 1px 0 var(--skirt),
-    0 2px 0 var(--skirt),
-    0 3px 0 var(--skirt-dark),
-    0 4px 0 var(--skirt-dark),
-    0 5px 5px rgb(0 0 0 / 0.55);
-  transform: translateY(0);
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 1px 0 0 rgb(255 255 255 / 0.08),
+    inset -1px 0 0 rgb(0 0 0 / 0.2),
+    0 0 18px var(--glow);
+  transform: translateY(calc(-1 * var(--lift)));
   transition:
-    transform 150ms cubic-bezier(0.3, 1.8, 0.5, 1),
-    box-shadow 150ms ease-out,
+    transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1),
     filter 120ms;
 }
+/* the top face: inset more at the bottom than the top (we look at the key from slightly above),
+   dished, so its upper rim is in shade and its lower rim catches light */
+.cap::before {
+  content: "";
+  position: absolute;
+  inset: 2px 4px 5px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--face-hi), var(--face-lo));
+  box-shadow:
+    inset 0 2px 3px rgb(0 0 0 / 0.14),
+    inset 0 -1px 0 rgb(255 255 255 / 0.16),
+    0 1px 0 rgb(0 0 0 / 0.12);
+}
 .legend {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -368,17 +410,18 @@ export default defineComponent({
     0 -1px 0 rgb(0 0 0 / 0.55);
 }
 .key:hover .cap {
-  filter: brightness(1.08);
+  filter: brightness(1.06);
 }
 .key:active .cap,
 .key.down .cap {
-  transform: translateY(var(--travel));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.2),
-    inset 0 -1px 2px rgb(0 0 0 / 0.3),
-    0 0 0 var(--skirt),
-    0 1px 1px rgb(0 0 0 / 0.6);
-  transition-duration: 35ms;
+  transform: translateY(-1px);
+  transition-duration: 40ms;
+}
+.key:active::after,
+.key.down::after {
+  transform: translateY(1px);
+  filter: blur(1.5px);
+  transition-duration: 40ms;
 }
 .key:focus-visible {
   outline: 2px solid var(--amber);
@@ -398,37 +441,31 @@ kbd {
   box-shadow: inset 0 1px 0 rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 248 225 / 0.6);
 }
 
-/* Lit keys: a translucent amber cap over a lamp. Unarmed, the lamp is out and the cap is dim. */
+/* Lit keys: a translucent amber cap over a lamp. Unarmed (Send with nothing to send) the lamp
+   is out and the plastic is dull. */
 .key.lit {
-  --cap-top: #8a5a1a;
-  --cap-bottom: #5e3b0c;
-  --skirt: #4a2d07;
-  --skirt-dark: #321e04;
+  --wall-hi: #8d5c1c;
+  --wall-lo: #4f3009;
+  --face-hi: #7d5017;
+  --face-lo: #66400f;
+  --edge: #432805;
+  --edge-dark: #241502;
 }
 .key.lit .legend {
   color: #2a1600;
   text-shadow:
-    0 1px 0 rgb(255 200 120 / 0.25),
+    0 1px 0 rgb(255 200 120 / 0.22),
     0 -1px 0 rgb(0 0 0 / 0.5);
 }
 .key.lit:not(.send),
 .key.lit.armed {
-  --cap-top: #ffd27a;
-  --cap-bottom: #f29a1f;
-  --skirt: #a85f00;
-  --skirt-dark: #6e3e00;
-}
-.key.lit:not(.send) .cap,
-.key.lit.armed .cap {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.65),
-    inset 0 0 14px rgb(255 240 200 / 0.55),
-    0 1px 0 var(--skirt),
-    0 2px 0 var(--skirt),
-    0 3px 0 var(--skirt-dark),
-    0 4px 0 var(--skirt-dark),
-    0 5px 5px rgb(0 0 0 / 0.55),
-    0 0 22px rgb(255 160 40 / 0.35);
+  --wall-hi: #ffd68a;
+  --wall-lo: #d47a06;
+  --face-hi: #ffe4a8;
+  --face-lo: #ffb23f;
+  --edge: #9c5800;
+  --edge-dark: #5a3100;
+  --glow: rgb(255 160 40 / 0.4);
 }
 .key.lit:not(.send) .legend,
 .key.lit.armed .legend {
@@ -441,7 +478,7 @@ kbd {
   cursor: default;
 }
 .key.send:not(.armed):active .cap {
-  transform: translateY(1px);
+  transform: translateY(calc(1px - var(--lift)));
 }
 .lamp {
   width: 9px;
@@ -683,7 +720,8 @@ kbd {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
 }
 .key.mini {
-  --travel: 2px;
+  --lift: 3px;
+  --gap: 3px;
   position: absolute;
   right: 26px;
   top: 22px;
