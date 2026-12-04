@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ImageUploader from "./ImageUploader.vue";
-import { MAX_SEND_BYTES } from "../../pastes/limits.js";
+import { MAX_SEND_BYTES } from "../../pastes/limits";
 
 function fakeSocket(connected = true) {
 	const sent = [];

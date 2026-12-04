@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { readIncomingPaste } from "./incoming.js";
+import { readIncomingPaste } from "./incoming";
+import type { FilePaste } from "./types";
 
 const MAX = 1000;
-const read = (raw) => readIncomingPaste(raw, { maxBytes: MAX });
-const bytes = (n) => new Uint8Array(n).buffer;
+const read = (raw: unknown) => readIncomingPaste(raw, { maxBytes: MAX });
+const bytes = (n: number) => new Uint8Array(n).buffer;
 
-const textPaste = (over = {}) => ({ id: "p1", paste_type: "text", text_content: "hi", ...over });
-const filePaste = (over = {}) => ({
+const textPaste = (over: Record<string, unknown> = {}) => ({ id: "p1", paste_type: "text", text_content: "hi", ...over });
+const filePaste = (over: Record<string, unknown> = {}) => ({
 	id: "p2",
 	paste_type: "file",
 	file_name: "a.pdf",
@@ -26,7 +27,7 @@ describe("readIncomingPaste", () => {
 	});
 
 	it("accepts a well-formed file paste and measures its real size", () => {
-		const paste = read(filePaste({ file_size: "999 GB" }));
+		const paste = read(filePaste({ file_size: "999 GB" })) as FilePaste;
 
 		expect(paste).toMatchObject({ id: "p2", paste_type: "file", file_name: "a.pdf", file_size: 3 });
 		expect(paste.file_buffer.byteLength).toBe(3);
@@ -66,6 +67,6 @@ describe("readIncomingPaste", () => {
 	it("treats an image whose type is not an image as a plain file", () => {
 		const paste = read(filePaste({ paste_type: "image", file_type: "text/html" }));
 
-		expect(paste.paste_type).toBe("file");
+		expect(paste?.paste_type).toBe("file");
 	});
 });

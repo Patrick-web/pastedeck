@@ -1,5 +1,7 @@
-const TEXT_TYPES = new Set(["text", "code"]);
-const FILE_TYPES = new Set(["image", "file"]);
+import type { FilePasteType, Paste, TextPasteType } from "./types";
+
+const TEXT_TYPES: ReadonlySet<unknown> = new Set<TextPasteType>(["text", "code"]);
+const FILE_TYPES: ReadonlySet<unknown> = new Set<FilePasteType>(["image", "file"]);
 const MAX_ID_LENGTH = 100;
 const MAX_NAME_LENGTH = 255;
 
@@ -11,30 +13,31 @@ const MAX_NAME_LENGTH = 255;
  * `file_url`: the receiver makes its own blob URL from the bytes. The size
  * comes from the bytes too, not from what the sender claims.
  */
-export function readIncomingPaste(raw, { maxBytes }) {
+export function readIncomingPaste(raw: unknown, { maxBytes }: { maxBytes: number }): Paste | null {
 	if (!isPlainObject(raw)) return null;
-	if (typeof raw.id !== "string" || !raw.id || raw.id.length > MAX_ID_LENGTH) return null;
+	const { id, paste_type: type } = raw;
+	if (typeof id !== "string" || !id || id.length > MAX_ID_LENGTH) return null;
 
-	if (TEXT_TYPES.has(raw.paste_type)) {
+	if (TEXT_TYPES.has(type)) {
 		if (typeof raw.text_content !== "string" || !raw.text_content) return null;
 		return {
-			id: raw.id,
-			paste_type: raw.paste_type,
+			id,
+			paste_type: type as TextPasteType,
 			text_content: raw.text_content,
 			live_paste: true,
 		};
 	}
 
-	if (FILE_TYPES.has(raw.paste_type)) {
+	if (FILE_TYPES.has(type)) {
 		const buffer = toArrayBuffer(raw.file_buffer);
 		if (!buffer || buffer.byteLength > maxBytes) return null;
 		if (typeof raw.file_name !== "string" || !raw.file_name) return null;
 
 		const fileName = raw.file_name.slice(0, MAX_NAME_LENGTH);
 		const fileType = typeof raw.file_type === "string" ? raw.file_type : "";
-		const isImage = raw.paste_type === "image" && fileType.startsWith("image/");
+		const isImage = type === "image" && fileType.startsWith("image/");
 		return {
-			id: raw.id,
+			id,
 			paste_type: isImage ? "image" : "file",
 			text_content: fileName,
 			file_name: fileName,
@@ -48,15 +51,16 @@ export function readIncomingPaste(raw, { maxBytes }) {
 	return null;
 }
 
-function isPlainObject(value) {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return Object.prototype.toString.call(value) === "[object Object]";
 }
 
 // Socket.IO may hand over binary data as an ArrayBuffer or a typed array.
-function toArrayBuffer(value) {
-	if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") return value;
+// Checked by tag rather than instanceof, which fails across realms.
+function toArrayBuffer(value: unknown): ArrayBuffer | null {
+	if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") return value as ArrayBuffer;
 	if (ArrayBuffer.isView(value)) {
-		return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+		return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer;
 	}
 	return null;
 }

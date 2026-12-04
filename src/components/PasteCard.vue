@@ -82,8 +82,8 @@
 </template>
 
 <script>
-import { formatBytes, isLink } from "../utils/index.js";
-import { fileIcon } from "../utils/fileIcon.js";
+import { formatBytes, isLink } from "../utils/index";
+import { fileIcon } from "../utils/fileIcon";
 export default {
   data() {
     return {

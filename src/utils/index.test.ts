@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, isLink } from "./index.js";
+import { formatBytes, isLink } from "./index";
 
 describe("formatBytes", () => {
 	it("formats zero", () => {

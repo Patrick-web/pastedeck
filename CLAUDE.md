@@ -15,22 +15,36 @@ bun install
 bun run dev         # Vite dev server on :5173 (host: true)
 bun run build
 bun run preview
-bun run lint        # ESLint flat config (eslint.config.js)
+bun run lint        # ESLint flat config (eslint.config.js), with typescript-eslint
+bun run typecheck   # vue-tsc --build over tsconfig.app.json and tsconfig.node.json
+bun run check       # lint + typecheck + test + build, in that order
 bun run test        # Vitest; tests live next to the code as *.test.js
 bun run worker:dev  # build, then serve dist/ through the Worker on :8787
 bun run deploy      # build, then wrangler deploy
 deno run --allow-net server/server.ts   # local relay server
 ```
 
-To check a change, run `bun run lint`, `bun run test` and `bun run build`, then test it by hand in `bun run dev`. There is no formatter config. The package is ESM (`"type": "module"`), so config files use `export default`.
+To check a change, run `bun run check`, then test it by hand in `bun run dev`. There is no formatter config. The package is ESM (`"type": "module"`), so config files use `export default`.
 
 The Worker (`wrangler.jsonc`) currently only serves `dist/` as static assets with single-page-app fallback. Step 4 adds the signaling Worker code and the `Room` Durable Object.
+
+## TypeScript migration
+
+The codebase is moving from JS to TypeScript step by step:
+
+- **New code is TypeScript**, strict (`strict`, `noUncheckedIndexedAccess`). That includes the Worker and Durable Object in step 4 (they get their own `tsconfig.worker.json`).
+- **Done:** `src/pastes/` and `src/utils/`, with their tests. Shared paste types are in `src/pastes/types.ts` (`Paste` is a union of `TextPaste` and `FilePaste`, told apart by `paste_type`). Typed test fakes are in `src/test/fakes.ts`.
+- **Components:** still plain `<script>`. When you change one, switch it to `<script lang="ts">` with `defineComponent()`; keep the Options API. Components rewritten in step 5 move to `<script setup lang="ts">` then.
+- `allowJs` is on and `checkJs` is off, so unconverted `.js` and `.vue` files still build but aren't type-checked.
+- Import local modules without an extension (`from "../pastes/send"`).
+- No `any` and no `// @ts-ignore` to silence errors; fix the type or narrow from `unknown`.
+- **TypeScript is pinned to 6.0** because `typescript-eslint` doesn't support 6.1+ or the native TypeScript 7 yet. Upgrade once it does.
 
 ## Architecture notes
 
 - **Vue style:** Options API (`data`, `methods`, `emits`), not `<script setup>`. Follow the style of the file you are editing.
 - **Global components** registered in `main.js`: `BaseInput`, `BaseButton`, `Loader`.
-- **Path alias:** `@` → `src/`, set in both `vite.config.js` and `jsconfig.json`.
+- **Path alias:** `@` → `src/`, set in both `vite.config.js` and `tsconfig.app.json`.
 - **State:** there is no store. All state lives in `App.vue`, which passes it down with props and receives events back. The socket is kept on `window.socket`, which the uploaders use to emit.
 - **Paste logic lives in `src/pastes/`**, as plain modules with tests next to them. Keep components thin and put behaviour here:
   - `selection.js`: the one list of picked files/images, with size-limit skipping and preview URLs that are freed on remove/clear.

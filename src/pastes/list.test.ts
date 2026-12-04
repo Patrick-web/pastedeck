@@ -1,31 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { createPasteList } from "./list.js";
+import { createPasteList, type PasteList } from "./list";
+import type { FilePaste, ListedFilePaste, TextPaste } from "./types";
+import { fakeUrls } from "../test/fakes";
 
-function fakeUrls() {
-	const live = new Set();
-	let n = 0;
-	return {
-		live,
-		create: () => {
-			const url = `blob:${n++}`;
-			live.add(url);
-			return url;
-		},
-		revoke: (url) => live.delete(url),
-	};
-}
-
-const text = (id) => ({ id, paste_type: "text", text_content: id, live_paste: true });
-const file = (id) => ({
+const text = (id: string): TextPaste => ({ id, paste_type: "text", text_content: id, live_paste: true });
+const file = (id: string): FilePaste => ({
 	id,
 	paste_type: "file",
+	text_content: `${id}.bin`,
 	file_name: `${id}.bin`,
 	file_type: "application/octet-stream",
 	file_size: 1,
 	file_buffer: new Uint8Array([1]).buffer,
 	live_paste: true,
 });
-const ids = (list) => list.items.map((p) => p.id);
+const ids = (list: PasteList) => list.items.map((p) => p.id);
+const fileUrlAt = (list: PasteList, i: number) => (list.items[i] as ListedFilePaste).file_url;
 
 describe("paste list", () => {
 	it("shows the newest paste first", () => {
@@ -49,14 +39,14 @@ describe("paste list", () => {
 		const list = createPasteList({ max: 10, urls });
 		list.add(file("f"));
 
-		expect(urls.live.has(list.items[0].file_url)).toBe(true);
+		expect(urls.live.has(fileUrlAt(list, 0))).toBe(true);
 	});
 
 	it("drops the oldest pastes past the limit and frees their URLs", () => {
 		const urls = fakeUrls();
 		const list = createPasteList({ max: 2, urls });
 		list.add(file("old"));
-		const oldUrl = list.items[0].file_url;
+		const oldUrl = fileUrlAt(list, 0);
 		list.add(text("mid"));
 		list.add(text("new"));
 

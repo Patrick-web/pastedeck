@@ -10,8 +10,8 @@
 </template>
 
 <script>
-import { buildTextPaste } from "../../pastes/build.js";
-import { sendPaste } from "../../pastes/send.js";
+import { buildTextPaste } from "../../pastes/build";
+import { sendPaste } from "../../pastes/send";
 
 export default {
   data() {

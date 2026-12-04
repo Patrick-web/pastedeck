@@ -1,5 +1,33 @@
 import { reactive } from "vue";
 
+export interface SelectedItem {
+	id: string;
+	file: File;
+	/** True when the file would take the total over the limit; it won't be sent. */
+	skipped: boolean;
+	/** Set only when the selection was created with `previews`. */
+	previewUrl: string | null;
+}
+
+export interface Selection {
+	/** In the order they were picked. */
+	items: SelectedItem[];
+	/** True when at least one item is skipped. */
+	exceeded: boolean;
+	/** Total size of the items that will be sent. */
+	bytesToSend: number;
+	add(files: Iterable<File> | ArrayLike<File>): void;
+	remove(id: string): void;
+	/** Removes every item and frees its preview. */
+	clear(): void;
+	filesToSend(): File[];
+}
+
+export interface PreviewUrls {
+	create(file: File): string;
+	revoke(url: string): void;
+}
+
 /**
  * The files a user has picked to send. One list is the single source of
  * truth: what is shown is what gets sent.
@@ -9,12 +37,15 @@ import { reactive } from "vue";
  * worked out again after every change, so removing a big file can make room
  * for one that was skipped.
  *
- * Pass `previews` ({ create, revoke }, normally URL.createObjectURL and
- * URL.revokeObjectURL) to give each item a `previewUrl`. Previews are freed
- * when their item is removed or the selection is cleared.
+ * Pass `previews` (normally URL.createObjectURL and URL.revokeObjectURL) to
+ * give each item a `previewUrl`. Previews are freed when their item is
+ * removed or the selection is cleared.
  */
-export function createSelection({ maxBytes = Infinity, previews = null } = {}) {
-	const selection = reactive({
+export function createSelection({
+	maxBytes = Infinity,
+	previews = null,
+}: { maxBytes?: number; previews?: PreviewUrls | null } = {}): Selection {
+	const selection: Selection = reactive({
 		items: [],
 		exceeded: false,
 		bytesToSend: 0,
@@ -50,7 +81,7 @@ export function createSelection({ maxBytes = Infinity, previews = null } = {}) {
 		},
 	});
 
-	function freePreview(item) {
+	function freePreview(item: SelectedItem) {
 		if (previews && item.previewUrl) previews.revoke(item.previewUrl);
 	}
 
