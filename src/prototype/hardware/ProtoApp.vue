@@ -1,34 +1,18 @@
 <template>
-  <VariantA v-if="variant === 'A'" />
-  <VariantB v-else-if="variant === 'B'" />
-  <VariantC v-else />
-  <ProtoSwitcher :keys="KEYS" :names="NAMES" :current="variant" @change="go" @toggle-connection="toggleConnection" />
+  <VariantA />
+  <ProtoSwitcher :keys="['A']" :names="{ A: 'Rack plugin (FL Studio)' }" current="A" @toggle-connection="toggleConnection" />
 </template>
 
 <script lang="ts">
-// PROTOTYPE: three hardware-look host screens, gated by ?variant=.
+// PROTOTYPE: the hardware-look host screen. B (player skin) and C (handheld) were dropped; A is being refined.
 import { defineComponent } from "vue";
 import ProtoSwitcher from "./ProtoSwitcher.vue";
 import VariantA from "./VariantA.vue";
-import VariantB from "./VariantB.vue";
-import VariantC from "./VariantC.vue";
 import { toggleConnection } from "./store";
 
-const KEYS = ["A", "B", "C"];
-const NAMES: Record<string, string> = { A: "Rack plugin (FL Studio)", B: "Player skin (Winamp)", C: "Handheld gadget" };
-
 export default defineComponent({
-  components: { ProtoSwitcher, VariantA, VariantB, VariantC },
-  data: () => ({ KEYS, NAMES, variant: new URLSearchParams(location.search).get("variant") ?? "A" }),
-  methods: {
-    toggleConnection,
-    go(v: string) {
-      this.variant = v;
-      const url = new URL(location.href);
-      url.searchParams.set("variant", v);
-      history.replaceState(null, "", url);
-    },
-  },
+  components: { ProtoSwitcher, VariantA },
+  methods: { toggleConnection },
 });
 </script>
 

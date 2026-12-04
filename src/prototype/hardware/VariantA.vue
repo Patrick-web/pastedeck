@@ -1,71 +1,90 @@
 <template>
-  <!-- PROTOTYPE A: a rack plugin (FL Studio-ish). Dark gunmetal rack unit, lit keys, an amber LCD, a capacity knob. -->
+  <!--
+    PROTOTYPE A, refined: a rack plugin (FL Studio-ish) that should feel like a physical unit.
+    Keys are a cap in a socket: the socket is cut into the faceplate and never moves; the cap has
+    a skirt (its side wall), a dished top, and drops into the socket when pressed, then springs back.
+  -->
   <div class="wall">
-    <div class="rack">
-      <span v-for="s in ['tl', 'tr', 'bl', 'br']" :key="s" class="screw" :class="s"></span>
+    <div class="rack grain">
+      <span v-for="s in SCREWS" :key="s.at" class="screw" :class="s.at" :style="{ '--turn': `${s.turn}deg` }"></span>
 
-      <!-- Faceplate header: engraved maker mark, the event's name on the LCD -->
+      <!-- Faceplate header: screen-printed maker mark, the event's name on the LCD, setup -->
       <header class="face-head">
-        <span class="engrave">PASTE·DECK <small>EVT-1</small></span>
-        <div class="lcd name-lcd"><span class="lcd-text">{{ event.name.toUpperCase() }}</span></div>
-        <button type="button" class="key small" title="Settings"><span class="glyph">⚙</span>SETUP</button>
+        <span class="print">PASTE·DECK <small>EVT-1</small></span>
+        <div class="lcd name-lcd">
+          <span class="ghost" aria-hidden="true">{{ "█".repeat(28) }}</span>
+          <span class="lcd-text">{{ event.name.toUpperCase() }}</span>
+        </div>
+        <button type="button" class="key" title="Settings" @click="press('Settings')">
+          <span class="cap"><span class="legend"><span class="glyph">⚙</span>SETUP</span></span>
+        </button>
       </header>
 
       <div class="body">
-        <!-- Left module: present, the QR, its keys, the capacity knob -->
-        <aside class="module">
-          <button type="button" class="key lit present" @click="notify('Presenting')">
-            <span class="lamp"></span>PRESENT <kbd>P</kbd>
+        <!-- Left module: present, the QR, its keys, the knobs, manage -->
+        <aside class="module grain">
+          <button type="button" class="key lit tall" @click="press('Presenting')">
+            <span class="cap"><span class="legend"><span class="lamp on"></span>PRESENT <kbd>P</kbd></span></span>
           </button>
 
           <div class="bezel">
+            <span class="bezel-screw l"></span><span class="bezel-screw r"></span>
             <PQr :value="event.attendeeLink" label="QR code for the attendee link" />
           </div>
-          <div class="row">
-            <button type="button" class="key" @click="notify('Link copied')">COPY LINK</button>
-            <button type="button" class="key" @click="notify('Shared')">SHARE</button>
+          <div class="pair">
+            <button type="button" class="key" @click="press('Link copied')"><span class="cap"><span class="legend">COPY LINK</span></span></button>
+            <button type="button" class="key" @click="press('Shared')"><span class="cap"><span class="legend">SHARE</span></span></button>
           </div>
 
-          <div class="knob-row">
-            <div class="knob-wrap">
-              <div class="knob" :style="{ '--turn': `${-135 + 270 * fill}deg` }"><i></i></div>
-              <span class="engrave tiny">PEOPLE</span>
-            </div>
-            <div class="knob-wrap">
-              <div class="knob" :style="{ '--turn': `${-135 + 270 * postFill}deg` }"><i></i></div>
-              <span class="engrave tiny">POSTS</span>
+          <div class="groove"></div>
+
+          <div class="knobs">
+            <div v-for="k in knobs" :key="k.label" class="knob-unit">
+              <div class="dial">
+                <span class="knob-ring" :style="{ '--p': k.fill }" aria-hidden="true"></span>
+                <div class="knob" :style="{ '--turn': `${-135 + 270 * k.fill}deg` }">
+                  <span class="knurl"></span>
+                  <span class="knob-cap"><i></i></span>
+                </div>
+              </div>
+              <span class="mini-lcd"><span class="lcd-text">{{ k.value }}</span></span>
+              <span class="print tiny">{{ k.label }}</span>
             </div>
           </div>
 
           <div class="spacer"></div>
-          <button type="button" class="key wide" @click="notify('Manage')">MANAGE EVENT</button>
+          <div class="groove"></div>
+          <button type="button" class="key" @click="press('Manage')"><span class="cap"><span class="legend">MANAGE EVENT</span></span></button>
         </aside>
 
-        <!-- The screen: recessed glass over the circuit board -->
+        <!-- The screen: a recessed frame, glass over the circuit board -->
         <main class="screen-frame">
           <div class="screen">
-            <article v-for="p in event.posts" :key="p.id" class="plate">
+            <article v-for="p in event.posts" :key="p.id" class="plate grain">
               <span class="rivet l"></span><span class="rivet r"></span>
               <pre v-if="p.kind === 'code'" v-highlightjs class="well code"><code>{{ p.text }}</code></pre>
               <div v-else-if="p.kind === 'file'" class="well file"><span class="file-chip">PDF</span>{{ p.text }} <small>{{ p.size }}</small></div>
               <div v-else-if="p.kind === 'link'" class="well link">↗ {{ p.text.replace(/^https?:\/\//, "") }}</div>
               <p v-else class="well">{{ p.text }}</p>
-              <button type="button" class="key tiny-key copy" @click="notify('Copied')">COPY</button>
+              <button type="button" class="key mini copy" @click="press('Copied')"><span class="cap"><span class="legend">COPY</span></span></button>
             </article>
           </div>
+          <span class="glare" aria-hidden="true"></span>
         </main>
       </div>
 
-      <!-- Control deck: the input slot and the big send key -->
-      <form class="deck" @submit.prevent="send">
-        <button type="button" class="key square" title="Attach">＋</button>
+      <!-- Control deck: the input slot and the big send key (its lamp lights once there's something to send) -->
+      <form class="deck grain" @submit.prevent="send">
+        <button type="button" class="key square" title="Attach" @click="press('Attach')"><span class="cap"><span class="legend plus">＋</span></span></button>
         <div class="slot"><input v-model="draft" placeholder="Paste or type" /></div>
-        <button type="submit" class="key lit send" :disabled="!draft.trim()"><span class="lamp"></span>SEND</button>
+        <button type="submit" class="key lit send" :class="{ armed }" :aria-disabled="!armed">
+          <span class="cap"><span class="legend"><span class="lamp" :class="{ on: armed }"></span>SEND</span></span>
+        </button>
       </form>
 
-      <!-- Status: the amber LCD strip -->
+      <!-- Status: the amber LCD strip, with a domed LED -->
       <footer class="lcd status">
-        <span class="led" :class="event.status"></span>
+        <span class="dome" :class="event.status"></span>
         <span class="lcd-text">{{ event.status === "live" ? "LIVE" : "RECONNECTING…" }}</span>
         <span class="lcd-text dim">PPL {{ pad(event.connected) }}/{{ event.capacity }}</span>
         <span class="lcd-text dim">POSTS {{ pad(event.posts.length) }}/{{ event.maxPosts }}</span>
@@ -80,21 +99,38 @@ import { defineComponent } from "vue";
 import PQr from "../../ui/PQr.vue";
 import { event, notify, pad, post } from "./store";
 
+/** Screws never all line up on real hardware. */
+const SCREWS = [
+  { at: "tl", turn: 12 },
+  { at: "tr", turn: 57 },
+  { at: "bl", turn: -24 },
+  { at: "br", turn: 81 },
+];
+
 export default defineComponent({
   components: { PQr },
-  data: () => ({ event, draft: "" }),
+  data: () => ({ event, draft: "", SCREWS }),
   computed: {
-    fill(): number {
-      return event.connected / event.capacity;
+    armed(): boolean {
+      return this.draft.trim().length > 0;
     },
-    postFill(): number {
-      return event.posts.length / event.maxPosts;
+    knobs(): Array<{ label: string; fill: number; value: string }> {
+      return [
+        { label: "PEOPLE", fill: event.connected / event.capacity, value: pad(event.connected) },
+        { label: "POSTS", fill: event.posts.length / event.maxPosts, value: pad(event.posts.length) },
+      ];
     },
   },
   methods: {
-    notify,
     pad,
+    /** A short buzz on phones that support it, like a key's detent. */
+    press(text: string) {
+      if (typeof navigator.vibrate === "function") navigator.vibrate(8);
+      notify(text);
+    },
     send() {
+      if (!this.armed) return;
+      this.press("Sent");
       post(this.draft);
       this.draft = "";
     },
@@ -104,73 +140,114 @@ export default defineComponent({
 
 <style scoped>
 .wall {
-  --metal: #2b2e33;
-  --metal-hi: #3a3e45;
-  --metal-lo: #1c1e22;
+  --metal: #2c2f34;
+  --metal-hi: #3b3f46;
+  --metal-lo: #1b1d21;
   --amber: #ffb43a;
   --lcd-bg: #1a1204;
+  --socket: #0c0d0f;
+  /* code colours on the dark wells */
+  --pd-code-keyword: #ff9e64;
+  --pd-code-string: #ffd479;
+  --pd-code-number: #7fd1ff;
+  --pd-code-comment: #6b717a;
+  --pd-code-title: #a6e36b;
+  --pd-code-type: #c7a6ff;
+  --pd-code-attr: #ffcf8a;
+  --pd-code-meta: #8d939c;
   height: 100%;
   padding: 18px;
-  background:
-    radial-gradient(ellipse at 50% 0%, #2a2d33 0%, #0e0f11 70%),
-    #0e0f11;
+  background: radial-gradient(ellipse at 50% 0%, #2a2d33 0%, #0b0c0e 70%), #0b0c0e;
   font-family: "Space Grotesk Variable", system-ui, sans-serif;
   color: #d9dde3;
 }
-.rack {
+/* Fine grain on metal and plastic, so surfaces aren't flat fills. */
+.grain {
   position: relative;
+  isolation: isolate;
+}
+.grain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.rack {
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px 40px;
+  gap: 14px;
+  padding: 16px 44px;
   border-radius: 6px;
-  /* brushed gunmetal */
+  /* brushed gunmetal: fine horizontal grain over a top-lit sheen */
   background:
-    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.018) 0 1px, transparent 1px 3px),
-    linear-gradient(180deg, var(--metal-hi), var(--metal) 40%, var(--metal-lo));
+    repeating-linear-gradient(0deg, rgb(255 255 255 / 0.016) 0 1px, transparent 1px 2px),
+    linear-gradient(180deg, var(--metal-hi), var(--metal) 35%, var(--metal-lo));
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.18),
-    inset 0 -2px 0 rgb(0 0 0 / 0.5),
-    0 10px 30px rgb(0 0 0 / 0.7);
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    inset 1px 0 0 rgb(255 255 255 / 0.06),
+    inset 0 -2px 0 rgb(0 0 0 / 0.55),
+    0 14px 40px rgb(0 0 0 / 0.75);
 }
-/* Rack screws in the ears */
+
+/* Cross-head screws, countersunk, each at its own angle */
 .screw {
   position: absolute;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #c9ced6, #6b7079 60%, #3a3d43);
-  box-shadow: 0 1px 1px rgb(0 0 0 / 0.8), inset 0 -1px 1px rgb(0 0 0 / 0.4);
+  background: radial-gradient(circle at 35% 30%, #dfe3e9, #868b94 45%, #3c3f45 80%);
+  box-shadow:
+    0 0 0 2px #17181b,
+    0 0 0 3px rgb(255 255 255 / 0.07),
+    0 1px 2px rgb(0 0 0 / 0.8);
 }
+.screw::before,
 .screw::after {
   content: "";
   position: absolute;
-  left: 2px;
-  right: 2px;
-  top: 6px;
+  left: 3px;
+  right: 3px;
+  top: 7px;
   height: 2px;
-  background: #2a2c30;
-  transform: rotate(35deg);
+  border-radius: 1px;
+  background: #26282c;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.3);
+  transform: rotate(var(--turn));
 }
-.screw.tl { left: 13px; top: 14px; }
-.screw.tr { right: 13px; top: 14px; }
-.screw.bl { left: 13px; bottom: 14px; }
-.screw.br { right: 13px; bottom: 14px; }
+.screw::after {
+  transform: rotate(calc(var(--turn) + 90deg));
+}
+.screw.tl { left: 14px; top: 14px; }
+.screw.tr { right: 14px; top: 14px; }
+.screw.bl { left: 14px; bottom: 14px; }
+.screw.br { right: 14px; bottom: 14px; }
 
-.engrave {
+/* Screen-printed legends on the faceplate */
+.print {
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
   font-size: 12px;
-  color: #9aa1ab;
-  text-shadow: 0 1px 0 rgb(255 255 255 / 0.08), 0 -1px 0 rgb(0 0 0 / 0.7);
+  color: #a8afb9;
+  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.6);
 }
-.engrave small {
+.print small {
   font-size: 10px;
   color: #6c727b;
 }
-.engrave.tiny {
+.print.tiny {
   font-size: 9px;
+  letter-spacing: 0.18em;
+}
+/* An engraved line: a dark cut with a lit lower lip */
+.groove {
+  height: 2px;
+  border-top: 1px solid rgb(0 0 0 / 0.6);
+  border-bottom: 1px solid rgb(255 255 255 / 0.07);
 }
 
 .face-head {
@@ -178,90 +255,188 @@ export default defineComponent({
   align-items: center;
   gap: 16px;
 }
+/* LCD: recessed glass, a fine pixel grid, unlit segments faintly visible, glare across the top */
 .lcd {
+  position: relative;
+  overflow: hidden;
   border-radius: 3px;
   background:
-    repeating-linear-gradient(0deg, rgb(0 0 0 / 0.18) 0 1px, transparent 1px 3px),
+    linear-gradient(170deg, rgb(255 255 255 / 0.08), transparent 35%),
+    repeating-linear-gradient(0deg, rgb(0 0 0 / 0.22) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / 0.12) 0 1px, transparent 1px 3px),
     var(--lcd-bg);
   box-shadow:
-    inset 0 2px 6px rgb(0 0 0 / 0.9),
-    inset 0 0 0 1px rgb(0 0 0 / 0.8),
-    0 1px 0 rgb(255 255 255 / 0.1);
+    inset 0 2px 7px rgb(0 0 0 / 0.95),
+    inset 0 0 0 1px rgb(0 0 0 / 0.85),
+    0 1px 0 rgb(255 255 255 / 0.12);
 }
 .lcd-text {
+  position: relative;
   font-family: "VT323", monospace;
   color: var(--amber);
-  text-shadow: 0 0 6px rgb(255 160 40 / 0.7);
+  text-shadow: 0 0 6px rgb(255 160 40 / 0.75), 0 0 1px rgb(255 220 150 / 0.9);
   white-space: nowrap;
+}
+.ghost {
+  position: absolute;
+  left: 14px;
+  top: 4px;
+  font-family: "VT323", monospace;
+  color: rgb(255 180 58 / 0.06);
+  white-space: nowrap;
+  pointer-events: none;
 }
 .name-lcd {
   flex: 1;
   padding: 4px 14px;
   font-size: 26px;
-  overflow: hidden;
 }
 
-/* Keys: raised plastic with a bevel; they sink when pressed. */
+/*
+ * Keys. The button is the socket: a hole in the faceplate. The cap sits in it on its skirt
+ * (stacked shadows are the side wall), with a dished top lit from above. Pressing drops the
+ * cap by its travel and squashes the skirt; releasing springs it back a little slower.
+ */
 .key {
+  --travel: 4px;
+  --cap-top: #5a5f68;
+  --cap-bottom: #3a3e45;
+  --skirt: #24272c;
+  --skirt-dark: #17191c;
+  position: relative;
   display: inline-flex;
+  min-height: 46px;
+  padding: 3px 3px calc(3px + var(--travel));
+  border: 0;
+  border-radius: 7px;
+  background: var(--socket);
+  box-shadow:
+    inset 0 2px 4px rgb(0 0 0 / 0.95),
+    inset 0 -1px 0 rgb(255 255 255 / 0.04),
+    0 1px 0 rgb(255 255 255 / 0.09);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.cap {
+  flex: 1;
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 4px;
-  background: linear-gradient(180deg, #4a4f57, #33363c);
-  color: #e4e7ec;
-  font: 700 12px/1 "Space Grotesk Variable", sans-serif;
-  letter-spacing: 0.12em;
-  cursor: pointer;
+  border-radius: 5px;
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 30%, rgb(255 255 255 / 0.12), transparent 70%),
+    linear-gradient(180deg, var(--cap-top), var(--cap-bottom));
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.25),
-    inset 0 -2px 0 rgb(0 0 0 / 0.35),
-    0 3px 0 #141518,
-    0 4px 6px rgb(0 0 0 / 0.5);
+    inset 0 1px 0 rgb(255 255 255 / 0.38),
+    inset 0 -2px 3px rgb(0 0 0 / 0.25),
+    0 1px 0 var(--skirt),
+    0 2px 0 var(--skirt),
+    0 3px 0 var(--skirt-dark),
+    0 4px 0 var(--skirt-dark),
+    0 5px 5px rgb(0 0 0 / 0.55);
   transform: translateY(0);
+  transition:
+    transform 150ms cubic-bezier(0.3, 1.8, 0.5, 1),
+    box-shadow 150ms ease-out,
+    filter 120ms;
 }
-.key:active:not(:disabled) {
-  transform: translateY(3px);
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  font: 700 12px/1 "Space Grotesk Variable", sans-serif;
+  letter-spacing: 0.14em;
+  color: #e9ecf0;
+  /* printed on the cap: a hair of shadow under the ink */
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.45);
+}
+.key:hover .cap {
+  filter: brightness(1.08);
+}
+.key:active .cap,
+.key.down .cap {
+  transform: translateY(var(--travel));
   box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / 0.5),
-    0 0 0 #141518;
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    inset 0 -1px 2px rgb(0 0 0 / 0.3),
+    0 0 0 var(--skirt),
+    0 1px 1px rgb(0 0 0 / 0.6);
+  transition-duration: 35ms;
 }
-.key:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.key.small {
-  min-height: 34px;
-  font-size: 11px;
+.key:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 .glyph {
   font-size: 14px;
-}
-.key.lit {
-  background: linear-gradient(180deg, #ffcf6b, #f39a1e);
-  color: #2a1700;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.6),
-    inset 0 -2px 0 rgb(120 60 0 / 0.4),
-    0 3px 0 #7a4300,
-    0 0 18px rgb(255 160 40 / 0.35),
-    0 4px 6px rgb(0 0 0 / 0.5);
-}
-.lamp {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #fff6d8;
-  box-shadow: 0 0 8px #fff2b8;
 }
 kbd {
   font: 700 10px/1 monospace;
   padding: 2px 4px;
   border: 1px solid currentColor;
   border-radius: 2px;
+  opacity: 0.8;
+}
+
+/* Lit keys: a translucent amber cap over a lamp. Unarmed, the lamp is out and the cap is dim. */
+.key.lit {
+  --cap-top: #8a5a1a;
+  --cap-bottom: #5e3b0c;
+  --skirt: #4a2d07;
+  --skirt-dark: #321e04;
+}
+.key.lit .legend {
+  color: #ffd99a;
+}
+.key.lit:not(.send),
+.key.lit.armed {
+  --cap-top: #ffd27a;
+  --cap-bottom: #f29a1f;
+  --skirt: #a85f00;
+  --skirt-dark: #6e3e00;
+}
+.key.lit:not(.send) .cap,
+.key.lit.armed .cap {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.65),
+    inset 0 0 14px rgb(255 240 200 / 0.55),
+    0 1px 0 var(--skirt),
+    0 2px 0 var(--skirt),
+    0 3px 0 var(--skirt-dark),
+    0 4px 0 var(--skirt-dark),
+    0 5px 5px rgb(0 0 0 / 0.55),
+    0 0 22px rgb(255 160 40 / 0.35);
+}
+.key.lit:not(.send) .legend,
+.key.lit.armed .legend {
+  color: #2e1800;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.35);
+}
+.key.send:not(.armed) {
+  cursor: default;
+}
+.key.send:not(.armed):active .cap {
+  transform: translateY(1px);
+}
+.lamp {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #9a7a4a, #4a3210);
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.5);
+}
+.lamp.on {
+  background: radial-gradient(circle at 35% 30%, #ffffff, #fff1c4 40%, #ffc25a);
+  box-shadow: 0 0 8px #fff2b8, 0 0 16px rgb(255 190 80 / 0.7);
+}
+.key.tall {
+  min-height: 56px;
+}
+.key.tall .legend {
+  font-size: 14px;
 }
 
 .body {
@@ -271,118 +446,183 @@ kbd {
   gap: 16px;
 }
 .module {
-  width: 260px;
+  width: 270px;
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 14px;
-  border-radius: 4px;
-  background: linear-gradient(180deg, #30343a, #25282d);
+  border-radius: 5px;
+  background: linear-gradient(180deg, #32363c, #25282d);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
     inset 0 0 0 1px rgb(0 0 0 / 0.5),
-    0 2px 4px rgb(0 0 0 / 0.5);
+    0 2px 5px rgb(0 0 0 / 0.55);
 }
-.present {
-  min-height: 48px;
-  font-size: 14px;
+.module > .key {
+  width: 100%;
 }
+/* The QR window: a recessed bezel held by two small screws */
 .bezel {
-  padding: 10px;
-  border-radius: 4px;
-  background: #15171a;
-  box-shadow: inset 0 3px 8px rgb(0 0 0 / 0.9), 0 1px 0 rgb(255 255 255 / 0.08);
+  position: relative;
+  padding: 12px 22px;
+  border-radius: 5px;
+  background: #141619;
+  box-shadow: inset 0 3px 9px rgb(0 0 0 / 0.95), 0 1px 0 rgb(255 255 255 / 0.08);
 }
-.row {
+.bezel-screw {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #c9ced6, #5b6068 60%);
+}
+.bezel-screw.l { left: 7px; }
+.bezel-screw.r { right: 7px; }
+.pair {
   display: flex;
   gap: 8px;
 }
-.row .key {
+.pair .key {
   flex: 1;
 }
-.knob-row {
+
+/* Knobs: a knurled grip with a dished cap, in a ring of LEDs that light up to the value */
+.knobs {
   display: flex;
   justify-content: space-around;
-  padding-top: 6px;
 }
-.knob-wrap {
+.knob-unit {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
 }
+.dial {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  display: grid;
+  place-items: center;
+}
+.knob-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  /* the LED arc: 270° from bottom-left, lit up to the value */
+  background: conic-gradient(
+    from 225deg,
+    var(--amber) 0 calc(var(--p) * 270deg),
+    #3a2608 calc(var(--p) * 270deg) 270deg,
+    transparent 270deg
+  );
+  -webkit-mask: radial-gradient(circle, transparent 33px, #000 34px 37px, transparent 38px);
+  mask: radial-gradient(circle, transparent 33px, #000 34px 37px, transparent 38px);
+  filter: drop-shadow(0 0 3px rgb(255 160 40 / 0.6));
+}
 .knob {
   position: relative;
-  width: 56px;
-  height: 56px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  transform: rotate(var(--turn));
+  box-shadow: 0 5px 8px rgb(0 0 0 / 0.75), 0 0 0 1px #0e0f11;
+}
+.knurl {
+  position: absolute;
+  inset: 0;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 40% 30%, #5b616b, #23262b 70%);
-  box-shadow:
-    0 0 0 5px #1a1c20,
-    0 0 0 6px rgb(255 255 255 / 0.06),
-    0 4px 8px rgb(0 0 0 / 0.7),
-    inset 0 1px 1px rgb(255 255 255 / 0.25);
-  transform: rotate(var(--turn));
+    radial-gradient(circle at 40% 25%, rgb(255 255 255 / 0.25), transparent 60%),
+    repeating-conic-gradient(#202328 0 5deg, #3d4148 5deg 10deg);
 }
-.knob i {
+.knob-cap {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 40%, #50555e, #2c2f35 70%);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.3), inset 0 -2px 3px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.6);
+}
+.knob-cap i {
   position: absolute;
   left: 50%;
-  top: 6px;
+  top: 3px;
   width: 3px;
-  height: 14px;
+  height: 12px;
   margin-left: -1.5px;
   border-radius: 2px;
-  background: var(--amber);
-  box-shadow: 0 0 6px var(--amber);
+  background: #fff3d6;
+  box-shadow: 0 0 4px var(--amber);
+}
+.mini-lcd {
+  padding: 0 8px;
+  border-radius: 2px;
+  background: var(--lcd-bg);
+  box-shadow: inset 0 1px 4px rgb(0 0 0 / 0.95), 0 1px 0 rgb(255 255 255 / 0.08);
+  font-size: 18px;
+  line-height: 20px;
 }
 .spacer {
   flex: 1;
 }
-.key.wide {
-  width: 100%;
-}
 
-/* The screen: a recessed frame, glass over a circuit board */
+/* The screen: a deep frame, glass over the circuit board, glare across the glass */
 .screen-frame {
+  position: relative;
   flex: 1;
   min-width: 0;
   padding: 10px;
-  border-radius: 6px;
-  background: #121316;
-  box-shadow: inset 0 4px 12px rgb(0 0 0 / 0.95), 0 1px 0 rgb(255 255 255 / 0.08);
+  border-radius: 7px;
+  background: linear-gradient(180deg, #0e0f11, #17191c);
+  box-shadow:
+    inset 0 5px 14px rgb(0 0 0 / 0.95),
+    inset 0 -1px 0 rgb(255 255 255 / 0.06),
+    0 1px 0 rgb(255 255 255 / 0.1);
+}
+.glare {
+  position: absolute;
+  inset: 10px;
+  border-radius: 3px;
+  pointer-events: none;
+  background: linear-gradient(165deg, rgb(255 255 255 / 0.07) 0%, rgb(255 255 255 / 0.02) 25%, transparent 26%);
 }
 .screen {
   height: 100%;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 20px max(20px, calc((100% - 720px) / 2));
+  gap: 20px;
+  padding: 22px max(22px, calc((100% - 720px) / 2));
   border-radius: 3px;
   background:
-    linear-gradient(160deg, rgb(255 255 255 / 0.05), transparent 40%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' fill='none' stroke='%2321452e' stroke-width='1.4'%3E%3Cpath d='M0 24h40l16 16h40M160 24h-24l-12 12M60 0v14M60 160v-40l12-12h30M0 120h24l20 20h50l10 10v10M104 0v6M160 120h-20'/%3E%3Ccircle cx='99' cy='40' r='3'/%3E%3Ccircle cx='121' cy='39' r='3'/%3E%3Ccircle cx='105' cy='108' r='3'/%3E%3Crect x='16' y='64' width='26' height='16'/%3E%3C/svg%3E"),
-    #0c1a12;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' fill='none' stroke='%23224a31' stroke-width='1.4'%3E%3Cpath d='M0 24h40l16 16h40M160 24h-24l-12 12M60 0v14M60 160v-40l12-12h30M0 120h24l20 20h50l10 10v10M104 0v6M160 120h-20'/%3E%3Ccircle cx='99' cy='40' r='3'/%3E%3Ccircle cx='121' cy='39' r='3'/%3E%3Ccircle cx='105' cy='108' r='3'/%3E%3Crect x='16' y='64' width='26' height='16'/%3E%3C/svg%3E"),
+    #0b1911;
+  box-shadow: inset 0 0 40px rgb(0 0 0 / 0.7);
 }
 .plate {
   position: relative;
-  padding: 14px 18px;
-  border-radius: 4px;
-  background: linear-gradient(180deg, #3b3f46, #2c2f35);
+  flex: none;
+  padding: 16px 20px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #3d4148, #2b2e34);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.15),
+    inset 0 1px 0 rgb(255 255 255 / 0.17),
     inset 0 -1px 0 rgb(0 0 0 / 0.5),
-    0 6px 14px rgb(0 0 0 / 0.6);
+    0 1px 0 #1a1c1f,
+    0 2px 0 #16181b,
+    0 8px 16px rgb(0 0 0 / 0.65);
 }
 .rivet {
   position: absolute;
-  top: 8px;
+  top: 7px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #aab0b9, #444850);
+  background: radial-gradient(circle at 35% 30%, #d3d8df, #4a4e56);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.7);
 }
 .rivet.l { left: 7px; }
 .rivet.r { right: 7px; }
@@ -390,9 +630,9 @@ kbd {
   margin: 0;
   padding: 12px 14px;
   border-radius: 3px;
-  background: #16181b;
+  background: #15171a;
   color: #e9ecf1;
-  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.85);
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.9), 0 1px 0 rgb(255 255 255 / 0.07);
   font-size: 15px;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -418,54 +658,80 @@ kbd {
   background: #c33;
   color: #fff;
   font: 700 10px/1 monospace;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
 }
-.copy {
+.key.mini {
+  --travel: 2px;
   position: absolute;
   right: 26px;
   top: 22px;
-  min-height: 26px;
+  min-height: 30px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.key.mini .legend {
   padding: 0 10px;
   font-size: 10px;
-  opacity: 0;
 }
-.plate:hover .copy,
-.plate:focus-within .copy {
+.plate:hover .key.mini,
+.plate:focus-within .key.mini {
   opacity: 1;
+}
+@media (hover: none) {
+  .key.mini {
+    opacity: 1;
+  }
 }
 
 .deck {
   display: flex;
-  gap: 10px;
+  align-items: stretch;
+  gap: 12px;
   padding: 10px;
-  border-radius: 4px;
-  background: linear-gradient(180deg, #2a2d32, #202226);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2px 4px rgb(0 0 0 / 0.5);
+  border-radius: 5px;
+  background: linear-gradient(180deg, #2b2e33, #1f2125);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 2px 5px rgb(0 0 0 / 0.55);
 }
 .key.square {
-  width: 46px;
-  font-size: 20px;
-  padding: 0;
+  width: 54px;
 }
+.legend.plus {
+  padding: 0;
+  font-size: 22px;
+  letter-spacing: 0;
+}
+/* The input: a slot cut into the deck, with a lip */
 .slot {
   flex: 1;
-  border-radius: 3px;
-  background: #121316;
-  box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.9), 0 1px 0 rgb(255 255 255 / 0.08);
+  border-radius: 4px;
+  background: #111214;
+  box-shadow:
+    inset 0 3px 7px rgb(0 0 0 / 0.95),
+    inset 0 0 0 1px rgb(0 0 0 / 0.9),
+    0 1px 0 rgb(255 255 255 / 0.09);
 }
 .slot input {
   width: 100%;
   height: 100%;
-  min-height: 46px;
-  padding: 0 14px;
+  min-height: 50px;
+  padding: 0 16px;
   border: 0;
   background: transparent;
   color: #eef0f3;
+  caret-color: var(--amber);
   font: 16px "Google Sans Flex Variable", system-ui, sans-serif;
   outline: none;
 }
-.send {
-  min-width: 120px;
-  min-height: 46px;
+.slot:focus-within {
+  box-shadow:
+    inset 0 3px 7px rgb(0 0 0 / 0.95),
+    inset 0 0 0 1px rgb(255 180 58 / 0.45),
+    0 1px 0 rgb(255 255 255 / 0.09);
+}
+.key.send {
+  min-width: 140px;
+}
+.key.send .legend {
   font-size: 14px;
 }
 
@@ -482,15 +748,26 @@ kbd {
 .right {
   margin-left: auto;
 }
-.led {
-  width: 10px;
-  height: 10px;
+/* An LED under a domed lens: colour inside, a specular dot on top */
+.dome {
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: #3dff6e;
-  box-shadow: 0 0 8px #3dff6e, inset 0 -1px 2px rgb(0 0 0 / 0.4);
+  background:
+    radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.9) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 50% 55%, #7dff9c, #1fbf4a 60%, #0d5a22);
+  box-shadow: 0 0 10px #3dff6e, 0 0 0 2px #0c0d0f;
 }
-.led.reconnecting {
-  background: #ff3b3b;
-  box-shadow: 0 0 8px #ff3b3b;
+.dome.reconnecting {
+  background:
+    radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.9) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 50% 55%, #ff8a8a, #d42020 60%, #5a0d0d);
+  box-shadow: 0 0 10px #ff3b3b, 0 0 0 2px #0c0d0f;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cap {
+    transition: none;
+  }
 }
 </style>
