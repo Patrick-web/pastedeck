@@ -18,6 +18,13 @@ describe("Pairing", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it("draws the QR as a chip labelled with how it joins", async () => {
+		const wrapper = mount(Pairing, { props: { code: "maple-river-tiger-cloud" } });
+		await flushPromises();
+
+		expect(wrapper.find("[data-test=pair-qr] [data-test=qr-silk]").text()).toBe("JOIN · 4 WORDS");
+	});
+
 	it("copies the words", async () => {
 		const writeText = vi.fn().mockResolvedValue(undefined);
 		vi.stubGlobal("navigator", { clipboard: { writeText } });

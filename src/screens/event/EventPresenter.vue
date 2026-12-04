@@ -1,10 +1,19 @@
 <template>
   <div ref="root" class="presenter" :class="{ idle }" :style="colours" data-test="presenter" tabindex="-1" @mousemove="wake">
-    <div v-if="!gone" class="qr-wrap">
-      <PQr :value="attendeeLink" label="QR code for this event's link" level="L" />
+    <div v-if="!gone" ref="qr" class="qr-wrap">
+      <PQr :value="attendeeLink" label="QR code for this event's link" level="L" crop />
     </div>
 
-    <div class="side" :class="{ wide: gone }">
+    <!-- Board detail 30: traces from the QR chip's pins to the count and the latest post. -->
+    <svg v-if="!gone && traces.length" class="wires" :width="box.w" :height="box.h" aria-hidden="true" data-test="presenter-wires">
+      <g v-for="t in traces" :key="t.key">
+        <polyline class="wire" :points="polyline(t.points)" :stroke-width="box.stroke" />
+        <rect class="via" :x="t.via.x - box.via / 2" :y="t.via.y - box.via / 2" :width="box.via" :height="box.via" />
+        <rect class="via-hole" :x="t.via.x - box.via / 6" :y="t.via.y - box.via / 6" :width="box.via / 3" :height="box.via / 3" />
+      </g>
+    </svg>
+
+    <div ref="side" class="side" :class="{ wide: gone }">
       <h1 class="cta" data-test="presenter-cta">{{ gone ? "Event ended" : "Scan to get everything I share" }}</h1>
       <p v-if="!gone" class="addr" data-test="presenter-host">{{ hostName }}</p>
 
@@ -12,18 +21,18 @@
         <EventStage variant="projector" centre-label="Host" :phase="phase" :attendees="attendees" :capacity="capacity" :kept="kept" :live-files="liveFiles" />
       </div>
 
-      <div v-if="!gone" class="count-row">
+      <div v-if="!gone" ref="count" class="count-row">
         <Transition name="xf">
           <p v-if="reconnecting" key="re" class="count waiting" data-test="presenter-count">Reconnecting…</p>
           <p v-else :key="`n${count}`" class="count" data-test="presenter-count">
-            <span v-if="phase === 'live'" class="dot-live" aria-hidden="true"></span><b>{{ count }}</b> connected
+            <span v-if="phase === 'live'" class="dot-live" aria-hidden="true"></span><b>{{ count }}</b> <span class="count-word">connected</span>
           </p>
         </Transition>
         <p v-if="phase === 'live' && count >= capacity" class="full">Full</p>
         <p v-if="phase === 'ended' && expiresAt" class="ended-line">Ended · deleted {{ deletedAt }}</p>
       </div>
 
-      <div v-if="!gone" class="latest-row">
+      <div v-if="!gone" ref="latest" class="latest-row">
         <Transition name="xf">
           <p :key="latest?.id ?? 'none'" class="latest" data-test="presenter-latest">
             <template v-if="latest">
@@ -52,6 +61,7 @@ import type { TimelineEntry } from "../../timeline/types";
 import EventStage from "./EventStage.vue";
 import { SecondThrottle } from "./throttle";
 import { ago, pasteIcon, postTitle } from "./wording";
+import { polyline, wire, type Pt, type Trace } from "../../ui/qr/traces";
 
 /**
  * The projected view. Nothing private: no host link, composer, usage, controls or notices.
@@ -81,7 +91,10 @@ export default defineComponent({
       hint: true,
       idle: false,
       dark: false,
-      timers: { hint: 0, idle: 0, tick: 0 } as Record<"hint" | "idle" | "tick", ReturnType<typeof setTimeout> | 0>,
+      timers: { hint: 0, idle: 0, tick: 0, settle: 0 } as Record<"hint" | "idle" | "tick" | "settle", ReturnType<typeof setTimeout> | 0>,
+      traces: [] as Trace[],
+      box: { w: 0, h: 0, stroke: 2, via: 10 },
+      resize: null as ResizeObserver | null,
     };
   },
   computed: {
@@ -108,6 +121,10 @@ export default defineComponent({
     attendees(n: number) {
       this.throttle?.push(n);
     },
+    gone: "rewire",
+    count: "rewire",
+    reconnecting: "rewire",
+    "latest.id": "rewire",
   },
   created() {
     this.throttle = new SecondThrottle((n) => (this.count = n));
@@ -117,17 +134,54 @@ export default defineComponent({
     this.timers.tick = setInterval(() => (this.now = Date.now()), 15_000);
     (this.$refs.root as HTMLElement).focus({ preventScroll: true });
     addEventListener("keydown", this.onKey);
+    if (typeof ResizeObserver !== "undefined") {
+      this.resize = new ResizeObserver(() => this.measure());
+      for (const ref of ["root", "side"]) this.resize.observe(this.$refs[ref] as HTMLElement);
+    }
+    this.rewire();
   },
   beforeUnmount() {
     this.throttle?.stop();
     for (const t of Object.values(this.timers)) if (t) clearTimeout(t);
     removeEventListener("keydown", this.onKey);
+    this.resize?.disconnect();
     if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   },
   methods: {
     ago,
     pasteIcon,
     postTitle,
+    polyline,
+    /** Measure once the DOM settles, and again once the crossfade has ended. */
+    rewire() {
+      void this.$nextTick(() => this.measure());
+      if (this.timers.settle) clearTimeout(this.timers.settle);
+      this.timers.settle = setTimeout(() => this.measure(), 300);
+    },
+    /** Board detail 30: a trace from a free pin of the QR chip to each row. */
+    measure() {
+      const root = this.$refs.root as HTMLElement | undefined;
+      const qr = this.$refs.qr as HTMLElement | undefined;
+      if (this.gone || !root || !qr) {
+        this.traces = [];
+        return;
+      }
+      const o = root.getBoundingClientRect();
+      const pins = (side: "r" | "b"): Pt[] =>
+        [...qr.querySelectorAll<HTMLElement>(`.qc-pins.${side} i`)].map((el) => {
+          const r = el.getBoundingClientRect();
+          return side === "r" ? { x: r.right - o.left, y: r.top + r.height / 2 - o.top } : { x: r.left + r.width / 2 - o.left, y: r.bottom - o.top };
+        });
+      this.box = { w: o.width, h: o.height, stroke: Math.max(2, o.height * 0.004), via: Math.max(8, o.height * 0.018) };
+      const targets = (["count", "latest"] as const).flatMap((key) => {
+        const row = this.$refs[key] as HTMLElement | undefined;
+        const line = row?.firstElementChild;
+        if (!row || !line) return [];
+        const r = line.getBoundingClientRect();
+        return [{ key, x: row.getBoundingClientRect().left - o.left - this.box.via * 1.2, y: r.top + r.height / 2 - o.top }];
+      });
+      this.traces = wire(pins("r"), pins("b"), targets, this.box.via);
+    },
     /** The hint shows for 5 s on open and on mouse move; the cursor hides after 3 s still. */
     wake() {
       this.hint = true;
@@ -177,13 +231,35 @@ export default defineComponent({
 .presenter.idle {
   cursor: none;
 }
+/* The white well stays 64cqh; the chip's pins and label sit in its own padding (8% a
+   side), so the slot is wider than the well. */
 .qr-wrap {
   flex: none;
-  width: 64cqh;
-  height: 64cqh;
+  width: calc(64cqh / 0.84);
+  margin-right: -2cqh;
 }
-.qr-wrap :deep(.qr) {
-  width: 100%;
+.wires {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.wire {
+  fill: none;
+  stroke: var(--pd-color-border-strong);
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+.via {
+  fill: var(--pd-color-text);
+}
+.via-hole {
+  fill: var(--pd-color-bg);
+}
+.count-word,
+.latest-label {
+  font-family: var(--pd-font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 .side {
   flex: 1;
@@ -328,5 +404,12 @@ export default defineComponent({
 .xf-enter-from,
 .xf-leave-to {
   opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .xf-enter-active,
+  .xf-leave-active,
+  .hint {
+    transition: none;
+  }
 }
 </style>

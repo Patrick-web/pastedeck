@@ -1,6 +1,6 @@
 <template>
   <section class="pairing" :class="{ small }" data-test="pairing" aria-labelledby="pair-title">
-    <PQr class="qr" data-test="pair-qr" :value="link" :label="`QR code to join ${words.join(' ')}`" />
+    <PQr class="qr-slot" data-test="pair-qr" :value="link" :label="`QR code to join ${words.join(' ')}`" />
     <div class="text">
       <h2 id="pair-title">Add a device</h2>
       <p class="hint">Scan, or type:</p>
@@ -88,12 +88,13 @@ export default defineComponent({
   margin: auto;
   max-width: 520px;
 }
-.qr {
-  width: min(200px, 56vw);
-  border: 1px solid var(--pd-color-border);
+/* The chip holds its pins and label inside this slot; the white well is 84% of it. */
+.qr-slot {
+  width: min(240px, 66vw);
+  flex: none;
 }
-.small .qr {
-  width: min(168px, 48vw);
+.small .qr-slot {
+  width: min(200px, 56vw);
 }
 h2 {
   margin: 0 0 2px;
@@ -106,6 +107,7 @@ h2 {
   color: var(--pd-color-text-secondary);
   font-size: var(--pd-type-footnote-size, 13px);
 }
+/* Board detail 18: the four words as part numbers, one inverse box each. */
 .words {
   display: flex;
   flex-wrap: wrap;
@@ -113,13 +115,15 @@ h2 {
   gap: 6px;
   margin: 12px 0;
   font-family: var(--pd-font-display);
-  font-size: calc(var(--pd-type-title-size, 22px) * 1.05);
-  font-weight: 650;
+  font-size: calc(var(--pd-type-title-size, 22px) * 0.85);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .words span {
-  padding: 4px 10px;
-  background: var(--pd-color-surface-sunken);
-  border: 1px solid var(--pd-color-border);
+  padding: 4px 8px;
+  background: var(--pd-color-surface-inverse);
+  color: var(--pd-color-on-inverse);
 }
 .waiting {
   display: inline-flex;
