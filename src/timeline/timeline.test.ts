@@ -112,6 +112,13 @@ describe("your own pastes", () => {
 		expect(timeline.items[0]?.delivery).toBeUndefined();
 	});
 
+	it("keep a file's batch while it arrives", () => {
+		const { timeline } = setup();
+		const batch = crypto.randomUUID();
+		timeline.trackArrival({ id: "f", from: "zz", name: "a.pdf", size: 10, received: 3, done: false, failed: false, batch });
+		expect(timeline.arrivals[0]).toMatchObject({ batch });
+	});
+
 	it("say why a file stopped arriving", () => {
 		const { timeline } = setup();
 		timeline.trackArrival({ id: "f", from: "zz", name: "a.pdf", size: 10, received: 3, done: false, failed: true, reason: "cancelled" });

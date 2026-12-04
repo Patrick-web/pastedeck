@@ -58,6 +58,13 @@ describe("parseControl", () => {
 		expect(parse({ id: ID, type: "refused" })).toBeNull();
 	});
 
+	it("carries a file's batch id, if it is a UUID", () => {
+		const meta = { id: ID, type: "file-meta", kind: "file", name: "a", mime: "x/y", size: 1, chunks: 1 };
+		const batch = crypto.randomUUID();
+		expect(parse({ ...meta, batch })).toEqual({ ...meta, batch });
+		expect(parse({ ...meta, batch: "nope" })).toBeNull();
+	});
+
 	it("drops unknown fields", () => {
 		expect(parse({ id: ID, type: "file-end", file_url: "https://evil.example" })).toEqual({ id: ID, type: "file-end" });
 	});

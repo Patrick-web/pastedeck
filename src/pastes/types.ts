@@ -26,6 +26,8 @@ export interface FilePaste extends PasteBase {
 	/** Size in bytes. */
 	file_size: number;
 	file_buffer: ArrayBuffer;
+	/** Files sent together share this id (a UUID), so they can be shown as one group. */
+	batch_id?: string;
 }
 
 /** A paste as sent between clients. */

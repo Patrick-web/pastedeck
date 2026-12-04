@@ -1,6 +1,6 @@
 import { available, MAX_STRIKES, newRateState, spend } from "./rateLimit";
 import { CLOSE_REPLACED } from "../shared/closeCodes";
-import { type ClientMessage, type IceServer, parseClientMessage, type PeerInfo, type ServerMessage } from "../shared/signaling";
+import { type ClientMessage, type DeviceKind, type IceServer, parseClientMessage, type PeerInfo, type ServerMessage } from "../shared/signaling";
 
 /** The most devices that can be in one room. */
 export const MAX_PEERS = 8;
@@ -15,6 +15,7 @@ export { RATE_LIMIT_BURST, RATE_LIMIT_PER_SECOND } from "./rateLimit";
 export interface ConnectionState {
 	joined: boolean;
 	name: string;
+	kind?: DeviceKind;
 	/** Messages left in the rate-limit budget. */
 	tokens: number;
 	/** When `tokens` was last topped up, in ms. */
@@ -64,7 +65,7 @@ export function onMessage(sender: Connection, raw: string, room: Connection[], n
 	const message: ClientMessage = parsed.message;
 
 	if (message.type === "join") {
-		join(sender, message.name, room, extras);
+		join(sender, message.name, message.kind, room, extras);
 		return;
 	}
 	if (!sender.state.joined) {
@@ -82,6 +83,10 @@ export function onMessage(sender: Connection, raw: string, room: Connection[], n
 			target.send({ type: "signal", from: sender.peerId, data: message.data });
 			return;
 		}
+		case "rename":
+			sender.state = { ...sender.state, name: message.name };
+			broadcast(room, sender, { type: "peer-renamed", id: sender.peerId, name: message.name });
+			return;
 	}
 }
 
@@ -119,7 +124,13 @@ function takeToken(sender: Connection, now: number): boolean {
 	return allowed;
 }
 
-function join(sender: Connection, name: string, room: Connection[], { iceServers = null, deviceId }: JoinExtras) {
+function join(
+	sender: Connection,
+	name: string,
+	kind: DeviceKind | undefined,
+	room: Connection[],
+	{ iceServers = null, deviceId }: JoinExtras,
+) {
 	if (sender.state.joined) {
 		sender.send({ type: "error", error: "already-joined" });
 		return;
@@ -140,7 +151,7 @@ function join(sender: Connection, name: string, room: Connection[], { iceServers
 		}
 		sender.peerId = deviceId;
 	}
-	sender.state = { ...sender.state, joined: true, name };
+	sender.state = { ...sender.state, joined: true, name, ...(kind ? { kind } : {}) };
 	sender.send({ type: "welcome", id: sender.peerId, peers: peers.map(info), ...(iceServers ? { iceServers } : {}) });
 	broadcast(room, sender, { type: "peer-joined", peer: info(sender) });
 }
@@ -155,5 +166,5 @@ function broadcast(room: Connection[], from: Connection, message: ServerMessage)
 }
 
 function info(conn: Connection): PeerInfo {
-	return { id: conn.peerId, name: conn.state.name };
+	return { id: conn.peerId, name: conn.state.name, ...(conn.state.kind ? { kind: conn.state.kind } : {}) };
 }

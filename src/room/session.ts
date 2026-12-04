@@ -3,6 +3,8 @@ import type { Paste, PasteChannel } from "../pastes/types";
 import type { IncomingProgress } from "../transfer/receive";
 import { createRoomConnection, type RoomSocket, type RoomState } from "./connection";
 import { type DeviceIdentity, storedDevice } from "./deviceKey";
+import { guessDeviceKind } from "./device";
+import type { DeviceKind } from "../../shared/signaling";
 import { createPeerMesh, type PeerConnectionLike } from "./mesh";
 
 export interface RoomSessionState {
@@ -18,6 +20,8 @@ export interface RoomSession extends PasteChannel {
 	readonly state: RoomSessionState;
 	/** While reconnecting or refused: try to reach the room again now. */
 	retryNow(): void;
+	/** Change this device's name in the room, without leaving it. */
+	rename(name: string): void;
 	close(): void;
 }
 
@@ -26,6 +30,8 @@ export interface RoomSessionOptions {
 	name: string;
 	/** This device's key; by default one kept for this browser tab. */
 	device?: DeviceIdentity;
+	/** What kind of device this is; by default guessed from the browser. */
+	kind?: DeviceKind;
 	/** Largest incoming file accepted, in bytes. */
 	maxBytes: number;
 	/**
@@ -56,6 +62,7 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		url: options.url,
 		name: options.name,
 		device: options.device ?? storedDevice(),
+		kind: options.kind ?? guessDeviceKind(globalThis.navigator?.userAgent ?? ""),
 		openSocket: options.openSocket,
 		onSignal: (from, data) => mesh.handleSignal(from, data),
 		onPeers: (selfId, peers) => mesh.update(selfId, peers),
@@ -84,6 +91,9 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		},
 		cancel(id, peerId) {
 			mesh.cancel(id, peerId);
+		},
+		rename(name) {
+			room.rename(name);
 		},
 		retryNow() {
 			room.retryNow();

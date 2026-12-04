@@ -4,6 +4,7 @@ const TEXT_TYPES: ReadonlySet<unknown> = new Set<TextPasteType>(["text", "code"]
 const FILE_TYPES: ReadonlySet<unknown> = new Set<FilePasteType>(["image", "file"]);
 const MAX_ID_LENGTH = 100;
 const MAX_NAME_LENGTH = 255;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * Check a paste that arrived from another client and return a clean copy,
@@ -45,6 +46,7 @@ export function readIncomingPaste(raw: unknown, { maxBytes }: { maxBytes: number
 			file_size: buffer.byteLength,
 			file_buffer: buffer,
 			live_paste: true,
+			...(typeof raw.batch_id === "string" && UUID.test(raw.batch_id) ? { batch_id: raw.batch_id } : {}),
 		};
 	}
 
