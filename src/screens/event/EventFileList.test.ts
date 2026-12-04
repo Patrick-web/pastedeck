@@ -32,7 +32,7 @@ describe("EventFileList", () => {
 
 		expect(downloading?.find("[data-test=download-file]").exists()).toBe(false);
 		expect(downloading?.text()).toMatch(/25%/);
-		expect(downloading?.text()).toMatch(/downloading 25%/i);
+		expect(downloading?.text()).toMatch(/saving 25%/i);
 		expect(downloading?.findAll(".meter span.on")).toHaveLength(5);
 		expect(failed?.find("[data-test=download-file]").text()).toMatch(/try again/i);
 	});

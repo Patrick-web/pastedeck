@@ -8,16 +8,16 @@
           <span class="pd-num">{{ formatBytes(f.size) }}</span>
           <template v-if="f.status === 'missed'"> · Shared live, not kept</template>
           <template v-else-if="f.live && f.status === 'failed'"> · Didn't arrive</template>
-          <template v-else-if="f.status === 'failed'"> · Download stopped</template>
-          <template v-else-if="f.status === 'downloading'"> · {{ f.live ? "Receiving" : "Downloading" }} {{ percent(f) }}</template>
+          <template v-else-if="f.status === 'failed'"> · Save stopped</template>
+          <template v-else-if="f.status === 'downloading'"> · {{ f.live ? "Receiving" : "Saving" }} {{ percent(f) }}</template>
         </span>
-        <span v-if="f.status === 'downloading'" class="meter" role="progressbar" :aria-label="`Downloading ${f.name}`"
+        <span v-if="f.status === 'downloading'" class="meter" role="progressbar" :aria-label="`Saving ${f.name}`"
           aria-valuemin="0" :aria-valuemax="f.size" :aria-valuenow="f.received" :aria-valuetext="`${formatBytes(f.received)} of ${formatBytes(f.size)}`">
           <span v-for="n in CELLS" :key="n" :class="{ on: n <= lit(f) }"></span>
         </span>
       </span>
       <button v-if="canDownload(f)" type="button" class="btn" data-test="download-file" @click="$emit('download', f.id)">
-        <PIcon name="save" :size="16" />{{ f.status === "failed" ? "Try again" : "Download" }}<span class="sr-only"> {{ f.name }}, {{ formatBytes(f.size) }}</span>
+        <PIcon name="save" :size="16" />{{ f.status === "failed" ? "Try again" : "Save" }}<span class="sr-only"> {{ f.name }}, {{ formatBytes(f.size) }}</span>
       </button>
     </li>
   </ul>
@@ -30,7 +30,7 @@ import PIcon from "../../ui/PIcon.vue";
 import { formatBytes } from "../../utils/index";
 import { meterCells, METER_CELLS } from "./wording";
 
-/** Files posted to an event that this device hasn't downloaded yet. Download, progress in counted steps, or why not. */
+/** Files posted to an event that this device hasn't saved yet. Save, progress in counted steps, or why not. */
 export default defineComponent({
   components: { PIcon },
   props: {
