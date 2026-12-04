@@ -13,7 +13,7 @@
     <template v-else>
       <component :is="expanded ? 'aside' : 'header'" class="top" :aria-label="expanded ? 'Event' : undefined">
         <div class="title-row">
-          <h1 class="pd-caps">Event</h1>
+          <h1 class="pd-caps" data-test="event-title">{{ title }}</h1>
           <div class="actions">
             <button type="button" class="icon-btn" aria-label="Settings" data-test="settings" @click="$emit('settings')"><PIcon name="settings" :size="20" /></button>
             <div class="menu-wrap">
@@ -83,7 +83,6 @@ import { defineComponent, type PropType } from "vue";
 import PasteCard from "../../ui/PasteCard.vue";
 import PIcon from "../../ui/PIcon.vue";
 import type { EventConnectionState } from "../../events/connection";
-import type { EventLink } from "../../events/links";
 import type { EventSession } from "../../events/session";
 import { planLimits, type PlanLimits } from "../../../shared/plans";
 import type { Timeline } from "../../timeline/timeline";
@@ -94,7 +93,8 @@ import CountFade from "./CountFade.vue";
 import { eventLed, ledRest } from "./eventLed";
 import EventFileList from "./EventFileList.vue";
 import EventStage from "./EventStage.vue";
-import { expiryLine, isDeleted, pasteIcon, reportHref } from "./wording";
+import { eventTitle, expiryLine, isDeleted, pasteIcon, reportHref } from "./wording";
+import { eventRoute, type EventLink } from "../../events/links";
 
 /** History arrives in a burst after joining: posts within this long of the last one aren't "new". */
 const HISTORY_QUIET_MS = 1500;
@@ -151,8 +151,13 @@ export default defineComponent({
     expiry(): { text: string; urgent: boolean } | null {
       return expiryLine(this.state, this.limits, this.now);
     },
+    /** A named event's name as words, or "Event". */
+    title(): string {
+      return eventTitle(this.link);
+    },
     report(): string {
-      return reportHref(this.reportEmail, this.link.eventId);
+      // The route ("n/<id>" for a named event) is what the admin takedown path takes.
+      return reportHref(this.reportEmail, eventRoute(this.link));
     },
     viewingUrl(): string {
       const p = this.viewing?.paste;

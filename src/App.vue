@@ -1,6 +1,6 @@
 <template>
   <div class="app">
-    <RoomPicker v-if="!roomCode && !event" :host-error="hostError" :hosting="hosting" :last-room="lastRoom" @join="joinRoom"
+    <RoomPicker v-if="!roomCode && !event && !openingEvent" :host-error="hostError" :hosting="hosting" :last-room="lastRoom" @join="joinRoom"
       @host-event="hostEvent" @settings="showSettings = true" />
     <EventScreen v-else-if="event" :link="event.link" :session="event.session" :timeline="timeline" :origin="origin"
       :report-email="reportEmail" @leave="leaveRoom" @settings="showSettings = true" />
@@ -21,7 +21,7 @@ import { loadPublicConfig } from "./events/config";
 import { turnstileToken } from "./events/turnstile";
 import { createEventSession, type EventSession } from "./events/session";
 import { createEvent } from "./events/create";
-import { eventFromHash, eventLink, eventSocketUrl, type EventLink } from "./events/links";
+import { eventLink, eventRoute, eventSocketUrl, isEventHash, resolveEventLink, type EventLink } from "./events/links";
 import { readIncomingPaste } from "./pastes/incoming";
 import { MAX_KEPT_PASTES, MAX_SEND_BYTES } from "./pastes/limits";
 import { createRoomSession, type RoomSession } from "./room/session";
@@ -46,6 +46,8 @@ export default defineComponent({
       session: null as RoomSession | null,
       /** The event open now (event mode), if any. */
       event: null as { link: EventLink; session: EventSession } | null,
+      /** An event link is being read (a name link's key takes a moment to work out). */
+      openingEvent: false,
       hosting: false,
       hostError: "",
       /** Where event reports go (from the Worker's public config). */
@@ -91,8 +93,8 @@ export default defineComponent({
       history.pushState(null, "", location.pathname + location.search);
       this.openRoomFromLink();
     },
-    /** Create an event and open it as its host. */
-    async hostEvent() {
+    /** Create an event (named, when the picker gives a name) and open it as its host. */
+    async hostEvent(name?: string) {
       this.hosting = true;
       this.hostError = "";
       // The server asks for a bot check when it has a Turnstile site key.
@@ -103,8 +105,12 @@ export default defineComponent({
         this.hostError = "Bot check failed. Try again.";
         return;
       }
-      const link = await createEvent(undefined, token ?? undefined);
+      const link = await createEvent(undefined, token ?? undefined, name);
       this.hosting = false;
+      if (link === "name-in-use") {
+        this.hostError = "Name in use";
+        return;
+      }
       if (!link) {
         this.hostError = "Couldn't create the event. Try again in a minute.";
         return;
@@ -112,18 +118,38 @@ export default defineComponent({
       history.pushState(null, "", eventLink("", link));
       this.openRoomFromLink();
     },
-    /** Open the event named in the link, if it is an event link. Returns whether it is. */
+    /**
+     * Open the event in the link, if it is an event link (`#e=<name>` or `#event=…`).
+     * Returns whether it is. A name link's id and key take a moment to work out, so
+     * the event opens just after.
+     */
     openEventFromLink(): boolean {
-      const link = eventFromHash(location.hash);
+      const hash = location.hash;
+      if (!isEventHash(hash)) {
+        this.openingEvent = false;
+        this.showEvent(null);
+        return false;
+      }
+      this.openingEvent = true;
+      void resolveEventLink(hash).then((link) => {
+        // The link may have moved on meanwhile.
+        if (location.hash !== hash) return;
+        this.openingEvent = false;
+        this.showEvent(link);
+      });
+      return true;
+    },
+    /** Show this event (null: none), unless it is the one open now. */
+    showEvent(link: EventLink | null) {
       const current = this.event?.link;
-      if (link && current && link.eventId === current.eventId && link.hostToken === current.hostToken) return true;
+      if (link && current && link.eventId === current.eventId && link.hostToken === current.hostToken && link.name === current.name) return;
       // Switching to or from an event starts a fresh timeline; following room links doesn't.
       if (this.event || link) this.timeline.clear();
       this.event?.session.close();
       this.event = null;
-      if (!link) return false;
+      if (!link) return;
       const session = createEventSession({
-        url: eventSocketUrl(location, link.eventId),
+        url: eventSocketUrl(location, eventRoute(link)),
         link,
         maxBytes: MAX_SEND_BYTES,
         // The session has already decrypted and checked it with readIncomingPaste.
@@ -131,7 +157,6 @@ export default defineComponent({
       });
       this.event = { link, session: markRaw(session) };
       if (this.reportEmail === null) void loadPublicConfig().then(({ reportEmail }) => (this.reportEmail = reportEmail));
-      return true;
     },
     /** Open the room or event named in the link, or close the current one if there is none. */
     openRoomFromLink() {

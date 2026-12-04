@@ -9,6 +9,8 @@ import type { Paste } from "./pastes/types";
 import { CLOSE_TOO_MANY } from "../shared/closeCodes";
 import { phraseId } from "../shared/phrase";
 import { savedKey } from "./screens/event/EventHost.vue";
+import WordInput from "./ui/WordInput.vue";
+import { namedEvent } from "./events/nameKey";
 
 /** Stands in for the browser's WebSocket so the test can play the room. */
 class FakeWebSocket {
@@ -257,6 +259,23 @@ describe("App", () => {
 		const eventId = newEventId();
 		const key = newSecret();
 
+		/** The event API, creating whichever event the app asks for. */
+		const eventApi = (answer?: (url: string) => Response | null) =>
+			vi.fn(async (url: string, init?: RequestInit) => {
+				const custom = answer?.(url);
+				if (custom) return custom;
+				if (url !== "/api/events") return Response.json({ reportEmail: null, turnstileSiteKey: null });
+				const body = JSON.parse(String(init?.body)) as { eventId?: string };
+				return Response.json({ eventId: body.eventId ?? eventId }, { status: 201 });
+			});
+
+		/** Host an event from the start screen, with these words (or the random ones it offers). */
+		async function hostNamed(wrapper: ReturnType<typeof mountApp>, words?: string[]) {
+			await wrapper.find("[data-test=host-event]").trigger("click");
+			if (words) await wrapper.findComponent(WordInput).vm.$emit("update:modelValue", words);
+			await wrapper.find("[data-test=new-name-form]").trigger("submit");
+		}
+
 		it("joins the event in an attendee link, without host tools", async () => {
 			history.replaceState(null, "", `/#event=${eventId}.${key}`);
 			const wrapper = mountApp();
@@ -285,27 +304,58 @@ describe("App", () => {
 			await vi.waitFor(() => expect(wrapper.find('a[href^="mailto:reports@pastedeck.example"]').exists()).toBe(true));
 		});
 
-		it("creates an event and opens it as host", async () => {
-			const fetch = vi.fn(async () => Response.json({ eventId }, { status: 201 }));
-			vi.stubGlobal("fetch", fetch);
+		it("creates an event under the chosen name and opens it as host", async () => {
+			vi.stubGlobal("fetch", eventApi());
 			const wrapper = mountApp();
+			const named = await namedEvent("gdg-ke-2027");
 
-			await wrapper.find("[data-test=host-event]").trigger("click");
-			await vi.waitFor(() => expect(location.hash).toMatch(new RegExp(`^#event=${eventId}\\.`)));
-			await flushPromises();
+			await hostNamed(wrapper, ["GDG", "KE", "2027"]);
+			await vi.waitFor(() => expect(location.hash).toMatch(new RegExp(`^#event=${named.eventId}\\.${named.key}\\..+&n=gdg-ke-2027$`)));
+			await vi.waitFor(() => expect(FakeWebSocket.all.length).toBe(1));
 
-			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/${eventId}$`));
+			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/n/${named.eventId}$`));
 			lastSocket().emit("open");
-			const hostToken = location.hash.split(".")[2];
+			const hostToken = location.hash.split("&")[0]?.split(".")[2];
 			expect(lastSocket().sent).toEqual([{ type: "join", hostToken }]);
 		});
 
+		it("says Name in use when a live event has the name", async () => {
+			vi.stubGlobal("fetch", eventApi((url) => (url === "/api/events" ? new Response("Name in use", { status: 409 }) : null)));
+			const wrapper = mountApp();
+
+			await hostNamed(wrapper, ["GDG", "KE"]);
+
+			await vi.waitFor(() => expect(wrapper.find("[data-test=host-error]").text()).toBe("Name in use"));
+			expect(FakeWebSocket.all).toEqual([]);
+		});
+
+		it("opens a name link as an attendee, with the key worked out from the name", async () => {
+			const named = await namedEvent("gdg-ke-2027");
+			history.replaceState(null, "", "/#e=gdg-ke-2027");
+			const wrapper = mountApp();
+			await vi.waitFor(() => expect(FakeWebSocket.all.length).toBe(1));
+
+			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/n/${named.eventId}$`));
+			lastSocket().emit("open");
+			expect(lastSocket().sent).toEqual([{ type: "join" }]);
+			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+			const data = await encryptJson(await importEventKey(named.key), { paste_type: "text", text_content: "slides here" });
+			lastSocket().receive({ type: "items", items: [{ id: crypto.randomUUID(), data, at: 1 }] });
+
+			await vi.waitFor(() => expect(wrapper.find("[data-test=post]").text()).toContain("slides here"));
+			expect(wrapper.find("[data-test=event-title]").text()).toBe("gdg ke 2027");
+		});
+
+		it("shows the start screen for a broken event link, not a room", async () => {
+			history.replaceState(null, "", "/#e=a/b");
+			const wrapper = mountApp();
+			await vi.waitFor(() => expect(wrapper.find("[data-test=create-room]").exists()).toBe(true));
+
+			expect(FakeWebSocket.all).toEqual([]);
+		});
+
 		it("runs the bot check before creating an event, when the server asks for one", async () => {
-			const fetch = vi.fn(async (url: string) =>
-				url === "/api/config"
-					? Response.json({ reportEmail: null, turnstileSiteKey: "site-key" })
-					: Response.json({ eventId }, { status: 201 }),
-			);
+			const fetch = eventApi((url) => (url === "/api/config" ? Response.json({ reportEmail: null, turnstileSiteKey: "site-key" }) : null));
 			vi.stubGlobal("fetch", fetch);
 			vi.stubGlobal("turnstile", {
 				render: (_: HTMLElement, o: { callback(t: string): void }) => (queueMicrotask(() => o.callback("human")), "w"),
@@ -313,7 +363,7 @@ describe("App", () => {
 			});
 			const wrapper = mountApp();
 
-			await wrapper.find("[data-test=host-event]").trigger("click");
+			await hostNamed(wrapper);
 			await vi.waitFor(() => expect(location.hash).toMatch(/^#event=/));
 
 			const create = fetch.mock.calls.find(([url]) => url === "/api/events") as unknown as [string, RequestInit];
@@ -324,7 +374,7 @@ describe("App", () => {
 			vi.stubGlobal("fetch", vi.fn(async () => new Response("slow down", { status: 429 })));
 			const wrapper = mountApp();
 
-			await wrapper.find("[data-test=host-event]").trigger("click");
+			await hostNamed(wrapper);
 			await vi.waitFor(() => expect(wrapper.find("[data-test=host-error]").exists()).toBe(true));
 
 			expect(FakeWebSocket.all).toEqual([]);

@@ -442,3 +442,54 @@ describe("EventScreen attendee", () => {
 		}
 	});
 });
+
+describe("EventScreen named event", () => {
+	const name = "gdg-ke-2027";
+	const named = { ...hostLink, name };
+
+	function mountNamed(host = true) {
+		localStorage.setItem(savedKey(named.eventId), "1");
+		const session = fakeEventSession({ host, connected: host });
+		return mount(EventScreen, {
+			props: { link: host ? named : { eventId: named.eventId, key: named.key, name }, session, timeline, origin: ORIGIN, reportEmail: "r@pastedeck.example" },
+			attachTo: document.body,
+		});
+	}
+
+	it("shows the name as words in the header", async () => {
+		const screen = mountNamed();
+		await flushPromises();
+
+		expect(screen.find("[data-test=event-title]").text()).toBe("gdg ke 2027");
+	});
+
+	it("gives attendees the name link", async () => {
+		const writeText = vi.fn(async () => {});
+		vi.stubGlobal("navigator", { clipboard: { writeText } });
+		const screen = mountNamed();
+		await flushPromises();
+
+		await screen.find("[data-test=copy-attendee-link]").trigger("click");
+		await flushPromises();
+
+		expect(writeText).toHaveBeenCalledWith(`${ORIGIN}/#e=gdg-ke-2027`);
+	});
+
+	it("shows the name on the projector", async () => {
+		const screen = mountNamed();
+		await flushPromises();
+
+		await screen.find("[data-test=present]").trigger("click");
+		await flushPromises();
+
+		expect(screen.find("[data-test=presenter-name]").text()).toBe("gdg ke 2027");
+	});
+
+	it("shows attendees the name, and reports the event by its named route", async () => {
+		const screen = mountNamed(false);
+		await flushPromises();
+
+		expect(screen.find("[data-test=event-title]").text()).toBe("gdg ke 2027");
+		expect(decodeURIComponent(screen.find('a[href^="mailto:"]').attributes("href") ?? "")).toContain(`Event id: n/${named.eventId}`);
+	});
+});

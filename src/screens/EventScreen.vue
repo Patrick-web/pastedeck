@@ -20,7 +20,7 @@
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
 import type { EventConnectionState } from "../events/connection";
-import { eventLink, type EventLink } from "../events/links";
+import { attendeeLink, type EventLink } from "../events/links";
 import type { EventSession } from "../events/session";
 import type { Timeline } from "../timeline/timeline";
 import EventAttendee from "./event/EventAttendee.vue";
@@ -56,7 +56,7 @@ export default defineComponent({
       return title ? { title } : null;
     },
     attendeeLink(): string {
-      return eventLink(this.origin, { eventId: this.link.eventId, key: this.link.key });
+      return attendeeLink(this.origin, this.link);
     },
   },
   watch: {

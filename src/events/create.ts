@@ -1,13 +1,13 @@
 import { hashToken, isEventId, newSecret } from "../../shared/eventIds";
 import type { EventLink } from "./links";
 import { namedEvent } from "./nameKey";
+import { normalizePhrase } from "../../shared/phrase";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /**
  * Create an event. The browser makes the encryption key and the host token;
- * the server only ever sees the token's hash. A named event (`name`,
- * normalized) gets its id and key from the name instead (nameKey.ts), so its
+ * the server only ever sees the token's hash. A named event (`name`) gets its id and key from the name instead (nameKey.ts), so its
  * link can be just the name; the host token is still random. Returns the
  * host's link details, "name-in-use" if a live event has that name, or null
  * if the server refused.
@@ -18,8 +18,10 @@ export async function createEvent(
 	name?: string,
 ): Promise<EventLink | "name-in-use" | null> {
 	const hostToken = newSecret();
+	const normalized = name === undefined ? undefined : normalizePhrase(name);
+	if (normalized === null) return null;
 	try {
-		const named = name ? await namedEvent(name) : null;
+		const named = normalized ? await namedEvent(normalized) : null;
 		const key = named?.key ?? newSecret();
 		const response = await fetcher("/api/events", {
 			method: "POST",
@@ -35,8 +37,8 @@ export async function createEvent(
 		const body: unknown = await response.json();
 		const eventId = typeof body === "object" && body !== null ? (body as Record<string, unknown>).eventId : null;
 		if (typeof eventId !== "string" || !isEventId(eventId)) return null;
-		if (!named || !name) return { eventId, key, hostToken };
-		return eventId === named.eventId ? { eventId, key, hostToken, name } : null;
+		if (!named || !normalized) return { eventId, key, hostToken };
+		return eventId === named.eventId ? { eventId, key, hostToken, name: normalized } : null;
 	} catch {
 		return null;
 	}

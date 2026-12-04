@@ -44,7 +44,7 @@
       <section class="sky-col" aria-label="Your event" data-test="posts-col">
         <header class="bar">
           <div class="title">
-            <h1 class="pd-caps">Event</h1>
+            <h1 class="pd-caps" data-test="event-title">{{ title }}</h1>
             <p class="status pd-caps" role="status" data-test="event-status">
               <Led :state="led" data-test="event-led" />
               <template v-if="state.status === 'connected' && (phase === 'live' || phase === 'ended')"><CountFade :value="state.attendees" :width="3" /> connected</template>
@@ -154,7 +154,7 @@
 
     <!-- Same-tab projector view -->
     <div v-if="presenting" class="presenting">
-      <EventPresenter :attendee-link="attendeeLink" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
+      <EventPresenter :attendee-link="attendeeLink" :name="link.name ? title : ''" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
         :kept="kept" :live-files="liveFiles" :expires-at="state.expiresAt" :reconnecting="state.status !== 'connected'"
         @close="presenting = false" />
     </div>
@@ -168,7 +168,7 @@ import PasteCard from "../../ui/PasteCard.vue";
 import PIcon from "../../ui/PIcon.vue";
 import PQr from "../../ui/PQr.vue";
 import type { EventConnectionState } from "../../events/connection";
-import { eventLink, type EventLink } from "../../events/links";
+import { attendeeLink, eventLink, type EventLink } from "../../events/links";
 import type { EventSession } from "../../events/session";
 import { planLimits, type PlanLimits } from "../../../shared/plans";
 import type { Paste, SendResult } from "../../pastes/types";
@@ -187,7 +187,7 @@ import EventPanel from "./EventPanel.vue";
 import EventPresenter from "./EventPresenter.vue";
 import EventStage, { type StageUpload } from "./EventStage.vue";
 import { EVENT_PEER, postToEvent } from "./hostPost";
-import { endDeletesAt, expiryLine, isDeleted, postTitle, statusLine, usageRows, whenLabel, type UsageRow } from "./wording";
+import { endDeletesAt, eventTitle, expiryLine, isDeleted, postTitle, statusLine, usageRows, whenLabel, type UsageRow } from "./wording";
 
 const NAMES = { [EVENT_PEER]: "Event" };
 /** How long the host link's QR stays up for a phone. */
@@ -273,11 +273,15 @@ export default defineComponent({
     fileLimit(): number {
       return this.liveFiles ? this.limits.maxLiveFileSize : this.limits.maxFileSize;
     },
+    /** A named event's name as words, or "Event". */
+    title(): string {
+      return eventTitle(this.link);
+    },
     hostLink(): string {
       return eventLink(this.origin, this.link);
     },
     attendeeLink(): string {
-      return eventLink(this.origin, { eventId: this.link.eventId, key: this.link.key });
+      return attendeeLink(this.origin, this.link);
     },
     status(): string {
       return statusLine(this.state, "host");

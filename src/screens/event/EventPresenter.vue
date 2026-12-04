@@ -14,6 +14,7 @@
     </svg>
 
     <div ref="side" class="side" :class="{ wide: gone }">
+      <p v-if="name && !gone" class="name pd-caps" data-test="presenter-name">{{ name }}</p>
       <h1 class="cta" data-test="presenter-cta">{{ gone ? "Event ended" : "Scan to get everything I share" }}</h1>
 
       <div class="orbit-box">
@@ -55,6 +56,8 @@ export default defineComponent({
   components: { EventStage, PQr },
   props: {
     attendeeLink: { type: String, required: true },
+    /** A named event's name as words, so people can also type it; "" for a random event. */
+    name: { type: String, default: "" },
     phase: { type: String as PropType<"live" | "ended" | "expired" | null>, default: null },
     attendees: { type: Number, default: 0 },
     capacity: { type: Number, required: true },
@@ -239,6 +242,15 @@ export default defineComponent({
 .side.wide {
   align-items: center;
   text-align: center;
+}
+/* A named event's name, so people can type it as well as scan. */
+.name {
+  margin: 0 0 1.5cqh;
+  font-family: var(--pd-font-mono);
+  font-size: 3.2cqh;
+  line-height: 1.2;
+  color: var(--pd-color-text-secondary);
+  overflow-wrap: anywhere;
 }
 .cta {
   margin: 0;

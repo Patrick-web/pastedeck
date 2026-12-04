@@ -49,6 +49,15 @@ describe("createEvent", () => {
 		expect(JSON.stringify(body)).not.toContain("speaker1");
 	});
 
+	it("normalizes the name first, and refuses one that isn't a name", async () => {
+		const named = await namedEvent("gdg-ke");
+		const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => Response.json({ eventId: named.eventId }, { status: 201 }));
+
+		expect(await createEvent(fetch, undefined, "GDG KE")).toMatchObject({ ...named, name: "gdg-ke" });
+		expect(await createEvent(fetch, undefined, "a/b")).toBeNull();
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
+
 	it("says so when a live event already has the name", async () => {
 		expect(await createEvent(async () => new Response("Name in use", { status: 409 }), undefined, "gdg-ke")).toBe("name-in-use");
 	});
