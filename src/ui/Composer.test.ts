@@ -53,7 +53,7 @@ describe("Composer", () => {
 		const code = "function f(a) {\n  return a + 1;\n}";
 		await field.trigger("paste", { clipboardData: { files: [], getData: () => code } });
 		await field.setValue(code);
-		expect(wrapper.find("[data-test=kind]").text()).toBe("Code");
+		expect(wrapper.find("[data-test=kind]").text()).toBe("CODE");
 
 		await wrapper.find("form").trigger("submit");
 		await flushPromises();
@@ -152,6 +152,48 @@ describe("Composer", () => {
 		expect(wrapper.find("[data-test=composer-status]").text()).toContain("Phone left");
 		await wrapper.find("[data-test=status-action]").trigger("click");
 		expect(wrapper.emitted("status-action")).toHaveLength(1);
+	});
+
+	it("tags what is typed with its detected type", async () => {
+		const { wrapper } = setup();
+		const field = wrapper.find("[data-test=composer-text]");
+		expect(wrapper.find("[data-test=kind]").exists()).toBe(false);
+		for (const [typed, tag] of [
+			["hello there", "TXT"],
+			["https://example.com/a", "URL"],
+			["123 456", "OTP"],
+			["# Notes\n\n- **one**\n- two", "MD"],
+		] as const) {
+			await field.setValue(typed);
+			expect(wrapper.find("[data-test=kind]").text()).toBe(tag);
+		}
+		await wrapper.find("[data-test=kind]").trigger("click");
+		expect(wrapper.find("[data-test=kind]").text()).toBe("CODE");
+		expect(wrapper.find("[data-test=kind]").attributes("aria-label")).toBe("Type: Code. Change");
+	});
+
+	it("shows each attachment with its name and size", async () => {
+		const { wrapper } = setup();
+		await attach(wrapper, [new File(["xyz"], "notes.pdf", { type: "application/pdf" })]);
+		const pkg = wrapper.find("[data-test=attached]");
+		expect(pkg.text()).toContain("notes.pdf");
+		expect(pkg.text()).toContain("3 Bytes");
+	});
+
+	it("counts the biggest attachment against the per-file limit", async () => {
+		const MiB = 1024 * 1024;
+		const { wrapper } = setup([], { maxBytes: 10 * MiB });
+		await wrapper.find("[data-test=composer-text]").setValue("just text");
+		expect(wrapper.find("[data-test=size-counter]").exists()).toBe(false);
+
+		await attach(wrapper, [new File([new Uint8Array(2 * MiB)], "a.bin"), new File(["a"], "b.txt")]);
+		const counter = wrapper.find("[data-test=size-counter]");
+		expect(counter.text()).toBe("2.0 / 10 MB");
+		expect(counter.classes()).not.toContain("over");
+
+		await attach(wrapper, [new File([new Uint8Array(12 * MiB)], "c.bin")]);
+		expect(wrapper.find("[data-test=size-counter]").text()).toBe("12 / 10 MB");
+		expect(wrapper.find("[data-test=size-counter]").classes()).toContain("over");
 	});
 
 	it("frees image previews when a file is removed", async () => {

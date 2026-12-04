@@ -5,6 +5,7 @@ import "./index.css";
 import "@fontsource-variable/google-sans-flex";
 import "@fontsource-variable/space-grotesk";
 import "./design/base.css";
+import "./design/controls.css";
 import { applyTheme } from "./design/applyTheme";
 import "animate.css";
 import "highlight.js/styles/base16/solarized-light.css";
