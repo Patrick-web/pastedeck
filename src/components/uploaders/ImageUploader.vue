@@ -61,7 +61,6 @@
 
 <script>
 import ProgressBar from "../reusables/ProgressBar.vue";
-import { uploadImagePaste } from "../../supabase/index.js";
 import { formatBytes } from "../../utils/index.js";
 
 export default {
@@ -91,19 +90,6 @@ export default {
     removeImage(index) {
       this.imagePreviews.splice(index, 1);
       this.selectedImages.splice(index, 1);
-    },
-    async uploadImages() {
-      this.uploading = true;
-      for (const imagefile of this.selectedImages) {
-        await uploadImagePaste(imagefile);
-        this.imagePreviews.shift();
-        this.uploadedCount += 1;
-      }
-      setTimeout(() => {
-        this.uploading = false;
-        this.selectedImages = [];
-        this.uploadedCount = 0;
-      }, 2000);
     },
     emitImages() {
       let emittedCount = 0;

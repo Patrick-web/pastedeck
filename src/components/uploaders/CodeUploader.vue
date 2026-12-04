@@ -21,7 +21,6 @@
 
 <script>
 import Loader from "../reusables/Loader.vue";
-import { uploadTextBasedPaste } from "../../supabase/index.js";
 export default {
   data() {
     return {
@@ -39,20 +38,6 @@ export default {
           alert(err);
         }
       );
-    },
-    async uploadCode() {
-      const paste = {
-        type: "code",
-        textContent: this.pasteCode,
-      };
-      this.uploading = true;
-      const { data, error } = await uploadTextBasedPaste(paste);
-      this.pasteCode = "";
-      this.uploading = false;
-      if (error) {
-        alert(error.message);
-        return;
-      }
     },
     emitCode(){
       const paste = {

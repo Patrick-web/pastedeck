@@ -119,7 +119,6 @@
 <script>
 import ProgressBar from "../reusables/ProgressBar.vue";
 
-import { uploadFilePaste } from "../../supabase/index.js";
 import { formatBytes } from "../../utils/index.js";
 
 import zipicon from "../../assets/zip-icon.png";
@@ -214,27 +213,6 @@ export default {
     },
     removeFile(index) {
       this.selectedFiles.splice(index, 1);
-    },
-    async uploadFiles() {
-      this.uploading = true;
-      console.log(this.selectedFilesCopy.length);
-      for (const file of this.selectedFilesCopy) {
-        console.log("called");
-        await uploadFilePaste(file);
-        this.selectedFiles.forEach((file, index) => {
-          if (!file.skipped) {
-            this.selectedFiles.splice(index, 1);
-          }
-        });
-        console.log("uploaded " + file.name);
-        this.uploadedCount += 1;
-      }
-      console.log("Upload complete");
-      setTimeout(() => {
-        this.uploading = false;
-        this.selectedFilesCopy = [];
-        this.uploadedCount = 0;
-      }, 2000);
     },
     emitFiles() {
       let emittedCount = 0;

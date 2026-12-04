@@ -15,20 +15,3 @@ export function formatBytes(bytes, decimals = 2) {
 
 	return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + " " + sizes[i];
 }
-
-export function calculateScrollPercentage(element) {
-	const scrollTop = element.scrollTop;
-	const scrollHeight = element.scrollHeight - element.clientHeight;
-	const scrollPercentage = (scrollTop / scrollHeight) * 100;
-	return scrollPercentage;
-}
-
-export function debounce(func, delay) {
-	let timeoutId;
-	return function (...args) {
-		clearTimeout(timeoutId);
-		timeoutId = setTimeout(() => {
-			func(...args);
-		}, delay);
-	};
-}

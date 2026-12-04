@@ -11,8 +11,6 @@
 </template>
 
 <script>
-import { uploadTextBasedPaste } from "../../supabase/index.js";
-
 export default {
   data() {
     return {
@@ -30,20 +28,6 @@ export default {
           alert(err);
         }
       );
-    },
-    async uploadText() {
-      const paste = {
-        type: "text",
-        textContent: this.pasteText,
-      };
-      this.uploading = true;
-      const { data, error } = await uploadTextBasedPaste(paste);
-      this.pasteText = "";
-      this.uploading = false;
-      if (error) {
-        alert(error.message);
-        return;
-      }
     },
     async emitText() {
       const paste = {

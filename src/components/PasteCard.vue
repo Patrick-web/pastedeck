@@ -34,7 +34,7 @@
         </div>
       </div>
 
-      <a :href="paste.live_paste ? paste.file_url : blobURL" ref="dl" :download="paste.text_content"></a>
+      <a :href="paste.file_url" ref="dl" :download="paste.text_content"></a>
       <div v-if="linkPreview" class="rounded-2xl bg-app-bg p-2 w-full hover:saturate-200 hover:rounded-3xl">
         <a :href="paste.text_content" target="__blank">
           <img :src="linkPreview.image" loading="lazy"
@@ -75,26 +75,14 @@
       </button>
       <button @click="downloadFile" v-if="paste.paste_type == 'file' || paste.paste_type == 'image'"
         class="bg-app-bg rounded-xl hover:rounded-[40px] hover:bg-active-color hover:scale-110 hover:shadow-xl p-3">
-        <img class="w-[10px] icon" src="../assets/dowload-icon.svg" alt="download icon" v-if="!fetchingDowload" />
-        <Loader v-else />
-      </button>
-      <button title="edit paste" @click="$emit('pasteToEdit')" v-if="(!paste.live_paste && paste.paste_type == 'text') ||
-        paste.paste_type == 'code'
-        " class="bg-app-bg rounded-xl hover:rounded-[40px] hover:bg-active-color hover:scale-110 hover:shadow-xl p-3">
-        <img class="w-[13px] icon" src="../assets/edit-icon.svg" alt="edit icon" />
-      </button>
-      <button @click="$emit('pasteToDelete')" v-if="!paste.live_paste"
-        class="bg-app-bg rounded-xl hover:rounded-[40px] hover:bg-active-color hover:scale-110 hover:shadow-xl p-3">
-        <img class="w-[13px] icon" src="../assets/delete-icon.svg" alt="delete icon" />
+        <img class="w-[10px] icon" src="../assets/dowload-icon.svg" alt="download icon" />
       </button>
     </div>
   </div>
 </template>
 
 <script>
-import { supabase } from "../supabase/index.js";
 import { isLink } from "../utils/index.js";
-import Loader from "./reusables/Loader.vue";
 import zipicon from "../assets/zip-icon.png";
 import pdficon from "../assets/pdf-icon.png";
 import spreadsheeticon from "../assets/spreadsheet-icon.png";
@@ -109,10 +97,7 @@ export default {
   data() {
     return {
       copied: false,
-      blobURL: null,
-      downloaded: false,
       showFullPaste: false,
-      fetchingDowload: false,
       linkPreview: null,
     };
   },
@@ -170,35 +155,8 @@ export default {
         },
       );
     },
-    async downloadFile() {
-      const link = this.$refs.dl;
-      if (this.paste.live_paste) {
-        link.click();
-        return;
-      }
-      this.fetchingDowload = true;
-      if (!this.blobURL) {
-        const filename = this.paste.file_url.replace(
-          "https://nulsuzurtwplzkhfzxce.supabase.co/storage/v1/object/public/paste-files-bucket/files/",
-          "",
-        );
-        const { data, error } = await supabase.storage
-          .from("paste-files-bucket")
-          .download(`${this.paste.paste_type}s/${filename}`);
-        if (error) {
-          this.fetchingDowload = false;
-          return;
-        }
-        this.blobURL = window.URL.createObjectURL(data);
-        setTimeout(() => {
-          link.click();
-        }, 1000);
-        this.fetchingDowload = false;
-      } else {
-        const link = this.$refs.dl;
-        link.click();
-        this.fetchingDowload = false;
-      }
+    downloadFile() {
+      this.$refs.dl.click();
     },
     viewPaste() {
       if (isLink(this.paste.text_content)) {
@@ -226,7 +184,7 @@ export default {
         });
     },
   },
-  emits: ["pasteToEdit", "pasteToDelete", "openPaste"],
+  emits: ["openPaste"],
   mounted() {
     if (
       this.paste.paste_type == "text" &&
