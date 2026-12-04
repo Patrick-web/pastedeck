@@ -112,6 +112,12 @@ describe("your own pastes", () => {
 		expect(timeline.items[0]?.delivery).toBeUndefined();
 	});
 
+	it("say why a file stopped arriving", () => {
+		const { timeline } = setup();
+		timeline.trackArrival({ id: "f", from: "zz", name: "a.pdf", size: 10, received: 3, done: false, failed: true, reason: "cancelled" });
+		expect(timeline.arrivals[0]).toMatchObject({ failed: true, reason: "cancelled" });
+	});
+
 	it("keep each device's answer and its reason, and never mark a delivered paste failed", () => {
 		const { timeline } = setup();
 		timeline.addOwn(text("t"), "everyone", ["b", "c", "d"]);

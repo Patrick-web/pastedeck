@@ -82,6 +82,9 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 			if (room.state.selfId === null) return "not-connected";
 			return mesh.send(paste, onProgress, options);
 		},
+		cancel(id, peerId) {
+			mesh.cancel(id, peerId);
+		},
 		retryNow() {
 			room.retryNow();
 		},

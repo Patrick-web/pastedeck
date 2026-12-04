@@ -21,14 +21,19 @@ const HEADER_BYTES = 20;
 const MAX_NAME_LENGTH = 255;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-/** Why a receiver didn't take a paste: over its size limit, too many files arriving, or it didn't check out. */
-export type RefusalReason = "too-big" | "busy" | "invalid";
-const REFUSAL_REASONS: readonly RefusalReason[] = ["too-big", "busy", "invalid"];
+/**
+ * Why a receiver didn't take a paste: over its size limit, too many files
+ * arriving, it didn't check out, or the person there cancelled it.
+ */
+export type RefusalReason = "too-big" | "busy" | "invalid" | "cancelled";
+const REFUSAL_REASONS: readonly RefusalReason[] = ["too-big", "busy", "invalid", "cancelled"];
 
 export type ControlMessage =
 	| { id: string; type: "text" | "code"; content: string }
 	| { id: string; type: "file-meta"; kind: "image" | "file"; name: string; mime: string; size: number; chunks: number }
 	| { id: string; type: "file-end" }
+	/** Sender → receiver: stop, the sender cancelled this file. */
+	| { id: string; type: "cancel" }
 	/** Receiver → sender: the paste arrived and was accepted. */
 	| { id: string; type: "ack" }
 	/** Receiver → sender: the paste wasn't taken, and why. */
@@ -97,6 +102,8 @@ export function parseControl(raw: string): ControlMessage | null {
 			return { id, type: "file-end" };
 		case "ack":
 			return { id, type: "ack" };
+		case "cancel":
+			return { id, type: "cancel" };
 		case "refused":
 			if (!REFUSAL_REASONS.includes(v.reason as RefusalReason)) return null;
 			return { id, type: "refused", reason: v.reason as RefusalReason };

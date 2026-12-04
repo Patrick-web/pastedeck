@@ -36,6 +36,38 @@ function link() {
 	return { a, b, received, progress, receiver };
 }
 
+describe("cancelling", () => {
+	it("stops sending a file when cancelled, and the receiver drops it, saying why", async () => {
+		const { a, received, progress } = link();
+		const paste = filePaste(CHUNK_BYTES * 50);
+		const controller = new AbortController();
+
+		const sending = sendOverChannel(a, paste, (bytes) => {
+			if (bytes >= CHUNK_BYTES * 3) controller.abort();
+		}, { signal: controller.signal });
+
+		await expect(sending).rejects.toThrow(/cancel/i);
+		await a.flush();
+		expect(a.binarySizes().length).toBeLessThan(10);
+		expect(received).toEqual([]);
+		expect(progress.at(-1)).toMatchObject({ failed: true, reason: "cancelled" });
+	});
+
+	it("lets the receiver cancel a file on its way: it is dropped and the sender told", () => {
+		const answers: unknown[] = [];
+		const progress: Progress[] = [];
+		const r = createReceiver({ maxBytes: MAX, onPaste: () => true, onProgress: (p) => progress.push(p), reply: (m) => answers.push(m) });
+		r.handle(JSON.stringify({ id: ID, type: "file-meta", kind: "file", name: "a", mime: "x/y", size: CHUNK_BYTES * 2, chunks: 2 }));
+
+		expect(r.cancel(ID)).toBe(true);
+		r.handle(encodeChunk(ID, 0, new Uint8Array(CHUNK_BYTES)));
+
+		expect(answers).toEqual([{ id: ID, type: "refused", reason: "cancelled" }]);
+		expect(progress.at(-1)).toMatchObject({ id: ID, failed: true, reason: "cancelled" });
+		expect(r.cancel(ID)).toBe(false);
+	});
+});
+
 describe("sending over a data channel", () => {
 	it("sends a text paste", async () => {
 		const { a, received } = link();

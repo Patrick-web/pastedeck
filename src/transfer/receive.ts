@@ -11,8 +11,8 @@ export interface Progress {
 	received: number;
 	done: boolean;
 	failed: boolean;
-	/** Why it failed, when known: the link to the sending device closed mid-file. */
-	reason?: "disconnected";
+	/** Why it failed, when known: the link to the sending device closed mid-file, or someone cancelled it. */
+	reason?: "disconnected" | "cancelled";
 }
 
 /** Progress of a file arriving from another device in a room: `from` is that device's id. */
@@ -37,6 +37,8 @@ export interface Receiver {
 	handle(data: unknown): void;
 	/** The link closed: report each file still arriving as failed ("disconnected"), then forget it. */
 	clear(): void;
+	/** Stop a file that is arriving and tell the sender ("refused", "cancelled"). False if no such file is arriving. */
+	cancel(id: string): boolean;
 }
 
 interface Incoming {
@@ -69,7 +71,7 @@ export function createReceiver({
 		else reply({ id: paste.id, type: "ack" });
 	}
 
-	function report(transfer: Incoming, state: { done?: boolean; failed?: boolean; reason?: "disconnected" } = {}) {
+	function report(transfer: Incoming, state: { done?: boolean; failed?: boolean; reason?: Progress["reason"] } = {}) {
 		onProgress({
 			id: transfer.meta.id,
 			name: transfer.meta.name,
@@ -92,6 +94,13 @@ export function createReceiver({
 			case "ack":
 				onAnswer(message.id, { type: "ack" });
 				return;
+			case "cancel": {
+				const transfer = incoming.get(message.id);
+				if (!transfer) return;
+				incoming.delete(message.id);
+				report(transfer, { failed: true, reason: "cancelled" });
+				return;
+			}
 			case "refused":
 				onAnswer(message.id, { type: "refused", reason: message.reason });
 				return;
@@ -153,6 +162,14 @@ export function createReceiver({
 			} else if (data instanceof ArrayBuffer) {
 				handleChunk(data);
 			}
+		},
+		cancel(id) {
+			const transfer = incoming.get(id);
+			if (!transfer) return false;
+			incoming.delete(id);
+			report(transfer, { failed: true, reason: "cancelled" });
+			refuse(id, "cancelled");
+			return true;
 		},
 		clear() {
 			const cut = [...incoming.values()];

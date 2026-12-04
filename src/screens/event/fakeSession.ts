@@ -55,6 +55,9 @@ export function fakeEventSession({
 		async download(id) {
 			session.calls.push(`download:${id}`);
 		},
+		cancelDownload(id) {
+			session.calls.push(`cancel:${id}`);
+		},
 		end() {
 			session.calls.push("end");
 			return true;
