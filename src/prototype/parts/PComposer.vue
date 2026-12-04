@@ -1,6 +1,14 @@
 <template>
   <form class="composer" :class="{ focused, expanded: hasContent }" @submit.prevent="submit">
-    <div v-if="files.length" class="tray">
+    <!-- (21) Board details: attachments as packages on a strip; remove sits where pin 1 would be. -->
+    <div v-if="files.length && details.inputs" class="strip" role="list" aria-label="Attached">
+      <div v-for="(file, i) in files" :key="file.name" class="pkg" role="listitem" :class="{ over: file.size > limit }">
+        <button type="button" class="pkg-x" :aria-label="`Remove ${file.name}`" @click="files.splice(i, 1)">✕</button>
+        <img v-if="file.url" :src="file.url" alt="" />
+        <span class="pkg-text"><span class="pkg-name">{{ file.name }}</span><span class="pkg-size">{{ formatSize(file.size) }}</span></span>
+      </div>
+    </div>
+    <div v-else-if="files.length" class="tray">
       <div v-for="(file, i) in files" :key="file.name" class="tile">
         <img v-if="file.url" :src="file.url" alt="" />
         <span v-else class="tile-file"><PIcon name="file" :size="20" /><small>{{ formatSize(file.size) }}</small></span>
@@ -20,23 +28,32 @@
         </div>
       </div>
 
-      <div class="field">
+      <div class="field" :class="{ socket: details.inputs }">
+        <!-- (19) Board details: what's typed is tagged, detected from the content; click to change it. -->
+        <button v-if="details.inputs && text.trim()" type="button" class="tag" :aria-label="`Type: ${kindLabel}. Change`" @click="cycleKind">{{ tag }}</button>
         <textarea ref="input" v-model="text" rows="1" :placeholder="placeholder" aria-label="Paste or type"
-          :class="{ mono: kind === 'code' }" @focus="focused = true" @blur="focused = false" @paste="onPaste"
+          :class="{ mono: kind === 'code', tagged: details.inputs && text.trim() }" @focus="focused = true" @blur="focused = false" @paste="onPaste"
           @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit" @input="grow" />
-        <div v-if="text || (showRecipient && room && room.devices.length > 1)" class="chips">
-          <button v-if="text" type="button" class="chip" @click="cycleKind" :aria-label="`Type: ${kindLabel}. Change`">
+        <div v-if="(text && !details.inputs) || (showRecipient && room && room.devices.length > 1)" class="chips">
+          <button v-if="text && !details.inputs" type="button" class="chip" @click="cycleKind" :aria-label="`Type: ${kindLabel}. Change`">
             <PIcon :name="kindIcon" :size="14" /> {{ kindLabel }}<template v-if="kind === 'code'"> · {{ languageLabel }}</template>
           </button>
           <span v-if="showRecipient && room" class="chip to">To {{ recipientLabel }}</span>
         </div>
       </div>
 
-      <button type="submit" class="send" :disabled="!!disabledReason" :aria-label="disabledReason ?? sendLabel" :title="disabledReason ?? `${sendLabel} (⌘↵)`">
+      <button type="submit" class="send" :class="{ keyed: details.buttons }" :disabled="!!disabledReason" :aria-label="disabledReason ?? sendLabel" :title="disabledReason ?? `${sendLabel} (⌘↵)`">
         <PIcon name="send" :size="20" />
+        <!-- (7) Board details: the primary key shows its shortcut. -->
+        <kbd v-if="details.buttons" class="hint" aria-hidden="true">⌘↵</kbd>
       </button>
     </div>
-    <p v-if="disabledReason && hasContent" class="why" role="status">{{ disabledReason }}</p>
+    <div v-if="(disabledReason && hasContent) || (details.inputs && hasContent)" class="foot">
+      <p v-if="disabledReason && hasContent" class="why" role="status">{{ disabledReason }}</p>
+      <!-- (22) Board details: the biggest item against the per-file limit. -->
+      <span v-if="details.inputs && hasContent" class="counter" :class="{ over: biggest > limit }"
+        :aria-label="`Largest item ${mb(biggest)} of ${mb(limit)} megabytes`">{{ mb(biggest) }} / {{ mb(limit) }} MB</span>
+    </div>
   </form>
 </template>
 
@@ -44,11 +61,16 @@
 import { defineComponent, type PropType } from "vue";
 import PIcon from "./PIcon.vue";
 import { deviceById, detectKind, formatSize, send, type Draft, type PasteKind, type ProtoFile, type Room } from "../mock";
-import { postBlocked, postToEvent, type ProtoEvent } from "../mock-event";
+import { PLAN, postBlocked, postToEvent, type ProtoEvent } from "../mock-event";
+import { details } from "../details";
 import type { IconName } from "./icons";
 
 const KINDS: PasteKind[] = ["text", "code", "markdown"];
 const LABEL: Partial<Record<PasteKind, string>> = { text: "Text", code: "Code", markdown: "Formatted", link: "Link", otp: "Code number" };
+/** (19) The socket's tag, from what was typed. */
+const TAG: Record<PasteKind, string> = { text: "TXT", code: "CODE", markdown: "MD", link: "URL", otp: "OTP", image: "IMG", file: "FILE" };
+/** Rooms: 100 MB per image or file (limits.js, MAX_SEND_BYTES); events use their plan. */
+const ROOM_MAX_BYTES = 100_000_000;
 const ICON: Partial<Record<PasteKind, IconName>> = { text: "text", code: "code", markdown: "text", link: "link", otp: "text" };
 
 export default defineComponent({
@@ -62,6 +84,7 @@ export default defineComponent({
     showRecipient: { type: Boolean, default: true },
   },
   emits: ["sent"],
+  setup: () => ({ details }),
   data: () => ({
     text: "",
     kind: "text" as PasteKind,
@@ -99,6 +122,19 @@ export default defineComponent({
       if (!this.room.devices.length) return "Nobody else is here yet. Add a device first";
       return null;
     },
+    tag(): string {
+      const kind = this.kind === "text" ? detectKind(this.text).kind : this.kind;
+      return TAG[kind];
+    },
+    limit(): number {
+      if (!this.event) return ROOM_MAX_BYTES;
+      return this.event.files === "live" ? PLAN.maxLiveFileSize : PLAN.maxFileSize;
+    },
+    /** Bytes of the biggest single item: the limit is per file, not per batch. */
+    biggest(): number {
+      const textBytes = this.text.trim() ? new TextEncoder().encode(this.text).length : 0;
+      return Math.max(textBytes, ...this.files.map((f) => f.size));
+    },
     kindLabel(): string {
       return LABEL[this.kind] ?? "Text";
     },
@@ -111,6 +147,11 @@ export default defineComponent({
   },
   methods: {
     formatSize,
+    /** Megabytes as a readout: one decimal under 10. */
+    mb(bytes: number): string {
+      const v = bytes / 1_000_000;
+      return v < 10 ? v.toFixed(1) : v.toFixed(0);
+    },
     grow() {
       const el = this.$refs.input as HTMLTextAreaElement | undefined;
       if (!el) return;
@@ -355,5 +396,200 @@ textarea.mono {
   font-size: var(--pd-type-footnote-size);
   color: var(--pd-color-text-secondary);
   text-align: right;
+}
+/* ---------- Board details (details.ts). Off: none of this applies. ---------- */
+
+/* (19) Fields as sockets: sunken well, strong outline, an inverse tag once something is typed. */
+.frame[data-details~="inputs"] .field.socket {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 8px;
+  background: var(--pd-color-surface-sunken);
+  border: 1px solid var(--pd-color-border-strong);
+  padding-left: 8px;
+}
+.socket textarea {
+  flex: 1;
+  min-width: 0;
+}
+.socket textarea:not(.tagged) {
+  padding-left: 6px;
+}
+.socket .chips {
+  flex-basis: 100%;
+}
+.tag {
+  flex: none;
+  margin-top: 6px;
+  padding: 2px 5px;
+  border: 0;
+  background: var(--pd-color-surface-inverse);
+  color: var(--pd-color-on-inverse);
+  font: 600 var(--pd-type-caption-size) / 1.2 var(--pd-font-display);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.tag:focus-visible {
+  outline: 2px solid var(--pd-color-text);
+  outline-offset: 2px;
+}
+
+/* (21) Attachments: packages on a strip (a bus line runs behind them), pins top and bottom. */
+.strip {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 8px 2px;
+}
+.strip::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px solid var(--pd-color-border);
+}
+.pkg {
+  --pin: var(--pd-color-border-strong);
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  height: 40px;
+  padding: 0 10px 0 22px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
+}
+.pkg.over {
+  --pin: var(--pd-color-danger);
+  border-color: var(--pd-color-danger);
+}
+/* Pins: 2 px ticks every 8 px, just outside the top and bottom edges. */
+.pkg::before,
+.pkg::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, var(--pin) 0 2px, transparent 2px 8px);
+}
+.pkg::before {
+  top: -5px;
+}
+.pkg::after {
+  bottom: -5px;
+}
+.pkg img {
+  width: 26px;
+  height: 26px;
+  object-fit: cover;
+  flex: none;
+}
+.pkg-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.pkg-name {
+  font-size: var(--pd-type-footnote-size);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pkg-size {
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-caption-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--pd-color-text-secondary);
+}
+.pkg.over .pkg-size {
+  color: var(--pd-color-danger);
+}
+/* Remove: where pin 1 would be (top-left corner), drawn as the pin-1 square. */
+.pkg-x {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface-inverse);
+  color: var(--pd-color-on-inverse);
+  font: 600 10px/1 var(--pd-font-display);
+  cursor: pointer;
+}
+.pkg-x:focus-visible {
+  outline: 2px solid var(--pd-color-text);
+  outline-offset: 2px;
+}
+
+/* (22) Size counter: tabular, right-aligned, red past the limit. */
+.frame[data-details~="inputs"] .foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.frame[data-details~="inputs"] .foot .why {
+  flex: 1;
+}
+.counter {
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-caption-size);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--pd-color-text-secondary);
+  white-space: nowrap;
+}
+.counter.over {
+  color: var(--pd-color-danger);
+}
+
+/* (6, 7) Buttons group: the attach and send buttons as keycaps; send is the inverse primary key. */
+.frame[data-details~="buttons"] .round,
+.frame[data-details~="buttons"] .send.keyed {
+  border: 1px solid var(--pd-color-border-strong);
+  border-bottom-width: 3px;
+  transition: none;
+}
+.frame[data-details~="buttons"] .round {
+  background: transparent;
+  color: var(--pd-color-text);
+}
+.frame[data-details~="buttons"] .send.keyed {
+  width: auto;
+  max-width: none;
+  display: inline-flex;
+  gap: 8px;
+  padding: 0 10px;
+  background: var(--pd-color-surface-inverse);
+  color: var(--pd-color-on-inverse);
+  border-color: var(--pd-color-surface-inverse);
+  border-bottom-color: color-mix(in oklab, var(--pd-color-surface-inverse) 55%, var(--pd-color-bg));
+}
+.frame[data-details~="buttons"] :is(.round, .send.keyed):not(:disabled):active {
+  transform: none;
+  translate: 0 1px;
+  border-bottom-width: 2px;
+}
+.hint {
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in oklab, var(--pd-color-on-inverse) 35%, var(--pd-color-surface-inverse));
+  color: color-mix(in oklab, var(--pd-color-on-inverse) 65%, var(--pd-color-surface-inverse));
+  font: 600 var(--pd-type-caption-size) / 1 var(--pd-font-display);
+}
+@media (pointer: coarse) {
+  .hint {
+    display: none;
+  }
 }
 </style>
