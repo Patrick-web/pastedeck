@@ -1,12 +1,24 @@
-// Cloudflare Worker for Paste Deck.
-// For now it only serves the Vite build from ./dist. The signaling Worker and
-// the Room Durable Object are added in v2 step 4 (see docs/code-review.md §4).
+// Cloudflare Worker for Paste Deck: serves the Vite build from ./dist and
+// runs signaling rooms at /ws/<room-code> (one Room Durable Object per code).
+// See docs/code-review.md §4.
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "pastedeck",
+	"main": "worker/index.ts",
 	"compatibility_date": "2026-12-01",
 	"assets": {
 		"directory": "./dist",
-		"not_found_handling": "single-page-application"
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		// Only room connections run Worker code; everything else is served as a static file.
+		"run_worker_first": ["/ws/*"]
+	},
+	"durable_objects": {
+		"bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+	"vars": {
+		// Pages allowed to open a room. Add the production domain before deploying (step 8).
+		"ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:8787"
 	}
 }

@@ -13,7 +13,7 @@ configureVueProject({ scriptLangs: ["ts", "js"] });
 
 export default defineConfigWithVueTs(
 	{
-		ignores: ["dist/**", ".wrangler/**", "server/**", "node_modules/**"],
+		ignores: ["dist/**", ".wrangler/**", "server/**", "node_modules/**", "worker/worker-configuration.d.ts"],
 	},
 	js.configs.recommended,
 	pluginVue.configs["flat/essential"],

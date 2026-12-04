@@ -13,9 +13,11 @@
 		"test:watch": "vitest",
 		"worker:dev": "vite build && wrangler dev",
 		"deploy": "vite build && wrangler deploy",
-		"check": "bun run lint && bun run typecheck && bun run test && bun run build"
+		"check": "bun run lint && bun run typecheck && bun run build && bun run test",
+		"cf-types": "wrangler types worker/worker-configuration.d.ts"
 	},
 	"dependencies": {
+		"@scure/bip39": "^2.4.0",
 		"vue": "^3.5.47",
 		"vue3-highlightjs": "^1.0.5"
 	},

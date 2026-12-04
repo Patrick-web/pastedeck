@@ -14,7 +14,18 @@ export default defineConfig({
 		host: true,
 	},
 	test: {
-		environment: "jsdom",
-		include: ["src/**/*.test.{js,ts}"],
+		projects: [
+			{
+				extends: true,
+				test: { name: "app", environment: "jsdom", include: ["src/**/*.test.{js,ts}"] },
+			},
+			{
+				test: {
+					name: "worker",
+					environment: "node",
+					include: ["worker/**/*.test.ts", "shared/**/*.test.ts"],
+				},
+			},
+		],
 	},
 });
