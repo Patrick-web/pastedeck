@@ -24,10 +24,11 @@
           </div>
         </div>
         <p class="status" role="status">
-          <span class="state-dot" :class="event.phase" aria-hidden="true"></span>
-          <template v-if="event.phase === 'live' && event.attendees > 0">Live · <CountFade :value="event.attendees" /> connected</template>
-          <template v-else-if="event.phase === 'ended'">Ended</template>
-          <template v-else>{{ statusLine(event, "attendee") }}</template>
+          <Led v-if="details.status" :state="led" />
+          <span v-else class="state-dot" :class="event.phase" aria-hidden="true"></span>
+          <template v-if="event.phase === 'live' && event.attendees > 0">{{ details.status ? "" : "Live · " }}<CountFade :value="event.attendees" :width="3" /> connected</template>
+          <template v-else-if="event.phase === 'ended'">{{ details.status ? "" : "Ended" }}</template>
+          <template v-else>{{ details.status ? "" : statusLine(event, "attendee") }}</template>
         </p>
 
         <div class="strip" :class="{ tall: expanded }">
@@ -50,7 +51,10 @@
         </Transition>
         <div ref="feed" class="feed" :class="{ instant: event.loadingHistory }" @scroll="onScroll">
           <div class="feed-inner">
-            <p v-if="!event.posts.length && !event.loadingHistory" class="empty">Nothing posted yet</p>
+            <template v-if="!event.posts.length && !event.loadingHistory">
+              <EmptyBoard v-if="details.status" label="No posts yet" />
+              <p v-else class="empty">Nothing posted yet</p>
+            </template>
             <TransitionGroup name="post">
               <div v-for="p in newestFirst" :key="p.id" class="item">
                 <PCard :paste="p" event-role="attendee" :now="now" @download="downloadPost" @open="viewing = $event" />
@@ -87,16 +91,20 @@ import PCard from "../../parts/PCard.vue";
 import PIcon from "../../parts/PIcon.vue";
 import type { ProtoPaste } from "../../mock";
 import { downloadPost, eventNotify, expiryLine, PLAN, statusLine, type ProtoEvent } from "../../mock-event";
+import { details } from "../../details";
 import CountFade from "./CountFade.vue";
+import EmptyBoard from "./board/EmptyBoard.vue";
+import Led, { type LedState } from "./board/Led.vue";
 import CircuitEvent from "./circuit/EventStage.vue";
 
 const KIND_WORD: Record<ProtoPaste["kind"], string> = { text: "text", otp: "code", markdown: "notes", link: "link", code: "code", image: "image", file: "file" };
 
 export default defineComponent({
-  components: { CountFade, CircuitEvent, PCard, PIcon },
+  components: { CountFade, CircuitEvent, EmptyBoard, Led, PCard, PIcon },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },
+  setup: () => ({ details }),
   data: () => ({
     width: 0,
     now: Date.now(),
@@ -116,6 +124,11 @@ export default defineComponent({
     },
     capacity(): number {
       return PLAN.maxAttendees;
+    },
+    led(): LedState {
+      if (this.event.phase === "live") return "live";
+      if (this.event.phase === "connecting") return "connecting";
+      return "ended";
     },
     newestFirst(): ProtoPaste[] {
       return [...this.event.posts].reverse();

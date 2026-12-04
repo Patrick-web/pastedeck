@@ -28,11 +28,9 @@
     <section class="part" aria-labelledby="ev-usage">
       <h2 id="ev-usage">Usage</h2>
       <PList size="dense">
-        <PListItem v-for="row in rows" :key="row.label" mode="inline" :title="row.label" :value="row.text" :class="{ warn: row.warn }">
+        <PListItem v-for="row in rows" :key="row.label" mode="inline" :title="row.label" :value="details.type ? row.readout : row.text" :class="{ warn: row.warn, 'ev-readout': details.type }">
           <template #below>
-            <div class="meter" role="meter" :aria-label="row.label" :aria-valuenow="row.used" aria-valuemin="0" :aria-valuemax="row.max" :aria-valuetext="row.text">
-              <span v-for="n in 20" :key="n" :class="{ on: n <= Math.round(Math.min(1, row.ratio) * 20) }"></span>
-            </div>
+            <BoardMeter :used="row.used" :max="row.max" :label="row.label" :text="row.text" :tone="row.warn ? 'warn' : 'default'" />
             <p v-if="row.warn" class="warn-text"><PIcon name="alert" :size="14" />{{ row.warning }}</p>
           </template>
         </PListItem>
@@ -68,12 +66,16 @@ import PList from "../../parts/PList.vue";
 import PListItem from "../../parts/PListItem.vue";
 import PQr from "../../parts/PQr.vue";
 import { usage, type ProtoEvent } from "../../mock-event";
+import { details } from "../../details";
+import BoardMeter from "./board/BoardMeter.vue";
+import { ofMax } from "./board/readout";
 
 export default defineComponent({
-  components: { PIcon, PList, PListItem, PQr },
+  components: { BoardMeter, PIcon, PList, PListItem, PQr },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },
+  setup: () => ({ details }),
   emits: ["present", "phone", "end", "delete", "leave"],
   data: () => ({
     copied: null as "attendee" | "host" | null,
@@ -88,7 +90,9 @@ export default defineComponent({
         if (row.label === "Posts") warning = left <= 0 ? "No posts left" : `${left} posts left`;
         else if (row.label === "Connected") warning = left <= 0 ? "Full" : `${left} places left`;
         else warning = left <= 0 ? "Full · text and links still work" : `${Math.round(left / 1_000_000)} MB left`;
-        return { ...row, warning };
+        const bytes = row.label !== "Posts" && row.label !== "Connected";
+        const readout = bytes ? ofMax(row.used / 1_000_000, row.max / 1_000_000, "MB") : ofMax(row.used, row.max);
+        return { ...row, warning, readout };
       });
     },
   },
@@ -236,24 +240,6 @@ kbd {
   flex: none;
   margin-top: 2px;
   color: var(--pd-color-warning);
-}
-/* Stepped meter: 20 cells, lit cells = share used. */
-.meter {
-  display: grid;
-  grid-template-columns: repeat(20, 1fr);
-  gap: 2px;
-  height: 8px;
-}
-.meter span {
-  border: 1px solid var(--pd-color-border);
-}
-.meter span.on {
-  background: var(--pd-color-text);
-  border-color: var(--pd-color-text);
-}
-.warn .meter span.on {
-  background: var(--pd-color-warning);
-  border-color: var(--pd-color-warning);
 }
 .warn-text {
   display: flex;

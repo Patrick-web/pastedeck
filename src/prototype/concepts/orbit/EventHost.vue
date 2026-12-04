@@ -40,10 +40,11 @@
           <div class="title">
             <h1>Event</h1>
             <p class="status" role="status">
-              <span class="state-dot" :class="event.phase" aria-hidden="true"></span>
-              <template v-if="event.phase === 'live' && event.attendees > 0">Live · <CountFade :value="event.attendees" /> connected</template>
-              <template v-else-if="event.phase === 'ended'">Ended · <CountFade :value="event.attendees" /> connected</template>
-              <template v-else>{{ statusLine(event, "host") }}</template>
+              <Led v-if="details.status" :state="led" />
+              <span v-else class="state-dot" :class="event.phase" aria-hidden="true"></span>
+              <template v-if="event.phase === 'live' && event.attendees > 0">{{ details.status ? "" : "Live · " }}<CountFade :value="event.attendees" :width="3" /> connected</template>
+              <template v-else-if="event.phase === 'ended'">{{ details.status ? "" : "Ended · " }}<CountFade :value="event.attendees" :width="3" /> connected</template>
+              <template v-else>{{ details.status ? ledRest : statusLine(event, "host") }}</template>
             </p>
             <p class="expiry" :class="{ urgent: expiry.urgent }">
               <PIcon v-if="expiry.urgent" name="alert" :size="15" />{{ expiry.text }}
@@ -60,9 +61,12 @@
 
         <!-- Compact: posts and composer under the picture -->
         <template v-if="!expanded">
-          <div class="posts-head"><b>Your posts</b><span class="pill-count">{{ event.posts.length }}</span></div>
+          <div class="posts-head"><b>Your posts</b><span class="pill-count">{{ postCount }}</span></div>
           <div class="list">
-            <p v-if="!event.posts.length" class="empty">Nothing posted yet</p>
+            <template v-if="!event.posts.length">
+              <EmptyBoard v-if="details.status" label="No posts yet" />
+              <p v-else class="empty">Nothing posted yet</p>
+            </template>
             <TransitionGroup name="post">
               <PCard v-for="p in newestFirst" :key="p.id" :paste="p" event-role="host" :now="now" />
             </TransitionGroup>
@@ -73,9 +77,12 @@
       </section>
 
       <section v-if="expanded" class="posts-col" aria-label="Your posts">
-        <div class="posts-head"><b>Your posts</b><span class="pill-count">{{ event.posts.length }}</span></div>
+        <div class="posts-head"><b>Your posts</b><span class="pill-count">{{ postCount }}</span></div>
         <div class="list">
-          <p v-if="!event.posts.length" class="empty">Nothing posted yet</p>
+          <template v-if="!event.posts.length">
+              <EmptyBoard v-if="details.status" label="No posts yet" />
+              <p v-else class="empty">Nothing posted yet</p>
+            </template>
           <TransitionGroup name="post">
             <PCard v-for="p in newestFirst" :key="p.id" :paste="p" event-role="host" :now="now" />
           </TransitionGroup>
@@ -89,6 +96,7 @@
     <Transition name="sheet">
       <div v-if="sheet && !expanded && event.hostLinkSaved && event.phase !== 'expired'" class="scrim bottom" @click.self="sheet = false" @keydown.esc="sheet = false">
         <div class="sheet" role="dialog" aria-label="Event" aria-modal="true">
+          <MountHoles v-if="details.panes" />
           <div class="sheet-head"><b>Event</b><button type="button" class="icon-btn" aria-label="Close" @click="sheet = false"><PIcon name="x" :size="20" /></button></div>
           <EventPanel :event="event" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" />
         </div>
@@ -99,6 +107,7 @@
     <Transition name="fade">
       <div v-if="confirming" class="scrim" @click.self="confirming = null" @keydown.esc="confirming = null">
         <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-body">
+          <MountHoles v-if="details.panes" />
           <template v-if="confirming === 'end'">
             <h2 id="cf-title">End the event?</h2>
             <p id="cf-body">Posting stops. Deleted <b>{{ endDeletes }}</b>. Can’t be restarted.</p>
@@ -123,6 +132,7 @@
     <Transition name="fade">
       <div v-if="phone" class="scrim" @click.self="closePhone" @keydown.esc="closePhone">
         <div ref="phoneDialog" class="dialog phone" role="dialog" aria-modal="true" aria-labelledby="ph-title" tabindex="-1">
+          <MountHoles v-if="details.panes" />
           <h2 id="ph-title">Post from your phone</h2>
           <template v-if="phone === 'warn'">
             <p class="warn-line"><PIcon name="alert" :size="18" />Host link. Anyone who scans it can post as you.</p>
@@ -133,7 +143,8 @@
           </template>
           <template v-else>
             <div class="phone-qr"><PQr :value="event.hostLink" label="QR code for your host link" /></div>
-            <p class="fine">Hides in {{ phoneLeft }} s</p>
+            <p class="fine">Hides in <span :class="{ readout: details.type }">{{ details.type ? clock(phoneLeft) : `${phoneLeft} s` }}</span></p>
+            <BoardMeter v-if="details.status" :used="phoneLeft" :max="60" label="Hides in" :text="`${phoneLeft} seconds`" />
             <div class="row-btns end"><button type="button" class="btn" @click="closePhone">Done</button></div>
           </template>
         </div>
@@ -146,7 +157,7 @@
     </div>
 
     <Transition name="toast">
-      <div v-if="event.notice && !presenting" :key="event.notice.id" class="notice" role="status">
+      <div v-if="event.notice && !presenting" :key="event.notice.id" class="notice" role="status" :style="details.status ? dock : undefined">
         <PIcon name="alert" :size="18" /><span>{{ event.notice.text }}</span>
       </div>
     </Transition>
@@ -161,16 +172,23 @@ import PIcon from "../../parts/PIcon.vue";
 import PQr from "../../parts/PQr.vue";
 import type { ProtoPaste } from "../../mock";
 import { deleteEvent, endEvent, eventNotify, expiresAt, expiryLine, leaveEvent, PLAN, saveHostLink, statusLine, type ProtoEvent } from "../../mock-event";
+import { details } from "../../details";
 import CountFade from "./CountFade.vue";
+import EmptyBoard from "./board/EmptyBoard.vue";
+import Led, { type LedState } from "./board/Led.vue";
+import BoardMeter from "./board/BoardMeter.vue";
+import MountHoles from "./board/MountHoles.vue";
+import { clock, ofMax } from "./board/readout";
 import EventPanel from "./EventPanel.vue";
 import EventPresenter from "./EventPresenter.vue";
 import CircuitEvent from "./circuit/EventStage.vue";
 
 export default defineComponent({
-  components: { CountFade, EventPanel, EventPresenter, CircuitEvent, PCard, PComposer, PIcon, PQr },
+  components: { CountFade, EmptyBoard, EventPanel, EventPresenter, CircuitEvent, Led, BoardMeter, MountHoles, PCard, PComposer, PIcon, PQr },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },
+  setup: () => ({ details }),
   data: () => ({
     width: 0,
     now: Date.now(),
@@ -185,6 +203,8 @@ export default defineComponent({
     savedTick: false,
     canShare: typeof navigator !== "undefined" && typeof navigator.share === "function",
     observer: null as ResizeObserver | null,
+    /** Where the status-line toast (25) docks. */
+    dock: {} as Record<string, string>,
     timers: { tick: 0, phone: 0 } as Record<"tick" | "phone", ReturnType<typeof setInterval> | 0>,
   }),
   computed: {
@@ -193,6 +213,18 @@ export default defineComponent({
     },
     capacity(): number {
       return PLAN.maxAttendees;
+    },
+    led(): LedState {
+      if (this.event.phase === "live") return "live";
+      if (this.event.phase === "connecting") return "connecting";
+      return "ended";
+    },
+    /** The status words the LED doesn't already say. */
+    ledRest(): string {
+      return this.event.phase === "live" ? `${details.type ? "000" : "0"} connected` : "";
+    },
+    postCount(): string {
+      return details.type ? ofMax(this.event.posts.length, PLAN.maxPosts) : String(this.event.posts.length);
     },
     newestFirst(): ProtoPaste[] {
       return [...this.event.posts].reverse();
@@ -210,6 +242,9 @@ export default defineComponent({
     },
   },
   watch: {
+    "event.notice"() {
+      this.$nextTick(this.measureDock);
+    },
     "event.phase"(phase: string) {
       if (phase === "expired") this.$nextTick(() => (this.$refs.goneHead as HTMLElement | undefined)?.focus());
     },
@@ -230,6 +265,18 @@ export default defineComponent({
   },
   methods: {
     statusLine,
+    clock,
+    measureDock() {
+      const root = this.$refs.root as HTMLElement | undefined;
+      const sky = root?.querySelector<HTMLElement>(".sky-col");
+      if (!root) return;
+      if (this.expanded && sky) {
+        this.dock = { left: `${sky.offsetLeft}px`, right: `${root.offsetWidth - sky.offsetLeft - sky.offsetWidth}px` };
+      } else {
+        const foot = root.querySelector<HTMLElement>(".sky-col > .composer-slot, .sky-col > .ended-box");
+        this.dock = { bottom: `${foot?.offsetHeight ?? 0}px` };
+      }
+    },
     saveHostLink,
     notify(text: string) {
       eventNotify(this.event, text);

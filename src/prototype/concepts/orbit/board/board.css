@@ -1,0 +1,237 @@
+/*
+ * PROTOTYPE: board details for the panes, status and type groups (ideas 11–15, 23–26, 28–29),
+ * outside the cards. Every rule is behind `.frame[data-details~="<group>"]`, so the plain look
+ * is untouched when a group is off. Components (Meter, Led, EmptyBoard, MountHoles) are switched
+ * in the templates with `details.<group>`.
+ */
+
+/* What a label sitting on a rule masks the rule with. */
+.frame[data-look] :is(.orbit-room, .ev-host, .ev-att) {
+  --legend-bg: var(--pd-color-bg);
+}
+.frame[data-look] :is(.orbit-room, .ev-host) .sheet {
+  --legend-bg: var(--pd-color-surface-overlay);
+}
+
+/* ============ Panes ============ */
+
+/* (11) Silkscreen labels cut into the rule, like a fieldset legend: ── TIMELINE ── */
+.frame[data-details~="panes"] :is(.orbit-room .tl-head, .orbit-room .sheet-head, .ev-host .posts-head) {
+  position: relative;
+  align-items: center;
+  gap: 0;
+}
+.frame[data-details~="panes"] :is(.orbit-room .tl-head, .ev-host .posts-head) {
+  padding-block: 16px;
+}
+.frame[data-details~="panes"] .ev-host.compact .posts-head {
+  padding-block: 10px;
+  border-top: 0;
+}
+.frame[data-details~="panes"] :is(.orbit-room .tl-head, .orbit-room .sheet-head, .ev-host .posts-head)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--pd-color-border-strong);
+}
+.frame[data-details~="panes"] :is(.orbit-room .tl-head, .orbit-room .sheet-head, .ev-host .posts-head) > * {
+  position: relative;
+  z-index: 1;
+  background: var(--legend-bg);
+}
+.frame[data-details~="panes"] :is(.orbit-room .tl-head, .orbit-room .sheet-head, .ev-host .posts-head) > b {
+  margin-left: 10px;
+  padding: 0 6px;
+  font-family: var(--pd-font-display);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.frame[data-details~="panes"] .orbit-room .sheet-head .latest {
+  padding-left: 6px;
+}
+.frame[data-details~="panes"] .ev-panel .part {
+  position: relative;
+  border-top-color: var(--pd-color-border-strong);
+}
+.frame[data-details~="panes"] .ev-panel .part h2 {
+  width: fit-content;
+  margin: -24px 0 8px 10px;
+  padding: 0 6px;
+  line-height: 16px;
+  background: var(--legend-bg);
+}
+
+/* (12) Mounting holes: MountHoles.vue needs a positioned pane. */
+.frame[data-details~="panes"] .ev-host .dialog {
+  position: relative;
+}
+
+/* (13) Dividers as traces, in three places:
+ *   a. the event panel's rules end in a via square;
+ *   b. a via where a column's legend meets its strong left rule;
+ *   c. the attendee's expiry rule turns 45° at its left end and ends in a via. */
+.frame[data-details~="panes"] .ev-panel .part::after,
+.frame[data-details~="panes"] :is(.orbit-room .timeline-col .tl-head, .ev-host .posts-col .posts-head)::after,
+.frame[data-details~="panes"] .ev-att.compact .expiry::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--legend-bg);
+  z-index: 2;
+}
+.frame[data-details~="panes"] .ev-panel .part::after {
+  top: -4px;
+  right: 0;
+}
+.frame[data-details~="panes"] :is(.orbit-room .timeline-col .tl-head, .ev-host .posts-col .posts-head)::after {
+  top: calc(50% - 3px);
+  left: -4px;
+}
+.frame[data-details~="panes"] .ev-att.compact .expiry {
+  position: relative;
+  border-bottom: 0;
+}
+.frame[data-details~="panes"] .ev-att.compact .expiry {
+  background-image: linear-gradient(var(--pd-color-border-strong), var(--pd-color-border-strong));
+  background-repeat: no-repeat;
+  background-position: 14px 100%;
+  background-size: calc(100% - 21px) 1px;
+}
+.frame[data-details~="panes"] .ev-att.compact .expiry::after {
+  right: 0;
+  bottom: -3px;
+}
+.frame[data-details~="panes"] .ev-att.compact .expiry::before {
+  /* the 45° jog: from the rule's left end up towards the strip */
+  content: "";
+  position: absolute;
+  left: 14px;
+  bottom: 0;
+  width: 20px;
+  height: 1px;
+  background: var(--pd-color-border-strong);
+  transform-origin: 0 50%;
+  rotate: -135deg;
+}
+
+/* (14) A very faint grid under the drawing area only. */
+.frame[data-details~="panes"] :is(.orbit-room .wrap, .ev-host .stage-box, .ev-att .strip) {
+  --grid-line: color-mix(in oklab, var(--pd-color-border-subtle) 35%, transparent);
+  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+
+/* (15) Sheets as daughterboards: edge-connector pads along the top; the grabber is a strip of pads. */
+.frame[data-details~="panes"] .orbit-room .sheet::before,
+.frame[data-details~="panes"] .ev-host .sheet-head::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, var(--pd-color-border-strong) 0 10px, transparent 10px 18px);
+  pointer-events: none;
+}
+.frame[data-details~="panes"] .ev-host .sheet {
+  padding-top: 0;
+}
+.frame[data-details~="panes"] .ev-host .sheet-head {
+  top: 0;
+  padding-top: 10px;
+}
+.frame[data-details~="panes"] .orbit-room .grabber {
+  width: 46px;
+  height: 6px;
+  margin-top: 4px;
+  background: repeating-linear-gradient(90deg, var(--pd-color-text-muted) 0 6px, transparent 6px 10px);
+}
+
+/* ============ Status ============ */
+
+/* (25) Toasts as one status line: an inverse bar along the bottom, "> SENT TO 3 DEVICES", no bounce. */
+.frame[data-details~="status"] :is(.orbit-room, .ev-host, .ev-att) > .notice {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  translate: none;
+  width: auto;
+  max-width: none;
+  min-height: 36px;
+  gap: 10px;
+  padding: 8px var(--pd-size-margin);
+  border-width: 1px 0 0;
+  font-family: var(--pd-font-display);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.frame[data-details~="status"] :is(.orbit-room, .ev-host, .ev-att) > .notice::before {
+  content: ">";
+}
+.frame[data-details~="status"] :is(.orbit-room, .ev-host, .ev-att) > .notice > svg {
+  display: none;
+}
+.frame[data-details~="status"] :is(.orbit-room, .ev-host, .ev-att) > .notice .link-btn {
+  margin-left: auto;
+  padding: 0;
+  color: var(--pd-color-on-inverse);
+  text-decoration: underline;
+  font: inherit;
+}
+.frame[data-details~="status"] :is(.orbit-room, .ev-host, .ev-att) > .toast-enter-from {
+  transform: none;
+}
+
+/* ============ Type ============ */
+
+/* (28) Numbers as readouts: label face, tabular figures. */
+.frame[data-details~="type"] :is(.orbit-room, .ev-host, .ev-att, .ev-panel) :is(.sheet-count, .pill-count, .readout, .ev-readout .p-trail) {
+  font-family: var(--pd-font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* (29) Labels and state words outside cards in caps with letter spacing; reading text keeps the reading face. */
+.frame[data-details~="type"]
+  :is(
+    .orbit-room .eyebrow,
+    .orbit-room .bar .status,
+    .orbit-room .banner > span,
+    .orbit-room .tl-head b,
+    .orbit-room .sheet-head b,
+    .orbit-room .key-item,
+    .ev-host .bar h1,
+    .ev-host .bar .status,
+    .ev-host .posts-head b,
+    .ev-host .sheet-head b,
+    .ev-host .event-btn,
+    .ev-att .title-row h1,
+    .ev-att .top .status,
+    .ev-att .new-pill,
+    .ev-panel h2,
+    .ev-panel .present
+  ) {
+  font-family: var(--pd-font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.frame[data-details~="type"] :is(.orbit-room .bar .status, .ev-host .bar .status, .ev-att .top .status, .orbit-room .key-item) {
+  font-size: 11px;
+  font-weight: 700;
+}
+.frame[data-details~="type"] :is(.ev-host .bar h1, .ev-att .title-row h1) {
+  letter-spacing: 0.12em;
+}
