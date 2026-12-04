@@ -7,6 +7,7 @@ import "@fontsource-variable/space-grotesk";
 import "./design/base.css";
 import "./design/board.css";
 import "./design/controls.css";
+import "./design/cuts.css";
 import { applyTheme } from "./design/applyTheme";
 import "animate.css";
 import "highlight.js/styles/base16/solarized-light.css";

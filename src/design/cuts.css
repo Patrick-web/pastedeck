@@ -1,0 +1,42 @@
+/*
+ * Cut edges for modals, sheets and dialogs: short straight slits cut into every edge, like a
+ * board scored for snapping off, or torn paper drawn with discrete cuts. Two slit spacings
+ * and two depths per edge overlap, so the rhythm looks irregular without any randomness.
+ * The slits go through the border and into the surface; behind them shows whatever is under
+ * the modal (the scrim). Add `pd-cut` to the modal's outer box.
+ */
+.pd-cut {
+  --cut-w: 2px;
+  --cut-deep: 12px;
+  --cut-short: 6px;
+  --cut-a: 53px;
+  --cut-b: 89px;
+  --slit-x-a: repeating-linear-gradient(90deg, #0000 0 calc(var(--cut-a) - var(--cut-w)), #000 0 var(--cut-a));
+  --slit-x-b: repeating-linear-gradient(90deg, #0000 0 calc(var(--cut-b) - var(--cut-w)), #000 0 var(--cut-b));
+  --slit-y-a: repeating-linear-gradient(180deg, #0000 0 calc(var(--cut-a) - var(--cut-w)), #000 0 var(--cut-a));
+  --slit-y-b: repeating-linear-gradient(180deg, #0000 0 calc(var(--cut-b) - var(--cut-w)), #000 0 var(--cut-b));
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 100% 100% no-repeat,
+    var(--slit-x-a) 21px 0 / 100% var(--cut-deep) no-repeat,
+    var(--slit-x-b) 47px 0 / 100% var(--cut-short) no-repeat,
+    var(--slit-x-a) 38px 100% / 100% var(--cut-short) no-repeat,
+    var(--slit-x-b) 9px 100% / 100% var(--cut-deep) no-repeat,
+    var(--slit-y-a) 0 33px / var(--cut-short) 100% no-repeat,
+    var(--slit-y-b) 0 12px / var(--cut-deep) 100% no-repeat,
+    var(--slit-y-a) 100% 7px / var(--cut-deep) 100% no-repeat,
+    var(--slit-y-b) 100% 61px / var(--cut-short) 100% no-repeat;
+  mask-composite: subtract, add, add, add, add, add, add, add, add;
+}
+
+/* Sheets pinned to the bottom of a phone screen have no bottom edge to cut. */
+.pd-cut.pd-cut-open-bottom {
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 100% 100% no-repeat,
+    var(--slit-x-a) 21px 0 / 100% var(--cut-deep) no-repeat,
+    var(--slit-x-b) 47px 0 / 100% var(--cut-short) no-repeat,
+    var(--slit-y-a) 0 33px / var(--cut-short) 100% no-repeat,
+    var(--slit-y-b) 0 12px / var(--cut-deep) 100% no-repeat,
+    var(--slit-y-a) 100% 7px / var(--cut-deep) 100% no-repeat,
+    var(--slit-y-b) 100% 61px / var(--cut-short) 100% no-repeat;
+  mask-composite: subtract, add, add, add, add, add, add;
+}

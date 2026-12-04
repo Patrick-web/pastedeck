@@ -1,6 +1,6 @@
 <template>
   <div class="scrim" data-test="settings" @click.self="$emit('close')" @keydown.esc="$emit('close')">
-    <section ref="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
+    <section ref="sheet" class="sheet pd-cut" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
       <header class="bar">
         <button v-if="page !== 'main'" type="button" class="back" data-test="back" @click="go('main')">‹ Settings</button>
         <h2 id="settings-title" ref="title" tabindex="-1">{{ PAGE_TITLE[page] }}</h2>
@@ -107,7 +107,7 @@
     </section>
 
     <div v-if="confirmAll" class="confirm-scrim" @click.self="confirmAll = false" @keydown.esc.stop="confirmAll = false">
-      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="fa-title" aria-describedby="fa-body">
+      <div class="dialog pd-cut" role="alertdialog" aria-modal="true" aria-labelledby="fa-title" aria-describedby="fa-body">
         <h3 id="fa-title">Forget everything on this device?</h3>
         <p id="fa-body">Name, last room, theme and saved host links.</p>
         <div class="row-btns">
