@@ -15,7 +15,7 @@
     <div class="flex gap-2">
       <button data-test="copy-link" type="button" class="bg-base-color rounded-full px-4 py-2 text-sm shadow"
         @click="copyLink">
-        {{ copied ? "Copied" : "Copy link" }}
+        {{ copied ? "Copied" : copyFailed ? "Couldn't copy. Copy it from the address bar" : "Copy link" }}
       </button>
       <button data-test="leave-room" type="button" class="bg-primary-light rounded-full px-4 py-2 text-sm shadow"
         @click="$emit('leave')">
@@ -43,6 +43,7 @@ export default defineComponent({
   data() {
     return {
       copied: false,
+      copyFailed: false,
     };
   },
   computed: {
@@ -72,9 +73,14 @@ export default defineComponent({
   },
   methods: {
     async copyLink() {
-      await navigator.clipboard.writeText(`${location.origin}/#${this.code}`);
-      this.copied = true;
-      setTimeout(() => (this.copied = false), 2000);
+      try {
+        await navigator.clipboard.writeText(`${location.origin}/#${this.code}`);
+        this.copied = true;
+        setTimeout(() => (this.copied = false), 2000);
+      } catch {
+        this.copyFailed = true;
+        setTimeout(() => (this.copyFailed = false), 4000);
+      }
     },
   },
 });

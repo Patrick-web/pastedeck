@@ -8,7 +8,7 @@
   ]">
     <div
       :class="[maximized ? 'flex flex-col justify-evenly p-12 h-full' : 'sm:grid sm:grid-cols-2 sm:gap-5 gap-1', 'options-wrapper flex place-items-center']">
-      <div class="paste-type group" @click="activePasteBox = 'text'">
+      <div class="paste-type group" data-test="tab-text" @click="activePasteBox = 'text'">
         <svg class="group-hover:rotate-180 min-w-[70px] sm:min-w-[8vw]" viewBox="0 0 100 100" fill="none"
           xmlns="http://www.w3.org/2000/svg">
           <rect width="100" height="100" rx="30" :fill="activePasteBox == 'text'
@@ -19,7 +19,7 @@
         <p class="paste-type-text">Text</p>
       </div>
 
-      <div class="paste-type group" @click="activePasteBox = 'images'">
+      <div class="paste-type group" data-test="tab-images" @click="activePasteBox = 'images'">
         <svg class="group-hover:rotate-145 min-w-[70px] sm:min-w-[8vw]" viewBox="0 0 210 204" fill="none"
           xmlns="http://www.w3.org/2000/svg">
           <path
@@ -33,7 +33,7 @@
         <p class="paste-type-text">Images</p>
       </div>
 
-      <div class="paste-type group" @click="activePasteBox = 'files'">
+      <div class="paste-type group" data-test="tab-files" @click="activePasteBox = 'files'">
         <svg
           class="group-hover:rotate-208 group-hover:-translate-x-2 group-hover:translate-y-3 min-w-[70px] sm:min-w-[8vw]"
           viewBox="0 0 225 202" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -50,7 +50,7 @@
         </p>
       </div>
 
-      <div class="paste-type group" @click="activePasteBox = 'code'">
+      <div class="paste-type group" data-test="tab-code" @click="activePasteBox = 'code'">
         <svg viewBox="0 0 232 230" class="group-hover:rotate-90 min-w-[70px] sm:min-w-[8vw]" fill="none"
           xmlns="http://www.w3.org/2000/svg">
           <path
@@ -78,10 +78,13 @@
       :class="[maximized ? 'h-[90%] mr-12 p-5' : 'h-[80%] w-[90%] p-3', 'paste-input-wrapper relative bg-primary-color grow rounded-3xl']">
       <div class="flex flex-col items-center gap-4 justify-center w-full  h-full">
         <hr class="h-[8px] w-[40%] hidden bg-primary-light border-none rounded-full mb-2" />
-        <text-uploader v-if="activePasteBox == 'text'" ref="textUploader" />
-        <code-uploader v-if="activePasteBox == 'code'" ref="codeUploader" />
-        <file-uploader v-if="activePasteBox == 'files'" ref="fileUploader" />
-        <image-uploader v-if="activePasteBox == 'images'" ref="imageUploader" />
+        <!-- KeepAlive: switching type keeps what was typed or picked in the others. -->
+        <KeepAlive>
+          <text-uploader v-if="activePasteBox == 'text'" ref="textUploader" />
+          <code-uploader v-else-if="activePasteBox == 'code'" ref="codeUploader" />
+          <file-uploader v-else-if="activePasteBox == 'files'" ref="fileUploader" />
+          <image-uploader v-else ref="imageUploader" />
+        </KeepAlive>
         <div class="flex flex-col items-center gap-2">
           <button @click="emit" :disabled="sending" data-test="emit"
             class="bg-btn-color px-10 py-2 rounded-[40px] font-medium hover:rounded-xl sm:hover:saturate-150 disabled:opacity-50">

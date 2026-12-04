@@ -2,9 +2,12 @@
   <div :class="['paste-box text-paste flex flex-col items-center gap-2']">
     <textarea v-model="pasteText" placeholder="Paste or Write text..."
       class="w-full h-full outline-none p-4 font-light bg-primary-light rounded-2xl"></textarea>
+    <p v-if="clipboardError" data-test="clipboard-error" role="status" class="text-sm px-3 py-1 rounded-full bg-red-200">
+      Couldn't read the clipboard. Paste into the box instead (Ctrl+V or long-press).
+    </p>
   </div>
   <button class="z-5 rounded-xl hover:rounded-[40px] bg-app-bg absolute top-6 right-6 w-10 h-10 drop-shadow"
-    @click="pasteClipboard">
+    data-test="paste-clipboard" @click="pasteClipboard">
     <img class="w-3 icon m-auto" src="../../assets/paste-icon.png" alt="paste icon" />
   </button>
 </template>
@@ -24,18 +27,17 @@ export default defineComponent({
   data() {
     return {
       pasteText: "",
+      clipboardError: false,
     };
   },
   methods: {
-    pasteClipboard() {
-      navigator.clipboard.readText().then(
-        (clipText) => {
-          this.pasteText = clipText.trim();
-        },
-        (err) => {
-          alert(err);
-        },
-      );
+    async pasteClipboard() {
+      try {
+        this.pasteText = (await navigator.clipboard.readText()).trim();
+        this.clipboardError = false;
+      } catch {
+        this.clipboardError = true;
+      }
     },
     /** Sends the text. Returns "sent", or why nothing was sent. */
     async emitText(): Promise<SendResult> {

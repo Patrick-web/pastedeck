@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mount } from "@vue/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
 import TextUploader from "./TextUploader.vue";
 import CodeUploader from "./CodeUploader.vue";
 import { fakeChannel, withChannel } from "../../test/fakes";
@@ -36,5 +36,32 @@ describe.each([
 
 		expect(await wrapper.vm[emitMethod]()).toBe("not-connected");
 		expect(wrapper.find("textarea").element.value).toBe("hello");
+	});
+});
+
+describe("TextUploader paste button", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("pastes from the clipboard", async () => {
+		vi.stubGlobal("navigator", { clipboard: { readText: vi.fn().mockResolvedValue("  from clipboard ") } });
+		const wrapper = mount(TextUploader, withChannel(fakeChannel()));
+
+		await wrapper.find("[data-test=paste-clipboard]").trigger("click");
+		await flushPromises();
+
+		expect(wrapper.find("textarea").element.value).toBe("from clipboard");
+	});
+
+	it("explains, without a pop-up, when the clipboard can't be read", async () => {
+		const alert = vi.fn();
+		vi.stubGlobal("alert", alert);
+		vi.stubGlobal("navigator", { clipboard: { readText: vi.fn().mockRejectedValue(new Error("NotAllowedError")) } });
+		const wrapper = mount(TextUploader, withChannel(fakeChannel()));
+
+		await wrapper.find("[data-test=paste-clipboard]").trigger("click");
+		await flushPromises();
+
+		expect(alert).not.toHaveBeenCalled();
+		expect(wrapper.find("[data-test=clipboard-error]").text()).toMatch(/couldn't read the clipboard/i);
 	});
 });

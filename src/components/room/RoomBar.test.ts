@@ -72,6 +72,16 @@ describe("RoomBar", () => {
 		expect(wrapper.find("[data-test=copy-link]").text()).toMatch(/copied/i);
 	});
 
+	it("says so when the link can't be copied", async () => {
+		vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+		const wrapper = mountBar();
+
+		await wrapper.find("[data-test=copy-link]").trigger("click");
+		await flushPromises();
+
+		expect(wrapper.find("[data-test=copy-link]").text()).toMatch(/couldn't copy/i);
+	});
+
 	it("leaves the room", async () => {
 		const wrapper = mountBar();
 

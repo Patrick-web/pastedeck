@@ -136,6 +136,16 @@ describe("EventBar", () => {
 		expect(writeText).toHaveBeenCalledWith(`${ORIGIN}/#event=${link.eventId}.${link.key}`);
 	});
 
+	it("says so when the attendee link can't be copied", async () => {
+		vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+		const bar = mountBar();
+
+		await bar.find("[data-test=copy-attendee-link]").trigger("click");
+		await flushPromises();
+
+		expect(bar.find("[data-test=copy-attendee-link]").text()).toMatch(/couldn't copy/i);
+	});
+
 	it("shows attendees no host tools", async () => {
 		const bar = mountBar({}, false);
 		await flushPromises();

@@ -50,6 +50,16 @@ describe("UploadContainer", () => {
 		expect(status(await emitText("hello", channel))).toMatch(/event is full/i);
 	});
 
+	it("keeps typed text when switching to another type and back", async () => {
+		const wrapper = mount(UploadContainer, { props: { showContainer: true }, ...withChannel(fakeChannel()) });
+		await wrapper.find("textarea").setValue("half-written note");
+
+		await wrapper.find("[data-test=tab-files]").trigger("click");
+		await wrapper.find("[data-test=tab-text]").trigger("click");
+
+		expect(wrapper.find("textarea").element.value).toBe("half-written note");
+	});
+
 	it("says when the connection dropped while sending", async () => {
 		const channel = fakeChannel({ refuse: "failed" });
 
