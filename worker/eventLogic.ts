@@ -229,6 +229,17 @@ export async function expireEvent(everyone: EventConnection[], store: EventStore
  * storage. The event passes each frame on to everyone connected and keeps nothing.
  */
 export function onEventFrame(sender: EventConnection, data: ArrayBuffer, everyone: EventConnection[], store: EventStore, now: number): void {
+	if (!sender.state.joined || !sender.state.host) {
+		// Not the host: charge the sender's own message budget, never the event's live budget.
+		const spent = spend(sender.state.rate, now);
+		sender.state = { ...sender.state, rate: spent.state };
+		if (!spent.allowed) {
+			sender.send({ type: "error", error: "rate-limited" });
+			if (spent.state.strikes > MAX_STRIKES) sender.close(1008, "too many messages");
+			return;
+		}
+		return sender.send({ type: "error", error: sender.state.joined ? "not-host" : "not-joined" });
+	}
 	// One budget per event, so a second host connection doesn't double it.
 	const { allowed, state: liveRate } = spend(store.getLiveRate() ?? newRateState(now, LIVE_RATE), now, LIVE_RATE);
 	store.setLiveRate(liveRate);
@@ -237,8 +248,6 @@ export function onEventFrame(sender: EventConnection, data: ArrayBuffer, everyon
 		if (liveRate.strikes > MAX_STRIKES) sender.close(1008, "too many frames");
 		return;
 	}
-	if (!sender.state.joined) return sender.send({ type: "error", error: "not-joined" });
-	if (!sender.state.host) return sender.send({ type: "error", error: "not-host" });
 	if (store.files !== "live" || !parseLiveFrame(data)) return sender.send({ type: "error", error: "bad-message" });
 	const meta = store.getMeta();
 	if (!meta || meta.state !== "live" || now >= meta.expiresAt) return sender.send({ type: "error", error: "event-ended" });
