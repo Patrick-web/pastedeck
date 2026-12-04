@@ -15,6 +15,16 @@ describe("RoomPicker", () => {
 		expect(typeof code === "string" && isRoomCode(code)).toBe(true);
 	});
 
+	it("offers to rejoin the last room, and only when there is one", async () => {
+		expect(mount(RoomPicker).find("[data-test=rejoin]").exists()).toBe(false);
+		const wrapper = mount(RoomPicker, { props: { lastRoom: "maple-river-tiger-cloud" } });
+
+		expect(wrapper.find("[data-test=rejoin]").text()).toContain("maple river tiger cloud");
+		await wrapper.find("[data-test=rejoin]").trigger("click");
+
+		expect(joined(wrapper)).toEqual(["maple-river-tiger-cloud"]);
+	});
+
 	it("offers to host an event", async () => {
 		const wrapper = mount(RoomPicker);
 

@@ -1,6 +1,7 @@
 <template>
-  <component :is="outer" class="p-item" :class="[`mode-${mode}`, { interactive: !!as, danger, selected }]" :role="outer === 'div' ? 'listitem' : undefined">
-    <component :is="as || 'div'" class="p-row" v-bind="rowAttrs" @click="as && $emit('select')">
+  <component :is="outer" class="p-item" :class="[`mode-${mode}`, { interactive: !!as, danger, selected }, $attrs.class]"
+    :style="$attrs.style" :role="outer === 'div' ? 'listitem' : undefined" v-bind="as ? {} : passAttrs">
+    <component :is="as || 'div'" class="p-row" v-bind="{ ...rowAttrs, ...(as ? passAttrs : {}) }" @click="as && $emit('select')">
       <span v-if="$slots.leading" class="p-lead" aria-hidden="true"><slot name="leading" /></span>
       <span class="p-body">
         <span v-if="$slots.overline || overline" class="p-overline"><slot name="overline">{{ overline }}</slot></span>
@@ -19,11 +20,13 @@
  * Slots: leading (icon), default (title), overline, subtitle, trailing (value, icon or control), below (e.g. a meter).
  * mode "stacked": overline, title and subtitle stack; the trailing slot sits at the right.
  * mode "inline": title left, subtitle right after it, trailing at the far right, all on one line.
- * as "button" | "a": the row becomes the control and emits `select`.
+ * as "button" | "a": the row becomes the control and emits `select`; other attributes
+ * (data-test, aria-*) then go on the control, so tests and assistive tech reach it.
  */
 import { defineComponent, type PropType } from "vue";
 
 export default defineComponent({
+  inheritAttrs: false,
   props: {
     mode: { type: String as PropType<"stacked" | "inline">, default: "stacked" },
     title: { type: String, default: "" },
@@ -41,6 +44,9 @@ export default defineComponent({
   computed: {
     outer(): string {
       return this.plain ? "div" : "li";
+    },
+    passAttrs(): Record<string, unknown> {
+      return Object.fromEntries(Object.entries(this.$attrs).filter(([k]) => k !== "class" && k !== "style"));
     },
     rowAttrs(): Record<string, string | undefined> {
       if (this.as === "button") return { type: "button" };
