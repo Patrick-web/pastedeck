@@ -15,6 +15,8 @@ export interface PlanLimits {
 	maxEventStorage: number;
 	/** Live attendee connections at once. Hosts don't count. */
 	maxAttendees: number;
+	/** Text and link posts per event. */
+	maxPosts: number;
 }
 
 export const PLANS = {
@@ -24,6 +26,7 @@ export const PLANS = {
 		maxFileSize: 100 * MB,
 		maxEventStorage: 500 * MB,
 		maxAttendees: 200,
+		maxPosts: 500,
 	},
 } as const satisfies Record<string, PlanLimits>;
 

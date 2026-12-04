@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import App from "./App.vue";
 import { newEventId, newSecret } from "../shared/eventIds";
+import { encryptJson, importEventKey } from "./events/crypto";
 import { createPeerMesh } from "./room/mesh";
 import { FakePeerConnection } from "./test/webrtc";
 import type { Paste } from "./pastes/types";
@@ -124,6 +125,11 @@ describe("App", () => {
 			expect(wrapper.text()).toContain("notes.pdf");
 		});
 		expect(wrapper.find("[data-test=peer]").attributes("title")).toBe("Phone");
+
+		// Following a link to the same room (hashchange) keeps what arrived.
+		window.dispatchEvent(new HashChangeEvent("hashchange"));
+		await flushPromises();
+		expect(wrapper.text()).toContain("hello from the phone");
 	});
 
 	it("opens the upload panel on screens where its + button is hidden (Tailwind sm, 640px and up)", async () => {
@@ -189,6 +195,33 @@ describe("App", () => {
 			await vi.waitFor(() => expect(wrapper.find("[data-test=host-error]").exists()).toBe(true));
 
 			expect(FakeWebSocket.all).toEqual([]);
+		});
+
+		it("shows the event's posts, decrypted, to an attendee who can't post", async () => {
+			history.replaceState(null, "", `/#event=${eventId}.${key}`);
+			const wrapper = mountApp();
+			await flushPromises();
+			lastSocket().emit("open");
+			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+			const data = await encryptJson(await importEventKey(key), { paste_type: "text", text_content: "slides at example.com" });
+			lastSocket().receive({ type: "items", items: [{ id: crypto.randomUUID(), data, at: 1 }] });
+
+			await vi.waitFor(() => expect(wrapper.find(".pastesWrapper").text()).toContain("slides at example.com"));
+			expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
+		});
+
+		it("gives the host the upload panel", async () => {
+			history.replaceState(null, "", `/#event=${eventId}.${key}.${newSecret()}`);
+			const wrapper = mountApp();
+			await flushPromises();
+			lastSocket().emit("open");
+			lastSocket().receive({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0 });
+			await flushPromises();
+			Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+			await flushPromises();
+
+			expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(true);
 		});
 
 		it("leaves the event", async () => {

@@ -3,7 +3,9 @@ import { hashToken, newSecret } from "../shared/eventIds";
 import type { EventServerMessage } from "../shared/eventMessages";
 import {
 	type EventConnection,
+	type EventItem,
 	type EventMeta,
+	MAX_HISTORY_CHUNK,
 	newEvent,
 	newEventConnectionState,
 	onEventClose,
@@ -31,7 +33,13 @@ type TestConnection = ReturnType<typeof connection>;
 
 async function setup() {
 	let meta: EventMeta | undefined = newEvent(await hashToken(HOST_TOKEN), 0);
-	const store = { getMeta: () => meta, putMeta: (m: EventMeta) => void (meta = m) };
+	const items: EventItem[] = [];
+	const store = {
+		getMeta: () => meta,
+		putMeta: (m: EventMeta) => void (meta = m),
+		getItems: () => [...items],
+		addItem: (item: EventItem) => void items.push(item),
+	};
 	const everyone: TestConnection[] = [];
 	const join = async (hostToken?: string) => {
 		const conn = connection();
@@ -39,7 +47,9 @@ async function setup() {
 		await onEventMessage(conn, JSON.stringify({ type: "join", ...(hostToken ? { hostToken } : {}) }), everyone, store, 0);
 		return conn;
 	};
-	return { store, everyone, join, clearMeta: () => void (meta = undefined) };
+	const send = (conn: TestConnection, message: unknown, now = 0) =>
+		onEventMessage(conn, JSON.stringify(message), everyone, store, now);
+	return { store, everyone, join, send, items, clearMeta: () => void (meta = undefined) };
 }
 
 describe("newEvent", () => {
@@ -136,5 +146,76 @@ describe("leaving an event", () => {
 		onEventClose(a, everyone.filter((c) => c !== a));
 
 		expect(host.inbox.at(-1)).toEqual({ type: "count", attendees: 0 });
+	});
+});
+
+describe("posting", () => {
+	const post = (data = "ZW5jcnlwdGVk") => ({ type: "post", item: { id: crypto.randomUUID(), data } });
+
+	it("stores the host's post and sends it to everyone, the host included", async () => {
+		const { join, send, items } = await setup();
+		const host = await join(HOST_TOKEN);
+		const a = await join();
+		const message = post();
+
+		await send(host, message, 5000);
+
+		const item = { ...message.item, at: 5000 };
+		expect(items).toEqual([item]);
+		expect(a.inbox.at(-1)).toEqual({ type: "item", item });
+		expect(host.inbox.at(-1)).toEqual({ type: "item", item });
+	});
+
+	it("doesn't let attendees post", async () => {
+		const { join, send, items } = await setup();
+		const a = await join();
+
+		await send(a, post());
+
+		expect(a.inbox.at(-1)).toEqual({ type: "error", error: "not-host" });
+		expect(items).toEqual([]);
+	});
+
+	it("refuses a post with an id it already has", async () => {
+		const { join, send, items } = await setup();
+		const host = await join(HOST_TOKEN);
+		const message = post();
+
+		await send(host, message);
+		await send(host, message);
+
+		expect(items).toHaveLength(1);
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "bad-message" });
+	});
+
+	it("stops at the plan's post limit", async () => {
+		const { join, send, items } = await setup();
+		const host = await join(HOST_TOKEN);
+		const limit = planLimits("free").maxPosts;
+		for (let i = 0; i < limit; i++) await send(host, post(), i * 1000);
+
+		await send(host, post(), limit * 1000);
+
+		expect(items).toHaveLength(limit);
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "too-many-posts" });
+	});
+
+	it("gives a late joiner everything posted so far, in order, in chunks", async () => {
+		const { join, send, items } = await setup();
+		const host = await join(HOST_TOKEN);
+		const big = "A".repeat(60_000);
+		for (let i = 0; i < 10; i++) await send(host, post(big), i * 1000);
+
+		const late = await join();
+
+		const chunks = late.inbox.filter((m) => m.type === "items");
+		expect(chunks.length).toBeGreaterThan(1);
+		const received = chunks.flatMap((m) => (m.type === "items" ? m.items : []));
+		expect(received).toEqual(items);
+		for (const chunk of chunks) {
+			const size = chunk.type === "items" ? chunk.items.reduce((n, item) => n + item.data.length, 0) : 0;
+			expect(size).toBeLessThanOrEqual(MAX_HISTORY_CHUNK);
+		}
+		expect(late.inbox[0]).toMatchObject({ type: "welcome" });
 	});
 });

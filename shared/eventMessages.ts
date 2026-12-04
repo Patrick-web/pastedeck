@@ -9,10 +9,25 @@ import { isSecret } from "./eventIds";
 /** No message may be bigger than this, in characters. */
 export const MAX_EVENT_MESSAGE_BYTES = 128 * 1024;
 
+/** Largest encrypted post, in base64url characters. */
+export const MAX_ITEM_DATA = 64 * 1024;
+
 export type EventState = "live" | "ended" | "expired";
 
+/** A post as the event stores it: encrypted in the host's browser, so the server can't read `data`. */
+export interface EventItem {
+	/** A UUID the host's browser made. */
+	id: string;
+	/** base64url of IV + AES-GCM ciphertext (src/events/crypto.ts). */
+	data: string;
+	/** When the event received it, in ms. */
+	at: number;
+}
+
 /** Browser → event. */
-export type EventClientMessage = { type: "join"; hostToken?: string };
+export type EventClientMessage =
+	| { type: "join"; hostToken?: string }
+	| { type: "post"; item: { id: string; data: string } };
 
 export type EventError =
 	| "bad-message"
@@ -22,12 +37,17 @@ export type EventError =
 	| "already-joined"
 	| "unknown-event"
 	| "not-host"
-	| "event-full";
+	| "event-full"
+	| "too-many-posts";
 
 /** Event → browser. */
 export type EventServerMessage =
 	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number }
 	| { type: "count"; attendees: number }
+	/** One new post. */
+	| { type: "item"; item: EventItem }
+	/** Part of the history, sent after the welcome. */
+	| { type: "items"; items: EventItem[] }
 	| { type: "error"; error: EventError };
 
 const STATES: readonly EventState[] = ["live", "ended", "expired"];
@@ -40,7 +60,10 @@ const ERRORS: readonly EventError[] = [
 	"unknown-event",
 	"not-host",
 	"event-full",
+	"too-many-posts",
 ];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 export function parseEventClientMessage(
 	raw: string,
@@ -53,6 +76,10 @@ export function parseEventClientMessage(
 		if (typeof value.hostToken === "string" && isSecret(value.hostToken)) {
 			return { ok: true, message: { type: "join", hostToken: value.hostToken } };
 		}
+	}
+	if (value.type === "post" && isObject(value.item)) {
+		const { id, data } = value.item;
+		if (isItemId(id) && isItemData(data)) return { ok: true, message: { type: "post", item: { id, data } } };
 	}
 	return { ok: false, error: "bad-message" };
 }
@@ -67,6 +94,15 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 			if (!isCount(expiresAt) || !isCount(attendees)) return null;
 			return { type: "welcome", host, state: state as EventState, expiresAt, attendees };
 		}
+		case "item": {
+			const item = readItem(value.item);
+			return item ? { type: "item", item } : null;
+		}
+		case "items": {
+			if (!Array.isArray(value.items)) return null;
+			const items = value.items.map(readItem);
+			return items.every((item) => item !== null) ? { type: "items", items: items as EventItem[] } : null;
+		}
 		case "count":
 			return isCount(value.attendees) ? { type: "count", attendees: value.attendees } : null;
 		case "error":
@@ -74,6 +110,24 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 		default:
 			return null;
 	}
+}
+
+function readItem(value: unknown): EventItem | null {
+	if (!isObject(value)) return null;
+	const { id, data, at } = value;
+	return isItemId(id) && isItemData(data) && isCount(at) ? { id, data, at } : null;
+}
+
+function isItemId(value: unknown): value is string {
+	return typeof value === "string" && UUID.test(value);
+}
+
+function isItemData(value: unknown): value is string {
+	return typeof value === "string" && value.length <= MAX_ITEM_DATA && BASE64URL.test(value);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isCount(value: unknown): value is number {

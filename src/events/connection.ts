@@ -1,5 +1,5 @@
 import { reactive } from "vue";
-import { type EventState, parseEventServerMessage } from "../../shared/eventMessages";
+import { type EventItem, type EventState, parseEventServerMessage } from "../../shared/eventMessages";
 import type { RoomSocket } from "../room/connection";
 
 export type EventStatus =
@@ -24,6 +24,8 @@ export interface EventConnectionState {
 
 export interface EventConnection {
 	readonly state: EventConnectionState;
+	/** Post an encrypted item. Only works once connected as host; returns whether it was sent. */
+	post(item: { id: string; data: string }): boolean;
 	close(): void;
 }
 
@@ -32,6 +34,8 @@ export interface EventConnectionOptions {
 	url: string;
 	/** Only on the host's devices. */
 	hostToken?: string;
+	/** Posts from the event: the history after joining, then each new one. Still encrypted. */
+	onItems?: (items: EventItem[]) => void;
 	openSocket?: (url: string) => RoomSocket;
 }
 
@@ -50,6 +54,7 @@ const FINAL: Partial<Record<string, EventStatus>> = {
 export function createEventConnection({
 	url,
 	hostToken,
+	onItems = () => {},
 	openSocket = (u) => new WebSocket(u),
 }: EventConnectionOptions): EventConnection {
 	const state = reactive<EventConnectionState>({
@@ -99,6 +104,12 @@ export function createEventConnection({
 			case "count":
 				state.attendees = message.attendees;
 				break;
+			case "items":
+				onItems(message.items);
+				break;
+			case "item":
+				onItems([message.item]);
+				break;
 			case "error": {
 				const final = FINAL[message.error];
 				if (final) state.status = final;
@@ -111,6 +122,11 @@ export function createEventConnection({
 
 	return {
 		state,
+		post(item) {
+			if (state.status !== "connected" || !state.host) return false;
+			socket.send(JSON.stringify({ type: "post", item }));
+			return true;
+		},
 		close() {
 			state.status = "closed";
 			clearTimeout(retryTimer);

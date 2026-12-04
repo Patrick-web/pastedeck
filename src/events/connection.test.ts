@@ -7,10 +7,13 @@ let sockets: FakeSocket[];
 const socket = () => sockets.at(-1) as FakeSocket;
 const say = (message: object) => socket().receive(JSON.stringify(message));
 
+let received: unknown[][];
+
 function connect(hostToken?: string) {
 	return createEventConnection({
 		url: "ws://x/ws/event/abc",
 		hostToken,
+		onItems: (items) => received.push(items),
 		openSocket: (url) => {
 			const s = new FakeSocket(url);
 			sockets.push(s);
@@ -21,6 +24,7 @@ function connect(hostToken?: string) {
 
 beforeEach(() => {
 	sockets = [];
+	received = [];
 	vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
@@ -90,5 +94,28 @@ describe("event connection", () => {
 		vi.advanceTimersByTime(60_000);
 		expect(sockets).toHaveLength(1);
 		expect(connection.state.status).toBe("closed");
+	});
+
+	it("passes on history and new posts", () => {
+		connect();
+		socket().open();
+		const item = { id: crypto.randomUUID(), data: "abc", at: 1 };
+		say({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+		say({ type: "items", items: [item] });
+		say({ type: "item", item });
+
+		expect(received).toEqual([[item], [item]]);
+	});
+
+	it("posts only once connected as host", () => {
+		const connection = connect(newSecret());
+		const item = { id: crypto.randomUUID(), data: "abc" };
+		expect(connection.post(item)).toBe(false);
+
+		socket().open();
+		say({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0 });
+
+		expect(connection.post(item)).toBe(true);
+		expect(socket().sent.at(-1)).toEqual({ type: "post", item });
 	});
 });

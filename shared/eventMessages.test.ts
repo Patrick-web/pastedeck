@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newSecret } from "./eventIds";
-import { MAX_EVENT_MESSAGE_BYTES, parseEventClientMessage, parseEventServerMessage } from "./eventMessages";
+import { MAX_EVENT_MESSAGE_BYTES, MAX_ITEM_DATA, parseEventClientMessage, parseEventServerMessage } from "./eventMessages";
 
 const parse = (value: unknown) => parseEventClientMessage(JSON.stringify(value));
 
@@ -9,6 +9,19 @@ describe("parseEventClientMessage", () => {
 		const token = newSecret();
 		expect(parse({ type: "join" })).toEqual({ ok: true, message: { type: "join" } });
 		expect(parse({ type: "join", hostToken: token })).toEqual({ ok: true, message: { type: "join", hostToken: token } });
+	});
+
+	it("accepts a post of encrypted data with a UUID", () => {
+		const item = { id: crypto.randomUUID(), data: "abc_-123" };
+		expect(parse({ type: "post", item, extra: 1 })).toEqual({ ok: true, message: { type: "post", item } });
+	});
+
+	it("refuses posts that aren't base64url, are too long, or lack a UUID", () => {
+		const id = crypto.randomUUID();
+		expect(parse({ type: "post", item: { id, data: "<script>" } }).ok).toBe(false);
+		expect(parse({ type: "post", item: { id, data: "" } }).ok).toBe(false);
+		expect(parse({ type: "post", item: { id, data: "A".repeat(MAX_ITEM_DATA + 1) } }).ok).toBe(false);
+		expect(parse({ type: "post", item: { id: "1", data: "abc" } }).ok).toBe(false);
 	});
 
 	it("refuses a join with a malformed host token, and unknown messages", () => {
@@ -34,6 +47,13 @@ describe("parseEventServerMessage", () => {
 			type: "error",
 			error: "event-full",
 		});
+	});
+
+	it("reads items and history, dropping malformed entries' whole message", () => {
+		const item = { id: crypto.randomUUID(), data: "abc", at: 5 };
+		expect(parseEventServerMessage(JSON.stringify({ type: "item", item }))).toEqual({ type: "item", item });
+		expect(parseEventServerMessage(JSON.stringify({ type: "items", items: [item, item] }))).toEqual({ type: "items", items: [item, item] });
+		expect(parseEventServerMessage(JSON.stringify({ type: "items", items: [item, { id: "x", data: "abc", at: 1 }] }))).toBeNull();
 	});
 
 	it("is null for anything malformed", () => {

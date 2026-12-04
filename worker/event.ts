@@ -3,6 +3,7 @@ import type { EventServerMessage } from "../shared/eventMessages";
 import {
 	type EventConnection,
 	type EventConnectionState,
+	type EventItem,
 	type EventMeta,
 	type EventStore,
 	newEvent,
@@ -12,6 +13,8 @@ import {
 } from "./eventLogic";
 
 const META_KEY = "meta";
+/** Posts are stored one per key, "item:000000" upward, so listing them keeps their order. */
+const ITEM_PREFIX = "item:";
 const HOST_HASH = /^[0-9a-f]{64}$/;
 
 interface SocketEventConnection extends EventConnection {
@@ -74,6 +77,11 @@ export class EventRoom extends DurableObject<Env> {
 		return {
 			getMeta: () => kv.get<EventMeta>(META_KEY),
 			putMeta: (meta) => kv.put(META_KEY, meta),
+			getItems: () => [...kv.list<EventItem>({ prefix: ITEM_PREFIX })].map(([, item]) => item),
+			addItem: (item) => {
+				const count = [...kv.list({ prefix: ITEM_PREFIX })].length;
+				kv.put(`${ITEM_PREFIX}${String(count).padStart(6, "0")}`, item);
+			},
 		};
 	}
 
