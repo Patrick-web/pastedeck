@@ -5,6 +5,7 @@
  */
 export const ICONS = {
 	plus: "M5 12h14M12 5v14",
+	dice: "M3 3h18v18H3zM7 7h2v2H7zM15 7h2v2h-2zM11 11h2v2h-2zM7 15h2v2H7zM15 15h2v2h-2z",
 	send: "M5 20h7V5M7 10l5-5 5 5",
 	check: "M4 12l5 5L20 6",
 	checks: "M1 12l5 5L17 6M12 15l2 2 9-9",

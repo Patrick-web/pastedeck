@@ -1,12 +1,12 @@
-import { normalizeRoomCode } from "../../../shared/roomCode";
+import { normalizePhrase } from "../../../shared/phrase";
 
 const KEY = "pd-last-room";
 
-/** The last room this device joined, offered as "Rejoin" on the start screen. */
+/** The last room this device joined (its normalized name), offered as "Rejoin" on the start screen. */
 export function readLastRoom(storage: Pick<Storage, "getItem"> = localStorage): string | null {
 	try {
 		const code = storage.getItem(KEY);
-		return code ? normalizeRoomCode(code) : null;
+		return code ? normalizePhrase(code) : null;
 	} catch {
 		return null;
 	}

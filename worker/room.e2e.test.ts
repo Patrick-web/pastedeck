@@ -3,19 +3,24 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_startWorker } from "wrangler";
 import type { ServerMessage } from "../shared/signaling";
 import { CLOSE_NOT_ALLOWED } from "../shared/closeCodes";
+import { phraseId } from "../shared/phrase";
 
 // Runs the real Worker and Room Durable Object in workerd, the Cloudflare
 // runtime, and talks to it over real WebSockets.
 
 const ORIGIN = "http://localhost:5173";
-const ROOM_A = "abandon-ability-able-about";
-const ROOM_B = "above-absent-absorb-abstract";
+const NAME_A = "abandon-ability-able-about";
+const NAME_B = "gdg-ke-2027-speaker1";
+/** Rooms are reached by the hash of their name; the server never sees the name. */
+let ROOM_A: string;
+let ROOM_B: string;
 
 let worker: Awaited<ReturnType<typeof unstable_startWorker>>;
 let base: URL;
 
 beforeAll(async () => {
 	if (!existsSync("dist/index.html")) throw new Error("Run `bun run build` first: the Worker serves dist/.");
+	[ROOM_A, ROOM_B] = await Promise.all([phraseId("room", NAME_A), phraseId("room", NAME_B)]);
 	worker = await unstable_startWorker({
 		config: "wrangler.jsonc",
 		// In-memory storage: test runs and the dev Worker don't share .wrangler/state.
@@ -80,6 +85,11 @@ function closeCodeFor(room: string, origin: string): Promise<number> {
 }
 
 describe("Room over real WebSockets", () => {
+	it("knows rooms only by id, never by name", async () => {
+		const byName = await fetch(new URL(`/ws/${NAME_A}`, base), { headers: { Origin: ORIGIN } });
+		expect(byName.status).toBe(400);
+	});
+
 	it("refuses a page from another site with a close code the page can read", async () => {
 		expect(await closeCodeFor(ROOM_A, "https://evil.example")).toBe(CLOSE_NOT_ALLOWED);
 	});

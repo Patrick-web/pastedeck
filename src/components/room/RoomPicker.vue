@@ -5,34 +5,54 @@
       <p class="tag">Send anything between your devices.</p>
     </header>
 
-    <PList class="actions" label="Start">
-      <PListItem v-if="lastRoom" as="button" data-test="rejoin" overline="Rejoin" :title="words(lastRoom)" @select="$emit('join', lastRoom)">
-        <template #leading><PIcon name="send" :size="18" /></template>
-      </PListItem>
-      <PListItem as="button" data-test="create-room" title="New room" @select="create">
-        <template #leading><PIcon name="plus" :size="18" /></template>
-      </PListItem>
-    </PList>
-
-    <form class="join" @submit.prevent="join">
-      <label for="room-code" class="pd-label eyebrow">Join a room</label>
+    <form v-if="naming" class="naming" data-test="new-name-form" @submit.prevent="submitName">
+      <WordInput ref="name" v-model="nameWords" data-test="new-name" :label="naming === 'room' ? 'New room' : 'Host an event'"
+        :invalid="!!nameError" @submit="submitName" />
+      <p class="fine">Random words. Type your own, or keep them.</p>
       <div class="row">
-        <input id="room-code" v-model="typed" data-test="room-code-input" type="text" autocomplete="off" autocapitalize="none"
-          spellcheck="false" placeholder="maple river tiger cloud" :aria-invalid="error ? 'true' : undefined"
-          aria-describedby="room-code-error" />
-        <button type="submit" class="btn" :class="{ primary: typed.trim() }" data-test="join">Join</button>
+        <button type="button" class="btn" data-test="reroll" aria-label="New random words" @click="reroll">
+          <PIcon name="dice" :size="18" />
+        </button>
+        <button type="button" class="btn" data-test="cancel-name" @click="naming = null">Cancel</button>
+        <button type="submit" class="btn primary grow" data-test="name-go" :disabled="naming === 'event' && hosting">
+          {{ naming === "room" ? "Open" : hosting ? "Creating…" : "Host" }}
+        </button>
       </div>
-      <p v-if="error" id="room-code-error" data-test="room-code-error" role="alert" class="error">{{ error }}</p>
+      <p v-if="nameError" data-test="name-error" role="alert" class="error">{{ nameError }}</p>
+      <template v-if="naming === 'event'">
+        <p v-if="hostError" data-test="host-error" role="alert" class="error">{{ hostError }}</p>
+        <a data-test="acceptable-use" class="fine" href="/acceptable-use.html" target="_blank" rel="noopener">Acceptable use</a>
+      </template>
     </form>
 
-    <section class="event" aria-labelledby="event-title">
-      <h2 id="event-title" class="pd-label eyebrow">Event</h2>
-      <button data-test="host-event" type="button" class="btn wide" :disabled="hosting" @click="$emit('hostEvent')">
-        <PIcon name="users" :size="18" />{{ hosting ? "Creating…" : "Host an event" }}
-      </button>
-      <a data-test="acceptable-use" class="fine" href="/acceptable-use.html" target="_blank" rel="noopener">Acceptable use</a>
-      <p v-if="hostError" data-test="host-error" role="alert" class="error">{{ hostError }}</p>
-    </section>
+    <template v-else>
+      <PList class="actions" label="Start">
+        <PListItem v-if="lastRoom" as="button" data-test="rejoin" overline="Rejoin" :title="spaced(lastRoom)" @select="$emit('join', lastRoom)">
+          <template #leading><PIcon name="send" :size="18" /></template>
+        </PListItem>
+        <PListItem as="button" data-test="create-room" title="New room" @select="startNaming('room')">
+          <template #leading><PIcon name="plus" :size="18" /></template>
+        </PListItem>
+      </PList>
+
+      <form class="join" data-test="join-form" @submit.prevent="join">
+        <WordInput v-model="typed" data-test="room-code-input" label="Join a room" placeholder="Room name"
+          :invalid="!!error" @submit="join" />
+        <div class="row">
+          <button type="submit" class="btn grow" :class="{ primary: typed.length }" data-test="join">Join</button>
+        </div>
+        <p v-if="error" id="room-code-error" data-test="room-code-error" role="alert" class="error">{{ error }}</p>
+      </form>
+
+      <section class="event" aria-labelledby="event-title">
+        <h2 id="event-title" class="pd-label eyebrow">Event</h2>
+        <button data-test="host-event" type="button" class="btn wide" :disabled="hosting" @click="startNaming('event')">
+          <PIcon name="users" :size="18" />{{ hosting ? "Creating…" : "Host an event" }}
+        </button>
+        <a data-test="acceptable-use" class="fine" href="/acceptable-use.html" target="_blank" rel="noopener">Acceptable use</a>
+        <p v-if="hostError" data-test="host-error" role="alert" class="error">{{ hostError }}</p>
+      </section>
+    </template>
 
     <button type="button" class="icon-btn settings" data-test="open-settings" aria-label="Settings" @click="$emit('settings')">
       <PIcon name="settings" :size="20" />
@@ -42,13 +62,17 @@
 
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
-import { newRoomCode, normalizeRoomCode } from "../../../shared/roomCode";
+import { newRoomCode } from "../../../shared/roomCode";
+import { normalizePhrase, phraseWords } from "../../../shared/phrase";
 import PIcon from "../../ui/PIcon.vue";
+import WordInput from "../../ui/WordInput.vue";
 import PList from "../../ui/PList.vue";
 import PListItem from "../../ui/PListItem.vue";
 
+const NAME_RULE = "1 to 6 words, no # / ? % \\.";
+
 export default defineComponent({
-  components: { PIcon, PList, PListItem },
+  components: { PIcon, PList, PListItem, WordInput },
   props: {
     /** Why the last attempt to host an event failed, if it did. */
     hostError: { type: String, default: "" },
@@ -58,31 +82,59 @@ export default defineComponent({
     lastRoom: { type: String as PropType<string | null>, default: null },
   },
   emits: {
-    join: (code: string) => typeof code === "string",
-    hostEvent: () => true,
+    /** The normalized name of the room to open. */
+    join: (name: string) => typeof name === "string",
+    /** The normalized name of the event to host. */
+    hostEvent: (name: string) => typeof name === "string",
     settings: () => true,
   },
   data() {
     return {
-      typed: "",
+      /** The words typed under Join a room. */
+      typed: [] as string[],
       error: "",
+      /** Naming a new room or event, or neither. */
+      naming: null as "room" | "event" | null,
+      nameWords: [] as string[],
+      nameError: "",
     };
   },
   methods: {
-    words(code: string): string {
-      return code.replace(/-/g, " ");
+    spaced(name: string): string {
+      return phraseWords(name).join(" ");
     },
-    create() {
-      this.$emit("join", newRoomCode());
+    /** The normalized name, or null with a terse reason. */
+    check(words: string[]): string | null {
+      return normalizePhrase(words.join(" "));
+    },
+    startNaming(kind: "room" | "event") {
+      this.naming = kind;
+      this.nameError = "";
+      this.reroll();
+      void this.$nextTick(() => (this.$refs.name as InstanceType<typeof WordInput> | undefined)?.focus());
+    },
+    reroll() {
+      this.nameWords = phraseWords(newRoomCode());
+      this.nameError = "";
+    },
+    submitName() {
+      const name = this.check(this.nameWords);
+      if (!name) {
+        this.nameError = NAME_RULE;
+        return;
+      }
+      this.nameError = "";
+      if (this.naming === "event") this.$emit("hostEvent", name);
+      else this.$emit("join", name);
     },
     join() {
-      const code = normalizeRoomCode(this.typed);
-      if (!code) {
-        this.error = "Not a room code: four words, like maple river tiger cloud.";
+      const name = this.check(this.typed);
+      if (!name) {
+        this.error = NAME_RULE;
         return;
       }
       this.error = "";
-      this.$emit("join", code);
+      this.$emit("join", name);
     },
   },
 });
@@ -131,21 +183,17 @@ export default defineComponent({
   display: flex;
   gap: 8px;
 }
-/* The code field is a socket: sunken well, strong outline. */
-input {
+.naming,
+.join {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.naming .fine {
+  margin: 0;
+}
+.btn.grow {
   flex: 1;
-  min-width: 0;
-  min-height: var(--pd-size-control, 44px);
-  padding: 0 12px;
-  border: 1px solid var(--pd-color-border-strong);
-  background: var(--pd-color-surface-sunken);
-}
-input:focus {
-  outline: none;
-  border-color: var(--pd-color-text);
-}
-input[aria-invalid="true"] {
-  border-color: var(--pd-color-danger);
 }
 /* Size only: the keycap look comes from design/controls.css. */
 .btn {
@@ -180,7 +228,7 @@ input[aria-invalid="true"] {
   color: var(--pd-color-text-secondary);
 }
 .error {
-  margin: 8px 0 0;
+  margin: 0;
   font-size: 14px;
   color: var(--pd-color-danger);
 }

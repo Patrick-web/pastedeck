@@ -108,7 +108,7 @@
 
 <script lang="ts">
 /**
- * The room, feed first: header (the four words, a status line, add a device,
+ * The room, feed first: header (the room's name as words, a status line, add a device,
  * settings, leave), the connection banner with Try now, the feed (oldest first,
  * pinned to the end) with the composer under it, and the board shrunk beside it:
  * a rail on the left from 840 px, a one-row strip under the header below that
@@ -122,6 +122,7 @@
  * into it (timeline.progress / failOwn).
  */
 import { defineComponent, type PropType } from "vue";
+import { phraseWords } from "../../shared/phrase";
 import PIcon from "../ui/PIcon.vue";
 import PasteCard from "../ui/PasteCard.vue";
 import Composer from "../ui/Composer.vue";
@@ -192,7 +193,7 @@ export default defineComponent({
       return this.width >= 840;
     },
     words(): string[] {
-      return this.code.split("-");
+      return phraseWords(this.code);
     },
     devices(): StageDevice[] {
       const s = this.session.state;

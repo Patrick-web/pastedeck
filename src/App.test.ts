@@ -7,6 +7,7 @@ import { createPeerMesh } from "./room/mesh";
 import { FakePeerConnection } from "./test/webrtc";
 import type { Paste } from "./pastes/types";
 import { CLOSE_TOO_MANY } from "../shared/closeCodes";
+import { phraseId } from "../shared/phrase";
 import { savedKey } from "./screens/event/EventHost.vue";
 
 /** Stands in for the browser's WebSocket so the test can play the room. */
@@ -51,6 +52,18 @@ const lastSocket = () => {
 	return socket;
 };
 
+/** The room's socket, once the app has worked out the room's id (a hash of its name). */
+const roomSocket = () => vi.waitFor(lastSocket);
+
+/** Type a room's name under Join a room and press Enter. */
+async function joinByName(wrapper: ReturnType<typeof mountApp>, name: string) {
+	const input = wrapper.find<HTMLInputElement>("[data-test=room-code-input] [data-test=word-draft]");
+	input.element.value = name;
+	await input.trigger("input");
+	await input.trigger("keydown", { key: "Enter" });
+	await input.trigger("keydown", { key: "Enter" });
+}
+
 // Unmount each test's app, so a leftover one can't reconnect and become lastSocket() in the next test.
 enableAutoUnmount(afterEach);
 
@@ -74,28 +87,39 @@ describe("App", () => {
 	it("joins the room in the link", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		const socket = await roomSocket();
 		await flushPromises();
 
-		expect(lastSocket().url).toMatch(/\/ws\/maple-river-tiger-cloud$/);
+		expect(socket.url).toMatch(new RegExp(`/ws/${await phraseId("room", "maple-river-tiger-cloud")}$`));
 		expect(wrapper.find("[data-test=room-code]").text()).toBe("maple-river-tiger-cloud");
+	});
+
+	it("joins a room by a chosen name, telling the server only its hash", async () => {
+		history.replaceState(null, "", "/#GDG-KE-2027-caf%C3%A9");
+		const wrapper = mountApp();
+		const socket = await roomSocket();
+		await flushPromises();
+
+		expect(socket.url).toMatch(new RegExp(`/ws/${await phraseId("room", "gdg-ke-2027-café")}$`));
+		expect(socket.url).not.toMatch(/gdg/i);
+		expect(wrapper.find("[data-test=room-code]").text()).toBe("gdg-ke-2027-café");
 	});
 
 	it("joins a room picked in the app and puts it in the link", async () => {
 		const wrapper = mountApp();
 
-		await wrapper.find("[data-test=room-code-input]").setValue("maple river tiger cloud");
-		await wrapper.find("form").trigger("submit");
-		await flushPromises();
+		await joinByName(wrapper, "Maple river tiger Café");
+		const socket = await roomSocket();
 
-		expect(location.hash).toBe("#maple-river-tiger-cloud");
-		expect(lastSocket().url).toMatch(/\/ws\/maple-river-tiger-cloud$/);
+		expect(location.hash).toBe("#maple-river-tiger-caf%C3%A9");
+		expect(socket.url).toMatch(new RegExp(`/ws/${await phraseId("room", "maple-river-tiger-café")}$`));
 	});
 
 	it("shows pastes sent directly from another device in the room", async () => {
 		vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
-		const socket = lastSocket();
+		const socket = await roomSocket();
 		// The phone: a second device, reaching the app through the fake room.
 		const phone = createPeerMesh({
 			maxBytes: 1_000_000,
@@ -140,7 +164,7 @@ describe("App", () => {
 	it("shows the composer once in the room, on any screen size", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
-		lastSocket().emit("open");
+		(await roomSocket()).emit("open");
 		lastSocket().receive({ type: "welcome", id: "me", peers: [] });
 		await flushPromises();
 
@@ -151,6 +175,7 @@ describe("App", () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
 		const composers = () => wrapper.findAllComponents({ name: "Composer" }).length;
+		await roomSocket();
 		await flushPromises();
 		// While connecting, the one composer is there but can't send yet.
 		expect(composers()).toBe(1);
@@ -172,6 +197,7 @@ describe("App", () => {
 	it("says when the server refuses the connection, and tries again only when asked", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		await roomSocket();
 		await flushPromises();
 
 		lastSocket().emit("close", { code: CLOSE_TOO_MANY });
@@ -188,7 +214,7 @@ describe("App", () => {
 	it("hides the composer when the room is full", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
-		lastSocket().emit("open");
+		(await roomSocket()).emit("open");
 		lastSocket().receive({ type: "error", error: "room-full" });
 		await flushPromises();
 
@@ -198,6 +224,7 @@ describe("App", () => {
 	it("starts each room with an empty list: pastes from the last room don't carry over", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		await roomSocket();
 		await flushPromises();
 		(wrapper.vm as unknown as { timeline: { addReceived(p: Paste, from: string, name: string): void } }).timeline.addReceived(
 			{ id: crypto.randomUUID(), paste_type: "text", text_content: "from the first room", live_paste: true },
@@ -208,8 +235,7 @@ describe("App", () => {
 		expect(wrapper.text()).toContain("from the first room");
 
 		await wrapper.find("[data-test=leave-room]").trigger("click");
-		await wrapper.find("[data-test=room-code-input]").setValue("ocean lamp river stone");
-		await wrapper.find("form").trigger("submit");
+		await joinByName(wrapper, "ocean lamp river stone");
 		await flushPromises();
 
 		expect(wrapper.text()).not.toContain("from the first room");
@@ -218,6 +244,7 @@ describe("App", () => {
 	it("leaves the room", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		await roomSocket();
 		await flushPromises();
 
 		await wrapper.find("[data-test=leave-room]").trigger("click");

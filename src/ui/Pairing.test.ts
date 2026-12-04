@@ -7,7 +7,7 @@ afterEach(() => {
 });
 
 describe("Pairing", () => {
-	it("shows the four words and a QR code drawn here", async () => {
+	it("shows the words and a QR code drawn here", async () => {
 		const fetch = vi.fn();
 		vi.stubGlobal("fetch", fetch);
 		const wrapper = mount(Pairing, { props: { code: "maple-river-tiger-cloud" } });
@@ -36,6 +36,21 @@ describe("Pairing", () => {
 
 		expect(writeText).toHaveBeenCalledWith("maple river tiger cloud");
 		expect(wrapper.find("[data-test=copy-words]").text()).toBe("Copied");
+	});
+
+	it("shows a chosen name's words, copies them with spaces and shares a link that survives non-ASCII", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		const share = vi.fn().mockResolvedValue(undefined);
+		vi.stubGlobal("navigator", { clipboard: { writeText }, share });
+		const wrapper = mount(Pairing, { props: { code: "gdg-ke-2027-café" } });
+
+		expect(wrapper.findAll("[data-test=pair-words] span").map((w) => w.text())).toEqual(["gdg", "ke", "2027", "café"]);
+		await wrapper.find("[data-test=copy-words]").trigger("click");
+		await wrapper.find("[data-test=share-link]").trigger("click");
+		await flushPromises();
+
+		expect(writeText).toHaveBeenCalledWith("gdg ke 2027 café");
+		expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: `${location.origin}/#gdg-ke-2027-caf%C3%A9` }));
 	});
 
 	it("shares the room link, or copies it where sharing isn't available", async () => {

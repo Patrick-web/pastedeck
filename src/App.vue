@@ -30,6 +30,7 @@ import { createTimeline } from "./timeline/timeline";
 import { planLimits } from "../shared/plans";
 import { readDeviceName } from "./screens/settings/storage";
 import { roomFromHash, roomSocketUrl } from "./room/location";
+import { phraseLink } from "../shared/phrase";
 
 export default defineComponent({
   components: { RoomPicker, RoomScreen, EventScreen, SettingsSheet },
@@ -82,8 +83,8 @@ export default defineComponent({
   },
   methods: {
     /** Join a room picked in the app. The room goes in the link, so it can be shared or reloaded. */
-    joinRoom(code: string) {
-      history.pushState(null, "", `#${code}`);
+    joinRoom(name: string) {
+      history.pushState(null, "", phraseLink(location.origin, name));
       this.openRoomFromLink();
     },
     leaveRoom() {
@@ -145,8 +146,15 @@ export default defineComponent({
       if (!code) return;
       saveLastRoom(code);
       this.lastRoom = code;
+      void this.connectRoom(code);
+    },
+    /** Open the room's connection. Its URL carries a hash of the name, which takes a moment to work out. */
+    async connectRoom(code: string) {
+      const url = await roomSocketUrl(location, code);
+      // The link may have moved on meanwhile, or another call got there first.
+      if (this.roomCode !== code || this.session) return;
       const session = createRoomSession({
-        url: roomSocketUrl(location, code),
+        url,
         name: this.deviceName,
         maxBytes: MAX_SEND_BYTES,
         onPaste: (raw, from) => {

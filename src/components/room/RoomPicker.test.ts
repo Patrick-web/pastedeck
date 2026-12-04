@@ -3,16 +3,55 @@ import { mount } from "@vue/test-utils";
 import { isRoomCode } from "../../../shared/roomCode";
 import RoomPicker from "./RoomPicker.vue";
 
+/** Type into a WordInput's box, as a keyboard would. */
+async function type(wrapper: ReturnType<typeof mount>, scope: string, text: string) {
+	const input = wrapper.find<HTMLInputElement>(`[data-test=${scope}] [data-test=word-draft]`);
+	input.element.value = text;
+	await input.trigger("input");
+}
+async function enter(wrapper: ReturnType<typeof mount>, scope: string) {
+	await wrapper.find(`[data-test=${scope}] [data-test=word-draft]`).trigger("keydown", { key: "Enter" });
+}
+const words = (wrapper: ReturnType<typeof mount>, scope: string) =>
+	wrapper.findAll(`[data-test=${scope}] [data-test=word] .text`).map((w) => w.text());
+
 const joined = (wrapper: ReturnType<typeof mount>) => (wrapper.emitted("join") ?? []).map(([code]) => code);
 
 describe("RoomPicker", () => {
-	it("creates a new room", async () => {
+	it("creates a new room with random words you can keep with Enter", async () => {
 		const wrapper = mount(RoomPicker);
 
 		await wrapper.find("[data-test=create-room]").trigger("click");
+		const suggested = words(wrapper, "new-name");
+		expect(isRoomCode(suggested.join("-"))).toBe(true);
+		await enter(wrapper, "new-name");
 
-		const [code] = joined(wrapper);
-		expect(typeof code === "string" && isRoomCode(code)).toBe(true);
+		expect(joined(wrapper)).toEqual([suggested.join("-")]);
+	});
+
+	it("rolls new random words on the random key", async () => {
+		const wrapper = mount(RoomPicker);
+		await wrapper.find("[data-test=create-room]").trigger("click");
+		const first = words(wrapper, "new-name").join("-");
+
+		let rolled = first;
+		for (let i = 0; i < 5 && rolled === first; i++) {
+			await wrapper.find("[data-test=reroll]").trigger("click");
+			rolled = words(wrapper, "new-name").join("-");
+		}
+
+		expect(rolled).not.toBe(first);
+		expect(isRoomCode(rolled)).toBe(true);
+	});
+
+	it("creates a room with a name you choose, normalized", async () => {
+		const wrapper = mount(RoomPicker);
+		await wrapper.find("[data-test=create-room]").trigger("click");
+
+		await type(wrapper, "new-name", "GDG-KE-2027-Speaker1");
+		await wrapper.find("[data-test=new-name-form]").trigger("submit");
+
+		expect(joined(wrapper)).toEqual(["gdg-ke-2027-speaker1"]);
 	});
 
 	it("offers to rejoin the last room, and only when there is one", async () => {
@@ -25,12 +64,17 @@ describe("RoomPicker", () => {
 		expect(joined(wrapper)).toEqual(["maple-river-tiger-cloud"]);
 	});
 
-	it("offers to host an event", async () => {
+	it("hosts an event under random words or a name you choose", async () => {
 		const wrapper = mount(RoomPicker);
 
 		await wrapper.find("[data-test=host-event]").trigger("click");
+		const suggested = words(wrapper, "new-name");
+		expect(isRoomCode(suggested.join("-"))).toBe(true);
+		await type(wrapper, "new-name", "GDG KE 2027 ");
+		await enter(wrapper, "new-name");
 
-		expect(wrapper.emitted("hostEvent")).toHaveLength(1);
+		expect(wrapper.emitted("hostEvent")).toEqual([["gdg-ke-2027"]]);
+		expect(joined(wrapper)).toEqual([]);
 	});
 
 	it("shows why an event couldn't be created", () => {
@@ -39,11 +83,22 @@ describe("RoomPicker", () => {
 		expect(wrapper.find("[data-test=host-error]").text()).toBe("Couldn't create the event.");
 	});
 
+	it("joins a room by any name, from a pasted link too", async () => {
+		const wrapper = mount(RoomPicker);
+		await wrapper
+			.find("[data-test=room-code-input] [data-test=word-draft]")
+			.trigger("paste", { clipboardData: { getData: () => "https://pastedeck.example/#GDG-KE-caf%C3%A9" } });
+
+		await wrapper.find("[data-test=join-form]").trigger("submit");
+
+		expect(joined(wrapper)).toEqual(["gdg-ke-café"]);
+	});
+
 	it("joins a room from the code someone typed", async () => {
 		const wrapper = mount(RoomPicker);
 
-		await wrapper.find("[data-test=room-code-input]").setValue("  Maple river TIGER cloud ");
-		await wrapper.find("form").trigger("submit");
+		await type(wrapper, "room-code-input", "  Maple river TIGER cloud ");
+		await enter(wrapper, "room-code-input");
 
 		expect(joined(wrapper)).toEqual(["maple-river-tiger-cloud"]);
 	});
@@ -53,19 +108,22 @@ describe("RoomPicker", () => {
 		const join = () => wrapper.find("[data-test=join]");
 		expect(join().classes()).not.toContain("primary");
 
-		await wrapper.find("[data-test=room-code-input]").setValue("maple");
+		await type(wrapper, "room-code-input", "maple");
 
 		expect(join().classes()).toContain("primary");
 	});
 
-	it("explains when the code isn't valid", async () => {
+	it("explains when the name isn't valid", async () => {
 		const wrapper = mount(RoomPicker);
 
-		await wrapper.find("[data-test=room-code-input]").setValue("maple river");
-		await wrapper.find("form").trigger("submit");
+		await enter(wrapper, "room-code-input");
+		expect(wrapper.find("[data-test=room-code-error]").text()).toMatch(/1 to 6 words/i);
+
+		await type(wrapper, "room-code-input", "a#b ");
+		await wrapper.find("[data-test=join-form]").trigger("submit");
 
 		expect(joined(wrapper)).toEqual([]);
-		expect(wrapper.find("[data-test=room-code-error]").text()).toMatch(/four words/i);
+		expect(wrapper.find("[data-test=room-code-error]").exists()).toBe(true);
 	});
 
 	it("links the acceptable-use rules next to hosting an event", () => {

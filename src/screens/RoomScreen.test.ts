@@ -72,6 +72,14 @@ afterEach(() => {
 });
 
 describe("RoomScreen: header", () => {
+	it("shows a chosen name as its words, with any number of them", () => {
+		const { wrapper } = setup(undefined, { code: "gdg-ke-2027-café-x" });
+		const header = wrapper.find("[data-test=room-code]");
+
+		expect(header.text()).toBe("gdg-ke-2027-café-x");
+		expect(header.attributes("title")).toBe("gdg ke 2027 café x");
+	});
+
 	it("shows the room code and who is here", async () => {
 		const session = fakeSession();
 		phoneAndMac(session);

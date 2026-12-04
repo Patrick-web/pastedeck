@@ -18,11 +18,12 @@
 
 <script lang="ts">
 /**
- * How another device joins: a QR code drawn locally, the four words, and
- * Share link (the system share sheet, else copy) / Copy words.
- * Props: `code` (maple-river-tiger-cloud), `small` (inside a dialog or the drawing).
+ * How another device joins: a QR code drawn locally, the room's name as words, and
+ * Share link (the system share sheet, else copy) / Copy words (joined by spaces).
+ * Props: `code` (the normalized name, gdg-ke-2027-speaker1), `small` (inside a dialog or the drawing).
  */
 import { defineComponent } from "vue";
+import { phraseLink, phraseWords } from "../../shared/phrase";
 import PQr from "./PQr.vue";
 
 type Done = "" | "copied" | "failed";
@@ -36,10 +37,10 @@ export default defineComponent({
   data: () => ({ linkDone: "" as Done, wordsDone: "" as Done }),
   computed: {
     words(): string[] {
-      return this.code.split("-");
+      return phraseWords(this.code);
     },
     link(): string {
-      return `${location.origin}/#${this.code}`;
+      return phraseLink(location.origin, this.code);
     },
     shareLabel(): string {
       return this.linkDone === "copied" ? "Link copied" : this.linkDone === "failed" ? "Couldn't copy" : "Share link";
@@ -107,7 +108,7 @@ h2 {
   color: var(--pd-color-text-secondary);
   font-size: var(--pd-type-footnote-size, 13px);
 }
-/* Board detail 18: the four words as part numbers, one inverse box each. */
+/* Board detail 18: the name's words as part numbers, one inverse box each. */
 .words {
   display: flex;
   flex-wrap: wrap;
