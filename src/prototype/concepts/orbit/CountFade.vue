@@ -4,7 +4,7 @@
 
 <script lang="ts">
 import { defineComponent } from "vue";
-import { SecondThrottle } from "./eventGeometry";
+import { SecondThrottle } from "./throttle";
 
 /** A number that changes at most once a second, as a crossfade (M20). No rolling digits. */
 export default defineComponent({

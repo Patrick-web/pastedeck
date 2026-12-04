@@ -17,6 +17,7 @@
  *
  * Status colours stay in every theme so errors still read as errors.
  */
+import { reactive } from "vue";
 import type { ColorSet, SkinTokens } from "../../../design/tokens";
 
 export interface TerminalTheme {
@@ -101,6 +102,9 @@ export const THEMES: Record<"mono" | "phosphor" | "amber" | "paper" | "hue", { l
 };
 export type ThemeId = keyof typeof THEMES;
 export const THEME_ORDER = Object.keys(THEMES) as ThemeId[];
+
+/** The chosen theme (a setting; black and white unless the user picks another). */
+export const themeState = reactive({ theme: "mono" as ThemeId });
 
 export function themeFor(id: ThemeId, scheme: "light" | "dark", tokens: SkinTokens): TerminalTheme {
   if (id === "mono") return scheme === "dark" ? MONO_DARK : MONO_LIGHT;

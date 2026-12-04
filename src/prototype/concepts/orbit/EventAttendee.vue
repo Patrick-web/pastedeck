@@ -2,7 +2,7 @@
   <div ref="root" class="ev-att" :class="expanded ? 'expanded' : 'compact'">
     <!-- Deleted or expired: replaces the feed -->
     <section v-if="event.phase === 'expired'" class="full-panel" data-test="event-expired">
-      <div class="gone-pic" aria-hidden="true"><EventStageSwitch :event="event" variant="compact" :capacity="capacity" /></div>
+      <div class="gone-pic" aria-hidden="true"><CircuitEvent :event="event" variant="compact" :capacity="capacity" /></div>
       <h1 ref="goneHead" tabindex="-1">This event was deleted</h1>
       <p>Files you saved are still on this device.</p>
       <button type="button" class="btn primary" @click="leave">Leave</button>
@@ -31,7 +31,7 @@
         </p>
 
         <div class="strip" :class="{ tall: expanded }">
-          <EventStageSwitch :event="event" :variant="expanded ? 'compact' : 'strip'" :capacity="capacity" :drop-key="dropKey" />
+          <CircuitEvent :event="event" :variant="expanded ? 'compact' : 'strip'" :capacity="capacity" :drop-key="dropKey" />
         </div>
         <p class="privacy">End-to-end encrypted</p>
 
@@ -88,12 +88,12 @@ import PIcon from "../../parts/PIcon.vue";
 import type { ProtoPaste } from "../../mock";
 import { downloadPost, eventNotify, expiryLine, PLAN, statusLine, type ProtoEvent } from "../../mock-event";
 import CountFade from "./CountFade.vue";
-import EventStageSwitch from "./EventStageSwitch.vue";
+import CircuitEvent from "./circuit/EventStage.vue";
 
 const KIND_WORD: Record<ProtoPaste["kind"], string> = { text: "text", otp: "code", markdown: "notes", link: "link", code: "code", image: "image", file: "file" };
 
 export default defineComponent({
-  components: { CountFade, EventStageSwitch, PCard, PIcon },
+  components: { CountFade, CircuitEvent, PCard, PIcon },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },

@@ -2,7 +2,7 @@
   <div ref="root" class="ev-host" :class="expanded ? 'expanded' : 'compact'">
     <!-- Deleted by you: replaces everything -->
     <section v-if="event.phase === 'expired'" class="full-panel" data-test="event-deleted">
-      <div class="gone-pic" aria-hidden="true"><EventStageSwitch :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
+      <div class="gone-pic" aria-hidden="true"><CircuitEvent :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
       <h1 ref="goneHead" tabindex="-1">Event deleted</h1>
       <p>Every post and file is gone.</p>
       <div class="row-btns">
@@ -13,7 +13,7 @@
 
     <!-- One-time: save your host link -->
     <section v-else-if="!event.hostLinkSaved" class="full-panel save" aria-labelledby="save-title">
-      <div class="save-pic" aria-hidden="true"><EventStageSwitch :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
+      <div class="save-pic" aria-hidden="true"><CircuitEvent :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
             <h1 id="save-title">Save your host link</h1>
       <p>The only way back in. It can’t be sent again.</p>
       <div class="field">
@@ -55,7 +55,7 @@
         </header>
 
         <div class="stage-box">
-          <EventStageSwitch :event="event" :variant="expanded ? 'full' : 'compact'" :capacity="capacity" centre-label="You" />
+          <CircuitEvent :event="event" :variant="expanded ? 'full' : 'compact'" :capacity="capacity" centre-label="You" />
         </div>
 
         <!-- Compact: posts and composer under the picture -->
@@ -164,10 +164,10 @@ import { deleteEvent, endEvent, eventNotify, expiresAt, expiryLine, leaveEvent, 
 import CountFade from "./CountFade.vue";
 import EventPanel from "./EventPanel.vue";
 import EventPresenter from "./EventPresenter.vue";
-import EventStageSwitch from "./EventStageSwitch.vue";
+import CircuitEvent from "./circuit/EventStage.vue";
 
 export default defineComponent({
-  components: { CountFade, EventPanel, EventPresenter, EventStageSwitch, PCard, PComposer, PIcon, PQr },
+  components: { CountFade, EventPanel, EventPresenter, CircuitEvent, PCard, PComposer, PIcon, PQr },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },

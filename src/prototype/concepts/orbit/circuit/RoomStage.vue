@@ -81,10 +81,10 @@
 
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
-import PIcon from "../../../../parts/PIcon.vue";
-import PPairing from "../../../../parts/PPairing.vue";
-import type { IconName } from "../../../../parts/icons";
-import { deviceById, type DeliveryState, type Device, type Room } from "../../../../mock";
+import PIcon from "../../../parts/PIcon.vue";
+import PPairing from "../../../parts/PPairing.vue";
+import type { IconName } from "../../../parts/icons";
+import { deviceById, type DeliveryState, type Device, type Room } from "../../../mock";
 import {
   activityOf, incomingFor, litSteps, outgoingFor, pointAtDist, polyLength, shortName, subPath, svgPoints,
   type Activity, type MarkerState, type Outgoing, type Point,

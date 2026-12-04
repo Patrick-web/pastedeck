@@ -1,10 +1,13 @@
 /**
- * PROTOTYPE: what each device is doing, derived the same way as OrbitStage.vue, for the hex look.
+ * PROTOTYPE: what each device is doing, for the circuit board drawing.
  * Pure functions: the component keeps the timers (landing, ghosts) and passes them in.
  */
-import type { IconName } from "../../../../parts/icons";
-import type { DeliveryState, Device, ProtoPaste, Room } from "../../../../mock";
-import { kindIcon } from "../../OrbitStage.vue";
+import type { IconName } from "../../../parts/icons";
+import type { DeliveryState, Device, PasteKind, ProtoPaste, Room } from "../../../mock";
+
+export function kindIcon(kind: PasteKind): IconName {
+  return ({ text: "text", otp: "text", markdown: "text", link: "link", code: "code", image: "image", file: "file" } as const)[kind];
+}
 
 export interface Point {
 	x: number;

@@ -62,9 +62,9 @@
 
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
-import PIcon from "../../../../parts/PIcon.vue";
-import { postTitle, type ProtoEvent } from "../../../../mock-event";
-import { SecondThrottle } from "../../eventGeometry";
+import PIcon from "../../../parts/PIcon.vue";
+import { postTitle, type ProtoEvent } from "../../../mock-event";
+import { SecondThrottle } from "../throttle";
 import { layoutBoard, type BoardLayout, type Rect } from "./eventLayout";
 
 type StageVariant = "full" | "compact" | "strip" | "projector";

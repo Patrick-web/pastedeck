@@ -20,7 +20,7 @@
 
       <div ref="wrap" class="wrap">
         <div class="layer" :class="{ tucked }" :style="layerStyle">
-          <RoomStageSwitch v-if="box.w > 0" :room="room" :width="box.w" :height="box.h" :dense="!expanded"
+          <CircuitRoom v-if="box.w > 0" :room="room" :width="box.w" :height="box.h" :dense="!expanded"
             @pick="setRecipient(room, $event)" @focus="focusPaste" />
         </div>
 
@@ -121,7 +121,7 @@ import PCard from "../parts/PCard.vue";
 import PComposer from "../parts/PComposer.vue";
 import PIcon from "../parts/PIcon.vue";
 import PPairing from "../parts/PPairing.vue";
-import RoomStageSwitch from "./orbit/RoomStageSwitch.vue";
+import CircuitRoom from "./orbit/circuit/RoomStage.vue";
 import { deviceById, dismissNotice, relativeTime, retry, setRecipient, type Device, type ProtoPaste, type Room } from "../mock";
 
 type Detent = "peek" | "mid" | "full";
@@ -130,7 +130,7 @@ const PEEK = 68;
 const RAIL = 64;
 
 export default defineComponent({
-  components: { RoomStageSwitch, PAvatar, PCard, PComposer, PIcon, PPairing },
+  components: { CircuitRoom, PAvatar, PCard, PComposer, PIcon, PPairing },
   props: { room: { type: Object as PropType<Room>, required: true } },
   data: () => ({
     width: 0,

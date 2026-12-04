@@ -10,7 +10,7 @@
       <p v-if="!gone" class="addr">{{ hostName }}</p>
 
       <div class="orbit-box">
-        <EventStageSwitch :event="event" variant="projector" :capacity="capacity" centre-label="Host" />
+        <CircuitEvent :event="event" variant="projector" :capacity="capacity" centre-label="Host" />
       </div>
 
       <div v-if="!gone" class="count-row">
@@ -49,12 +49,11 @@ import PIcon from "../../parts/PIcon.vue";
 import PQr from "../../parts/PQr.vue";
 import type { IconName } from "../../parts/icons";
 import { cssVariables, skinTokens, type Scheme } from "../../../design/tokens";
-import { lookState } from "./looks";
-import { hierarchyVars, terminalTokens, themeFor } from "./terminal";
+import { hierarchyVars, terminalTokens, themeFor, themeState } from "./terminal";
 import { relativeTime, type ProtoPaste } from "../../mock";
 import { expiresAt, PLAN, postTitle, type ProtoEvent } from "../../mock-event";
-import EventStageSwitch from "./EventStageSwitch.vue";
-import { SecondThrottle } from "./eventGeometry";
+import CircuitEvent from "./circuit/EventStage.vue";
+import { SecondThrottle } from "./throttle";
 
 /**
  * The projected view (events.md "Presenter view"). Nothing private: no host link, composer,
@@ -62,7 +61,7 @@ import { SecondThrottle } from "./eventGeometry";
  * stand-in for the presenting window's vh.
  */
 export default defineComponent({
-  components: { EventStageSwitch, PIcon, PQr },
+  components: { CircuitEvent, PIcon, PQr },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },
@@ -93,7 +92,7 @@ export default defineComponent({
       const hue = Number(new URLSearchParams(location.search).get("hue") ?? 0) || 0;
       const scheme: Scheme = this.dark ? "dark" : "light";
       const tokens = skinTokens("signature", { scheme, hue, contrastMore: true });
-      const theme = themeFor(lookState.theme, scheme, tokens);
+      const theme = themeFor(themeState.theme, scheme, tokens);
       const vars = { ...cssVariables(terminalTokens(tokens, theme)), ...hierarchyVars(theme) };
       return Object.fromEntries(Object.entries(vars).filter(([k]) => k.startsWith("--pd-color-")));
     },
