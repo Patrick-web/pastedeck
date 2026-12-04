@@ -48,6 +48,7 @@ The codebase is moving from JS to TypeScript step by step:
 
 - **Vue style:** Options API (`data`, `methods`, `emits`), not `<script setup>`. Follow the style of the file you are editing.
 - **Global components** registered in `main.js`: `BaseInput`, `BaseButton`, `Loader`.
+- **Code highlighting:** the `v-highlightjs` directive (`src/code/highlight.ts`, registered in `main.js`) loads highlight.js's "common" languages with a dynamic `import()` the first time code is shown, so it stays out of the first download. Don't import `highlight.js` statically (a test checks).
 - **Path alias:** `@` → `src/`, set in both `vite.config.js` and `tsconfig.app.json`.
 - **State:** there is no store. All state lives in `App.vue`, which passes it down with props and receives events back. App owns the room session and `provide`s a getter for it under `PASTE_CHANNEL` (`src/room/channel.ts`); uploaders `inject` it in a small `setup()`. Don't put it on `window`.
 - **Paste logic lives in `src/pastes/`**, as plain modules with tests next to them. Keep components thin and put behaviour here:

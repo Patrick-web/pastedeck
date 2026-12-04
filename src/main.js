@@ -2,8 +2,8 @@ import { createApp } from "vue";
 import App from "./App.vue";
 import "./index.css";
 import "animate.css";
-import VueHighlightJS from "vue3-highlightjs";
-import "vue3-highlightjs/styles/solarized-light.css";
+import "highlight.js/styles/base16/solarized-light.css";
+import { highlightjs } from "./code/highlight";
 
 import BaseInput from "@/components/reusables/BaseInput.vue";
 import BaseButton from "@/components/reusables/BaseButton.vue";
@@ -13,5 +13,5 @@ const app = createApp(App);
 app.component("BaseInput", BaseInput);
 app.component("BaseButton", BaseButton);
 app.component("Loader", Loader);
-app.use(VueHighlightJS);
+app.directive("highlightjs", highlightjs);
 app.mount("#app");
