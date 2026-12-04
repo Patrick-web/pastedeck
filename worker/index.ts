@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
-import { parseClientMessage, type ServerMessage } from "../shared/signaling";
+import type { ServerMessage } from "../shared/signaling";
 import { handleRequest } from "./http";
-import { type Connection, type ConnectionState, newConnectionState, onClose, onMessage } from "./roomLogic";
+import { acceptsJoin, type Connection, type ConnectionState, newConnectionState, onClose, onMessage } from "./roomLogic";
 import { getIceServers, type IceCache } from "./turn";
 
 const ICE_CACHE_KEY = "ice";
@@ -43,12 +43,15 @@ export class Room extends DurableObject<Env> {
 			ws.close(1003, "text messages only");
 			return;
 		}
-		// Only joining devices get ICE servers, so only fetch (or read the cache) for a join.
-		const parsed = parseClientMessage(message);
-		const iceServers = parsed.ok && parsed.message.type === "join" ? await this.iceServers() : null;
 		const room = this.connections();
 		const sender = room.find((conn) => conn.ws === ws);
-		if (sender) onMessage(sender, message, room, Date.now(), iceServers);
+		if (!sender) return;
+		// Only fetch (or read cached) TURN credentials for a join the room will accept.
+		const iceServers = acceptsJoin(sender, message, room, Date.now()) ? await this.iceServers() : null;
+		// Read the room again: others may have joined or left while we waited.
+		const current = this.connections();
+		const self = current.find((conn) => conn.ws === ws);
+		if (self) onMessage(self, message, current, Date.now(), iceServers);
 	}
 
 	/** STUN/TURN servers for this room, with TURN credentials cached in the room's storage. */

@@ -92,10 +92,26 @@ export function onClose(left: Connection, others: Connection[]): void {
 	broadcast(others, left, { type: "peer-left", id: left.peerId });
 }
 
+/**
+ * True if `raw` is a join that onMessage would accept: within the sender's
+ * rate limit, not already joined, and the room has space. The Durable Object
+ * uses this to fetch TURN credentials only when they will be handed out.
+ * Spends nothing.
+ */
+export function acceptsJoin(sender: Connection, raw: string, room: Connection[], now: number): boolean {
+	if (refilledTokens(sender, now) < 1 || sender.state.joined) return false;
+	const parsed = parseClientMessage(raw);
+	return parsed.ok && parsed.message.type === "join" && joinedPeers(room, sender).length < MAX_PEERS;
+}
+
+function refilledTokens(sender: Connection, now: number): number {
+	const { tokens, refilledAt } = sender.state;
+	return Math.min(RATE_LIMIT_BURST, tokens + ((now - refilledAt) / 1000) * RATE_LIMIT_PER_SECOND);
+}
+
 /** Spend one message from the sender's budget. False if it has run out. */
 function takeToken(sender: Connection, now: number): boolean {
-	const { tokens, refilledAt } = sender.state;
-	const refilled = Math.min(RATE_LIMIT_BURST, tokens + ((now - refilledAt) / 1000) * RATE_LIMIT_PER_SECOND);
+	const refilled = refilledTokens(sender, now);
 	const allowed = refilled >= 1;
 	sender.state = {
 		...sender.state,
