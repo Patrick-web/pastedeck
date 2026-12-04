@@ -299,9 +299,9 @@ export default defineComponent({
  */
 .key {
   --travel: 4px;
-  --cap-top: #5a5f68;
-  --cap-bottom: #3a3e45;
-  --skirt: #24272c;
+  --cap-top: #737983;
+  --cap-bottom: #4b5058;
+  --skirt: #2c2f35;
   --skirt-dark: #17191c;
   position: relative;
   display: inline-flex;
@@ -347,11 +347,14 @@ export default defineComponent({
   align-items: center;
   gap: 8px;
   padding: 0 14px;
-  font: 700 12px/1 "Space Grotesk Variable", sans-serif;
+  font: 800 12px/1 "Space Grotesk Variable", sans-serif;
   letter-spacing: 0.14em;
-  color: #e9ecf0;
-  /* printed on the cap: a hair of shadow under the ink */
-  text-shadow: 0 1px 0 rgb(0 0 0 / 0.45);
+  /* Engraved into the cap: the cut is darker than the plastic, its top wall in shadow,
+     its bottom lip catching the light from above. */
+  color: #1b1d21;
+  text-shadow:
+    0 1px 0 rgb(255 255 255 / 0.24),
+    0 -1px 0 rgb(0 0 0 / 0.55);
 }
 .key:hover .cap {
   filter: brightness(1.08);
@@ -379,6 +382,8 @@ kbd {
   border: 1px solid currentColor;
   border-radius: 2px;
   opacity: 0.8;
+  /* the engraved box around the letter: shadowed top wall, lit bottom lip */
+  box-shadow: inset 0 1px 0 rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 248 225 / 0.6);
 }
 
 /* Lit keys: a translucent amber cap over a lamp. Unarmed, the lamp is out and the cap is dim. */
@@ -389,7 +394,10 @@ kbd {
   --skirt-dark: #321e04;
 }
 .key.lit .legend {
-  color: #ffd99a;
+  color: #2a1600;
+  text-shadow:
+    0 1px 0 rgb(255 200 120 / 0.25),
+    0 -1px 0 rgb(0 0 0 / 0.5);
 }
 .key.lit:not(.send),
 .key.lit.armed {
@@ -412,8 +420,10 @@ kbd {
 }
 .key.lit:not(.send) .legend,
 .key.lit.armed .legend {
-  color: #2e1800;
-  text-shadow: 0 1px 0 rgb(255 255 255 / 0.35);
+  color: #6b3a00;
+  text-shadow:
+    0 1px 0 rgb(255 248 225 / 0.75),
+    0 -1px 0 rgb(90 45 0 / 0.55);
 }
 .key.send:not(.armed) {
   cursor: default;
