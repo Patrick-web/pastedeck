@@ -4,7 +4,7 @@ Paste Deck is a small web app for sending text, code, images and files between y
 
 **Events** are for sharing with an audience: one host posts, attendees join by QR code and get everything posted so far. Event posts and files are encrypted in the host's browser and kept only for a limited time (see below).
 
-**Live at https://pastedeck.justpatrick.workers.dev** (the old address, `pastedeck.pages.dev`, redirects there).
+**Live at https://pastedeck.pages.dev**, installable as an app on phones and computers (the `workers.dev` address redirects there).
 
 Version 2 rewrote the app to send pastes peer to peer over WebRTC, with signaling on Cloudflare, and removed the old Supabase storage and Deno relay. [docs/code-review.md](docs/code-review.md) has the review behind it and the roadmap.
 
@@ -57,7 +57,7 @@ bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
 
 ### Deploying
 
-`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). Event mode also needs the secrets `TURNSTILE_SECRET`, `ADMIN_TOKEN` and `REPORT_EMAIL`, and the var `TURNSTILE_SITE_KEY`. Stored event files also need R2 (the bucket `pastedeck-events` and the `r2_buckets` binding in `wrangler.jsonc`); without it, files are shared live only. The checklist is in [docs/code-review.md §7.7](docs/code-review.md). The main address is `pastedeck.pages.dev`: the Cloudflare Pages project `pastedeck` builds `main` and serves the app, and its Functions (`functions/`) pass `/ws/*` and `/api/*` to the Worker through the service binding `PASTEDECK` set on the Pages project. The Worker also serves the app at its `workers.dev` address.
+`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). Event mode also needs the secrets `TURNSTILE_SECRET`, `ADMIN_TOKEN` and `REPORT_EMAIL`, and the var `TURNSTILE_SITE_KEY`. Stored event files also need R2 (the bucket `pastedeck-events` and the `r2_buckets` binding in `wrangler.jsonc`); without it, files are shared live only. The checklist is in [docs/code-review.md §7.7](docs/code-review.md). The main address is `pastedeck.pages.dev`: the Cloudflare Pages project `pastedeck` builds `main` and serves the app, and its Functions (`functions/`) pass `/ws/*` and `/api/*` to the Worker through the service binding `PASTEDECK` set on the Pages project. Pages on the Worker's `workers.dev` address redirect to `pastedeck.pages.dev`, so everyone installs the same app.
 
 ### Rooms in development
 
@@ -93,4 +93,4 @@ src/components/
 
 ## Known limitations
 
-- There is no PWA support yet. `public/site.webmanifest` exists, but no service worker is registered.
+- Installable (PWA): opens offline, asks to install after the first paste, and takes shares from other apps on Android and desktop Chromium. iOS has no share target, so there you open the app and pick.

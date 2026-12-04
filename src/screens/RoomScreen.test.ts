@@ -5,6 +5,7 @@ import RoomScreen from "./RoomScreen.vue";
 import { createTimeline } from "../timeline/timeline";
 import { fakeUrls } from "../test/fakes";
 import { ICONS } from "../ui/icons";
+import { appInstaller } from "../pwa/installer";
 import type { RoomSession, RoomSessionState } from "../room/session";
 import type { Paste, SendOptions, SendResult } from "../pastes/types";
 
@@ -541,5 +542,53 @@ describe("RoomScreen: layout", () => {
 
 		expect(wrapper.findAll("[data-test=composer]")).toHaveLength(1);
 		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("draft");
+	});
+});
+
+describe("RoomScreen: installing", () => {
+	beforeEach(() => localStorage.removeItem("pd-install"));
+	afterEach(() => {
+		appInstaller().state.method = "none";
+		document.body.innerHTML = "";
+	});
+
+	it("suggests installing only once something has arrived, and Not now puts it away", async () => {
+		appInstaller().state.method = "prompt";
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper, timeline } = setup(session);
+		expect(wrapper.find("[data-test=install-nudge]").exists()).toBe(false);
+
+		timeline.addReceived({ id: "t", paste_type: "text", text_content: "hi", live_paste: true }, "a", "Phone");
+		await flushPromises();
+		expect(wrapper.find("[data-test=install-nudge]").exists()).toBe(true);
+
+		await wrapper.find("[data-test=nudge-dismiss]").trigger("click");
+		expect(wrapper.find("[data-test=install-nudge]").exists()).toBe(false);
+		expect(JSON.parse(localStorage.getItem("pd-install") ?? "{}").dismissals).toBe(1);
+	});
+
+	it("shows the Add to Home Screen steps on iPhone, with the room's link to copy", async () => {
+		appInstaller().state.method = "ios";
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper, timeline } = setup(session);
+		timeline.addReceived({ id: "t", paste_type: "text", text_content: "hi", live_paste: true }, "a", "Phone");
+		await flushPromises();
+
+		await wrapper.find("[data-test=nudge-install]").trigger("click");
+		await flushPromises();
+		const dialog = wrapper.find("[data-test=install-dialog]");
+		expect(dialog.text()).toContain("Add to Home Screen");
+		expect(dialog.find("[data-test=copy-room-link]").exists()).toBe(true);
+	});
+
+	it("puts what another app shared into the composer", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper } = setup(session, { shared: { text: "shared text", files: [] } });
+		await flushPromises();
+		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("shared text");
+		expect(wrapper.emitted("shared-taken")).toHaveLength(1);
 	});
 });

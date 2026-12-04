@@ -64,6 +64,20 @@
           </PList>
         </div>
 
+        <div v-if="installer.state.standalone || installer.state.method !== 'none'" class="section" role="group" aria-labelledby="sec-app">
+          <h3 id="sec-app" class="eyebrow">App</h3>
+          <PList inset size="dense">
+            <PListItem v-if="installer.state.standalone" mode="inline" title="Paste Deck app" data-test="installed-row">
+              <template #leading><PIcon name="check" :size="18" /></template>
+              <template #trailing><span class="state-word">Installed</span></template>
+            </PListItem>
+            <PListItem v-else as="button" mode="inline" :title="installTitle" :value="installValue" data-test="install-row"
+              :aria-disabled="installer.state.busy ? 'true' : undefined" @select="install">
+              <template #leading><PIcon name="save" :size="18" /></template>
+            </PListItem>
+          </PList>
+        </div>
+
         <div class="section" role="group" aria-labelledby="sec-about">
           <h3 id="sec-about" class="eyebrow">About</h3>
           <PList inset size="dense">
@@ -87,6 +101,11 @@
       <!-- ===== Colour ===== -->
       <div v-else-if="page === 'colour'" class="section">
         <Jumpers label="Colour" :options="hueOptions" :model-value="String(settings.hue)" @update:model-value="settings.hue = Number($event)" />
+      </div>
+
+      <!-- ===== Add to Home Screen / Dock (Safari) ===== -->
+      <div v-else-if="page === 'install'" class="section">
+        <InstallSteps :method="installer.state.method === 'mac' ? 'mac' : 'ios'" />
       </div>
 
       <!-- ===== Privacy ===== -->
@@ -134,14 +153,16 @@ import PList from "../ui/PList.vue";
 import PListItem from "../ui/PListItem.vue";
 import Jumpers, { type JumperOption } from "./settings/Jumpers.vue";
 import { themeSettings } from "../design/applyTheme";
+import { appInstaller } from "../pwa/installer";
+import InstallSteps from "../pwa/InstallSteps.vue";
 import { DEFAULT_THEME, THEME_ORDER, THEMES, themeFor, type ThemeId } from "../design/theme";
 import { forgetLastRoom, readLastRoom, saveLastRoom } from "./start/lastRoom";
 import { DEVICE_NAME_MAX, forgetEverything, readDeviceName, saveDeviceName } from "./settings/storage";
 
-type Page = "main" | "theme" | "colour" | "privacy";
+type Page = "main" | "theme" | "colour" | "privacy" | "install";
 type Scheme = "system" | "light" | "dark";
 
-const PAGE_TITLE: Record<Page, string> = { main: "Settings", theme: "Theme", colour: "Colour", privacy: "Privacy" };
+const PAGE_TITLE: Record<Page, string> = { main: "Settings", theme: "Theme", colour: "Colour", privacy: "Privacy", install: "Install" };
 const SCHEMES: Scheme[] = ["system", "light", "dark"];
 const SCHEME_LABEL: Record<Scheme, string> = { system: "System", light: "Light", dark: "Dark" };
 const HUE_NAMES = ["Red", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Violet", "Pink", "Rose"];
@@ -154,18 +175,20 @@ const PRIVACY: [string, string, string][] = [
   ["Relay credentials", "The room's storage on Cloudflare", "Until the room empties"],
   ["Event posts and files", "Cloudflare, encrypted in the host's browser; the key is only in the link", "Until the event ends"],
   ["Your IP address", "Seen by Cloudflare per connection, for rate limits", "Not kept"],
-  ["On this device", "Name, theme, last room, saved host links", "Until you forget them"],
+  ["On this device", "Name, theme, last room, saved host links, install reminders", "Until you forget them"],
+  ["App files", "This device, so Paste Deck opens offline. Never your pastes", "Until the next version"],
+  ["Shared from other apps", "This device, until the composer takes it", "A moment"],
 ];
 
 export default defineComponent({
   directives: { trapFocus },
-  components: { PIcon, PList, PListItem, Jumpers },
+  components: { PIcon, PList, PListItem, Jumpers, InstallSteps },
   emits: {
     close: () => true,
     "device-name": (name: string) => typeof name === "string",
     "last-room": (code: string | null) => code === null || typeof code === "string",
   },
-  setup: () => ({ settings: themeSettings, PAGE_TITLE, PRIVACY, DEVICE_NAME_MAX }),
+  setup: () => ({ settings: themeSettings, PAGE_TITLE, PRIVACY, DEVICE_NAME_MAX, installer: appInstaller() }),
   data() {
     return {
       page: "main" as Page,
@@ -179,6 +202,16 @@ export default defineComponent({
     };
   },
   computed: {
+    installTitle(): string {
+      const m = this.installer.state.method;
+      return m === "ios" ? "Add to Home Screen" : m === "mac" ? "Add to Dock" : "Install Paste Deck";
+    },
+    /** How the last try went, said on the row itself. */
+    installValue(): string {
+      if (this.installer.state.busy) return "Installing…";
+      const outcome = this.installer.state.outcome;
+      return outcome === "installed" ? "Installed" : outcome === "dismissed" ? "Not installed" : outcome === "failed" ? "Couldn't install" : "";
+    },
     fixedScheme(): "light" | "dark" | null {
       return THEMES[this.settings.theme].scheme;
     },
@@ -225,6 +258,11 @@ export default defineComponent({
     },
     words(code: string): string {
       return code.replace(/-/g, " ");
+    },
+    /** Straight from the click: the browser's install dialog needs it. Safari gets the steps. */
+    async install() {
+      if (this.installer.state.busy) return;
+      if ((await this.installer.install()) === "steps") this.go("install");
     },
     go(page: Page) {
       this.page = page;

@@ -26,6 +26,24 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("Composer", () => {
+	it("puts what another app shared into the draft, without sending it", async () => {
+		const file = new File(["x"], "photo.png", { type: "image/png" });
+		const { wrapper, send } = setup([], { prefill: { text: "From another app", files: [file] } });
+		await flushPromises();
+
+		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("From another app");
+		expect(wrapper.findAll("[data-test=attached]").map((a) => a.text())).toEqual([expect.stringContaining("photo.png")]);
+		expect(send).not.toHaveBeenCalled();
+		expect(wrapper.emitted("prefilled")).toHaveLength(1);
+	});
+
+	it("adds a share to a draft already being typed", async () => {
+		const { wrapper } = setup();
+		await wrapper.find("[data-test=composer-text]").setValue("mine");
+		await wrapper.setProps({ prefill: { text: "shared", files: [] } });
+		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("mine\nshared");
+	});
+
 	it("sends typed text and clears the field", async () => {
 		const { wrapper, sent } = setup();
 		await wrapper.find("[data-test=composer-text]").setValue("hello");

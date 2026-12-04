@@ -14,5 +14,7 @@
     },
     "types": ["vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.vue", "shared/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.vue", "shared/**/*.ts"],
+  // The service worker has its own project (tsconfig.sw.json).
+  "exclude": ["src/pwa/sw.ts"]
 }

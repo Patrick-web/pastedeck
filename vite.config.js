@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { serviceWorker } from "./scripts/serviceWorker.ts";
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -11,7 +12,8 @@ export default defineConfig({
 	},
 	plugins: [
 		vue(),
-		// Only on the old Cloudflare Pages site: redirect it to the Worker.
+		// dist/sw.js: the service worker (offline, updates, sharing into the app).
+		serviceWorker(),
 	],
 	server: {
 		host: true,

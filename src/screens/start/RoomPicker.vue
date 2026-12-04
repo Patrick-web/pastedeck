@@ -10,6 +10,8 @@
           <p class="tag">Send anything between your devices.</p>
         </header>
 
+        <p v-if="note" class="note" role="status" data-test="start-note">{{ note }}</p>
+
         <!-- Naming a new room or event (random words to keep or change) -->
         <form v-if="naming" class="stack" data-test="new-name-form" @submit.prevent="submitName">
           <WordInput ref="name" v-model="nameWords" data-test="new-name" :label="naming === 'room' ? 'New room' : 'Host an event'"
@@ -100,6 +102,10 @@ export default defineComponent({
     hosting: { type: Boolean, default: false },
     /** The last room this device joined, offered as Rejoin. */
     lastRoom: { type: String as PropType<string | null>, default: null },
+    /** Opened from a home-screen shortcut: start naming a new room or event straight away. */
+    startWith: { type: String as PropType<"room" | "event" | null>, default: null },
+    /** A line about something shared from another app (where it will go, or that it failed). */
+    note: { type: String, default: "" },
   },
   emits: {
     /** The normalized name of the room to open. */
@@ -133,6 +139,9 @@ export default defineComponent({
     suggested(): boolean {
       return this.nameWords.length === this.rolled.length && this.nameWords.every((w, i) => w === this.rolled[i]);
     },
+  },
+  mounted() {
+    if (this.startWith) this.startNaming(this.startWith);
   },
   methods: {
     spaced(name: string): string {
@@ -379,6 +388,14 @@ export default defineComponent({
   margin: 0;
   font-size: 13px;
   color: var(--pd-color-text-secondary);
+}
+.note {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--pd-color-info, var(--pd-color-border-strong));
+  background: var(--pd-color-surface-sunken);
+  font-size: 14px;
+  line-height: 20px;
 }
 .error {
   margin: 0;

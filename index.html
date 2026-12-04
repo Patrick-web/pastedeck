@@ -3,21 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <title>Paste Deck</title>
-    <link rel="icon" href="/favicon.ico" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
-    <link rel="manifest" href="/site.webmanifest" />
+    <!-- viewport-fit=cover: the installed app uses the whole screen; the layout pads with env(safe-area-inset-*). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Send text, code, images and files straight between your devices." />
-    <link
-      rel="alternate icon"
-      href="/favicon.ico"
-      type="image/png"
-      sizes="16x16"
-    />
-    <link rel="mask-icon" href="/favicon-32x32.png" color="#F2E1E1" />
-    <meta name="theme-color" content="#F2E1E1" />
+    <meta name="theme-color" content="#0B1014" />
+    <meta name="apple-mobile-web-app-title" content="Paste Deck" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      // First paint in the saved theme's colour, before the app loads: no white flash when the
+      // installed app opens (iOS has no splash from the manifest). applyTheme.ts saves pd-paint.
+      (function () {
+        var bg;
+        try { bg = localStorage.getItem("pd-paint"); } catch (e) {}
+        if (!bg || !/^#[0-9a-f]{6}$/i.test(bg)) bg = matchMedia("(prefers-color-scheme: light)").matches ? "#F6FBFF" : "#0B1014";
+        document.documentElement.style.background = bg;
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", bg);
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

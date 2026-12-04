@@ -81,6 +81,7 @@ import { looksLikeCode, textLook, type TextLook } from "./textKind";
 import { buildFilePaste, buildTextPaste } from "../pastes/build";
 import { MAX_SEND_BYTES } from "../pastes/limits";
 import { createSelection, type Selection } from "../pastes/selection";
+import type { Shared } from "../pwa/share";
 import type { Paste, SendResult } from "../pastes/types";
 import { formatBytes } from "../utils/index";
 
@@ -130,9 +131,13 @@ export default defineComponent({
     status: { type: String, default: "" },
     statusAction: { type: String, default: "" },
     maxBytes: { type: Number, default: MAX_SEND_BYTES },
+    /** Text and files shared from another app, to add to the draft (not sent until Send). */
+    prefill: { type: Object as PropType<Shared | null>, default: null },
   },
   emits: {
     sent: () => true,
+    /** The prefill is in the draft now; the parent can drop it. */
+    prefilled: () => true,
     result: (result: SendResult) => Boolean(result),
     "status-action": () => true,
   },
@@ -186,6 +191,16 @@ export default defineComponent({
     },
   },
   watch: {
+    prefill: {
+      immediate: true,
+      handler(shared: Shared | null) {
+        if (!shared) return;
+        if (shared.files.length) this.selection.add(shared.files);
+        if (shared.text) this.text = this.text.trim() ? `${this.text}\n${shared.text}` : shared.text;
+        this.$emit("prefilled");
+        this.$nextTick(() => this.grow());
+      },
+    },
     /** A cleared field starts over with detection. */
     text(value: string) {
       if (!value.trim()) this.manualKind = null;

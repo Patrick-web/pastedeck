@@ -33,6 +33,10 @@ export const ICONS = {
 	users: "M2 21v-6h12v6M5 4h6v7H5zM16 4h5v7h-5M17 15h5v6",
 	/** Leave: a door frame with an arrow going out of it. */
 	leave: "M10 3H4v18h6M14 7l5 5-5 5M19 12H9",
+	/** Safari's Share button: a box with an arrow out of it. */
+	share: "M8 9H5v12h14V9h-3M12 3v12M8 7l4-4 4 4",
+	/** Add to Home Screen: a plus in a square. */
+	addBox: "M3 3h18v18H3zM12 8v8M8 12h8",
 	settings: "M7 7h10v10H7zM10 10h4v4h-4zM12 2v5M12 17v5M2 12h5M17 12h5M4 4l3 3M17 17l3 3M20 4l-3 3M7 17l-3 3",
 } as const;
 export type IconName = keyof typeof ICONS;

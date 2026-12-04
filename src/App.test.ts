@@ -524,3 +524,45 @@ describe("App", () => {
 		});
 	});
 });
+
+describe("App: opened from a shortcut or a share", () => {
+	it("starts naming a new room from the New room shortcut, and drops it from the address", async () => {
+		history.replaceState(null, "", "/?do=new-room");
+		const wrapper = mountApp();
+		await flushPromises();
+		expect(wrapper.find("[data-test=new-name-form]").exists()).toBe(true);
+		expect(location.search).toBe("");
+	});
+
+	it("says so when a share couldn't be taken", async () => {
+		history.replaceState(null, "", "/?share=failed");
+		const wrapper = mountApp();
+		await flushPromises();
+		expect(wrapper.find("[data-test=start-note]").text()).toContain("Try sharing again");
+	});
+
+	it("takes a share into the last room's composer", async () => {
+		const { storeShare } = await import("./pwa/share");
+		const stores = new Map<string, Map<string, Response>>();
+		const fakeCaches = {
+			open: async (name: string) => {
+				const store = stores.get(name) ?? new Map<string, Response>();
+				stores.set(name, store);
+				return { put: async (k: string, v: Response) => void store.set(k, v), match: async (k: string) => store.get(k)?.clone() };
+			},
+			delete: async (name: string) => stores.delete(name),
+		};
+		vi.stubGlobal("caches", fakeCaches);
+		const id = "0b6c3f9e-1d2a-4c5b-9e8f-7a6b5c4d3e2f";
+		await storeShare(fakeCaches, id, { text: "from another app", files: [] });
+		localStorage.setItem("pd-last-room", "maple-river-tiger-cloud");
+		history.replaceState(null, "", `/?share=${id}`);
+
+		const wrapper = mountApp();
+		await vi.waitFor(() => expect(wrapper.find("[data-test=composer-text]").exists()).toBe(true));
+		expect(location.hash).toBe("#maple-river-tiger-cloud");
+		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("from another app");
+		expect(stores.size).toBe(0);
+		localStorage.removeItem("pd-last-room");
+	});
+});

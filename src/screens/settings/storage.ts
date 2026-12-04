@@ -6,7 +6,7 @@ const NAME_KEY = "pd-device-name";
 export const DEVICE_NAME_MAX = 40;
 
 /** Keys Paste Deck keeps in localStorage. Host links saved per event share a prefix (EventHost's savedKey). */
-const KEYS = ["pd-theme", "pd-last-room", NAME_KEY];
+const KEYS = ["pd-theme", "pd-paint", "pd-last-room", "pd-install", NAME_KEY];
 const PREFIXES = ["pd-event-saved:"];
 
 /** The name shown to the others in a room: the one set in Settings, else a guess from the user agent. */
