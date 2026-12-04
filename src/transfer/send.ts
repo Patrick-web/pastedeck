@@ -1,4 +1,4 @@
-import type { Paste } from "../pastes/types";
+import { isFilePaste, type Paste, type TextPaste } from "../pastes/types";
 import type { DataChannelLike } from "./channel";
 import { CHUNK_BYTES, chunkCount, encodeChunk, MAX_CONTROL_BYTES } from "./protocol";
 
@@ -7,7 +7,7 @@ const HIGH_WATER = 1024 * 1024;
 
 /** True if a text paste fits in one data-channel message. */
 export function fitsInMessage(paste: Paste): boolean {
-	if (paste.paste_type === "image" || paste.paste_type === "file") return true;
+	if (isFilePaste(paste)) return true;
 	return new TextEncoder().encode(textMessage(paste)).length <= MAX_CONTROL_BYTES;
 }
 
@@ -23,7 +23,7 @@ export async function sendOverChannel(
 	onProgress: (bytesSent: number) => void = () => {},
 	{ highWater = HIGH_WATER }: { highWater?: number } = {},
 ): Promise<void> {
-	if (paste.paste_type === "text" || paste.paste_type === "code") {
+	if (!isFilePaste(paste)) {
 		channel.send(textMessage(paste));
 		return;
 	}
@@ -50,7 +50,7 @@ export async function sendOverChannel(
 	channel.send(JSON.stringify({ id: paste.id, type: "file-end" }));
 }
 
-function textMessage(paste: Paste & { paste_type: "text" | "code" }): string {
+function textMessage(paste: TextPaste): string {
 	return JSON.stringify({ id: paste.id, type: paste.paste_type, content: paste.text_content });
 }
 

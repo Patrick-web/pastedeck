@@ -27,10 +27,10 @@ describe("parseClientMessage", () => {
 		});
 	});
 
-	it("accepts a text or code paste", () => {
+	it("doesn't accept pastes: the room never carries content", () => {
 		const paste = { id: "p1", paste_type: "code", text_content: "x = 1", live_paste: true };
 
-		expect(parse({ type: "paste", paste })).toEqual({ ok: true, message: { type: "paste", paste } });
+		expect(parse({ type: "paste", paste })).toEqual({ ok: false, error: "bad-message" });
 	});
 
 	it("rejects messages that are too big", () => {
@@ -51,13 +51,6 @@ describe("parseClientMessage", () => {
 		expect(parse({ type: "signal", to: "p", data: "x" })).toEqual({ ok: false, error: "bad-message" });
 	});
 
-	it("rejects pastes that aren't small text pastes", () => {
-		const base = { id: "p1", paste_type: "text", text_content: "hi", live_paste: true };
-
-		expect(parse({ type: "paste", paste: { ...base, paste_type: "file" } }).ok).toBe(false);
-		expect(parse({ type: "paste", paste: { ...base, text_content: "" } }).ok).toBe(false);
-		expect(parse({ type: "paste", paste: { ...base, id: undefined } }).ok).toBe(false);
-	});
 
 	it("drops unknown fields", () => {
 		const result = parse({ type: "join", name: "a", admin: true });
@@ -68,15 +61,12 @@ describe("parseClientMessage", () => {
 
 describe("parseServerMessage", () => {
 	const ok = (value: unknown) => parseServerMessage(JSON.stringify(value));
-	const paste = { id: "p1", paste_type: "text", text_content: "hi", live_paste: true };
-
 	it("accepts each kind of message the room sends", () => {
 		const messages = [
 			{ type: "welcome", id: "me", peers: [{ id: "a", name: "Phone" }] },
 			{ type: "peer-joined", peer: { id: "b", name: "" } },
 			{ type: "peer-left", id: "b" },
 			{ type: "signal", from: "a", data: { sdp: "v=0" } },
-			{ type: "paste", from: "a", paste },
 			{ type: "error", error: "room-full" },
 		];
 		for (const message of messages) expect(ok(message)).toEqual(message);
@@ -84,10 +74,10 @@ describe("parseServerMessage", () => {
 
 	it("copies only known fields", () => {
 		expect(ok({ type: "peer-left", id: "b", extra: 1 })).toEqual({ type: "peer-left", id: "b" });
-		expect(ok({ type: "paste", from: "a", paste: { ...paste, file_url: "https://evil.example" } })).toEqual({
-			type: "paste",
+		expect(ok({ type: "signal", from: "a", data: { sdp: "v=0" }, file_url: "x" })).toEqual({
+			type: "signal",
 			from: "a",
-			paste,
+			data: { sdp: "v=0" },
 		});
 	});
 
@@ -98,7 +88,7 @@ describe("parseServerMessage", () => {
 			{ type: "welcome", id: "me", peers: "x" },
 			{ type: "welcome", id: "me", peers: [{ id: 1, name: "" }] },
 			{ type: "peer-joined", peer: null },
-			{ type: "paste", from: "a", paste: { ...paste, paste_type: "file" } },
+			{ type: "paste", from: "a", paste: { id: "p1", paste_type: "text", text_content: "hi", live_paste: true } },
 			{ type: "error", error: "made-up" },
 			{ type: "unknown" },
 		]) {

@@ -118,8 +118,9 @@ const STATUS_MESSAGES: Record<SendResult, string> = {
   sent: "Sent",
   empty: "Nothing to send",
   "not-connected": "Not connected. Nothing was sent",
+  "no-peers": "No other devices are connected yet. Nothing was sent",
   "too-big": "Too big to send. Nothing was sent",
-  "files-unavailable": "Files and images can't be sent yet. Nothing was sent",
+  failed: "The connection dropped. Not everything was sent",
 };
 
 export default defineComponent({

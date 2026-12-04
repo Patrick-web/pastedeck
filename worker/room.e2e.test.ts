@@ -70,7 +70,7 @@ function connect(room: string, origin = ORIGIN): Promise<Client> {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
 describe("Room over real WebSockets", () => {
-	it("lets two devices in a room find each other and share a paste", async () => {
+	it("lets two devices in a room find each other and exchange signals", async () => {
 		const phone = await connect(ROOM_A);
 		phone.send({ type: "join", name: "Phone" });
 		const welcome = await phone.next("welcome");
@@ -81,9 +81,10 @@ describe("Room over real WebSockets", () => {
 		expect(await laptop.next("welcome")).toMatchObject({ peers: [{ name: "Phone" }] });
 		expect(await phone.next("peer-joined")).toMatchObject({ peer: { name: "Laptop" } });
 
-		const paste = { id: "p1", paste_type: "text", text_content: "hello laptop", live_paste: true };
-		phone.send({ type: "paste", paste });
-		expect(await laptop.next("paste")).toMatchObject({ paste });
+		const laptopWelcome = await laptop.next("welcome");
+		const id = laptopWelcome.type === "welcome" ? laptopWelcome.id : "";
+		phone.send({ type: "signal", to: id, data: { description: { type: "offer", sdp: "v=0" } } });
+		expect(await laptop.next("signal")).toMatchObject({ data: { description: { type: "offer", sdp: "v=0" } } });
 
 		laptop.close();
 		expect(await phone.next("peer-left")).toMatchObject({ type: "peer-left" });
@@ -99,11 +100,15 @@ describe("Room over real WebSockets", () => {
 		}
 		await Promise.all([a1.next("welcome"), a2.next("welcome"), stranger.next("welcome")]);
 
-		a1.send({ type: "paste", paste: { id: "secret", paste_type: "text", text_content: "secret", live_paste: true } });
-		await a2.next("paste");
+		// A device can only reach peers in its own room, even if it knows their id.
+		const a1Welcome = a1.inbox[0];
+		const a1Id = a1Welcome?.type === "welcome" ? a1Welcome.id : "";
+		stranger.send({ type: "signal", to: a1Id, data: { secret: true } });
+		expect(await stranger.next("error")).toMatchObject({ error: "unknown-peer" });
 		await settle();
 
-		expect(stranger.inbox.map((m) => m.type)).toEqual(["welcome"]);
+		expect(a1.inbox.some((m) => m.type === "signal")).toBe(false);
+		expect(stranger.inbox.map((m) => m.type)).toEqual(["welcome", "error"]);
 		expect(stranger.inbox[0]).toMatchObject({ peers: [] });
 		for (const c of [a1, a2, stranger]) c.close();
 	});

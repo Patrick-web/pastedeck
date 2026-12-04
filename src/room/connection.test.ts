@@ -1,47 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ServerMessage } from "../../shared/signaling";
-import type { FilePaste, TextPaste } from "../pastes/types";
-import { createRoomConnection, type RoomSocket } from "./connection";
-
-/** A WebSocket the test drives by hand. */
-class FakeSocket implements RoomSocket {
-	sent: unknown[] = [];
-	closed = false;
-	private listeners: Record<string, Array<(event: { data?: unknown; code?: number }) => void>> = {};
-
-	constructor(readonly url: string) {}
-
-	addEventListener(type: string, listener: (event: { data?: unknown; code?: number }) => void) {
-		(this.listeners[type] ??= []).push(listener);
-	}
-	send(data: string) {
-		this.sent.push(JSON.parse(data));
-	}
-	close() {
-		this.closed = true;
-	}
-
-	// Test controls
-	open() {
-		this.emit("open", {});
-	}
-	receive(message: ServerMessage | string) {
-		this.emit("message", { data: typeof message === "string" ? message : JSON.stringify(message) });
-	}
-	drop(code = 1006) {
-		this.emit("close", { code });
-	}
-	private emit(type: string, event: { data?: unknown; code?: number }) {
-		for (const listener of this.listeners[type] ?? []) listener(event);
-	}
-}
+import { createRoomConnection } from "./connection";
+import { FakeSocket } from "../test/roomSocket";
 
 const URL_ = "ws://localhost/ws/abandon-ability-able-about";
-const text: TextPaste = { id: "p1", paste_type: "text", text_content: "hi", live_paste: true };
 
 function setup() {
 	const sockets: FakeSocket[] = [];
-	const received: Array<{ paste: TextPaste; from: string }> = [];
+	const signals: Array<{ from: string; data: unknown }> = [];
+	const peerUpdates: Array<{ selfId: string | null; peers: string[] }> = [];
 	const room = createRoomConnection({
 		url: URL_,
 		name: "Laptop",
@@ -50,14 +16,15 @@ function setup() {
 			sockets.push(socket);
 			return socket;
 		},
-		onPaste: (paste, from) => received.push({ paste, from }),
+		onSignal: (from, data) => signals.push({ from, data }),
+		onPeers: (selfId, peers) => peerUpdates.push({ selfId, peers: peers.map((p) => p.id) }),
 	});
 	const current = () => {
 		const socket = sockets.at(-1);
 		if (!socket) throw new Error("no socket opened");
 		return socket;
 	};
-	return { room, sockets, received, current };
+	return { room, sockets, signals, peerUpdates, current };
 }
 
 /** Open the socket and receive a welcome with these peers. */
@@ -91,7 +58,6 @@ describe("joining", () => {
 		const { room } = joined([{ id: "a", name: "Phone" }]);
 
 		expect(room.state.status).toBe("connected");
-		expect(room.connected).toBe(true);
 		expect(room.state.peers).toEqual([{ id: "a", name: "Phone" }]);
 	});
 
@@ -114,54 +80,47 @@ describe("joining", () => {
 	});
 });
 
-describe("sending", () => {
-	it("sends a text paste to the room", () => {
-		const { room, current } = joined();
+describe("signals", () => {
+	it("sends connection details to one peer through the room", () => {
+		const { room, current } = joined([{ id: "a", name: "Phone" }]);
 
-		expect(room.send(text)).toBe("sent");
-		expect(current().sent.at(-1)).toEqual({ type: "paste", paste: text });
+		room.sendSignal("a", { description: { type: "offer", sdp: "v=0" } });
+
+		expect(current().sent.at(-1)).toEqual({ type: "signal", to: "a", data: { description: { type: "offer", sdp: "v=0" } } });
 	});
 
-	it("doesn't send before it has joined", () => {
+	it("doesn't send signals before it has joined", () => {
 		const { room, current } = setup();
 		current().open();
 
-		expect(room.send(text)).toBe("not-connected");
+		room.sendSignal("a", {});
+
 		expect(current().sent).toEqual([{ type: "join", name: "Laptop" }]);
 	});
 
-	it("says when a text is too big for the room", () => {
-		const { room, current } = joined();
-		const big = { ...text, text_content: "x".repeat(20_000) };
+	it("hands on signals from other devices", () => {
+		const { signals, current } = joined();
 
-		expect(room.send(big)).toBe("too-big");
-		expect(current().sent).toHaveLength(1);
-	});
+		current().receive({ type: "signal", from: "a", data: { candidate: { candidate: "c" } } });
 
-	it("can't send files or images yet", () => {
-		const { room } = joined();
-		const file: FilePaste = {
-			id: "f1",
-			paste_type: "file",
-			text_content: "",
-			file_name: "a.pdf",
-			file_type: "application/pdf",
-			file_size: 1,
-			file_buffer: new ArrayBuffer(1),
-			live_paste: true,
-		};
-
-		expect(room.send(file)).toBe("files-unavailable");
+		expect(signals).toEqual([{ from: "a", data: { candidate: { candidate: "c" } } }]);
 	});
 });
 
-describe("receiving", () => {
-	it("hands on pastes from other devices", () => {
-		const { received, current } = joined();
+describe("peer updates", () => {
+	it("reports who is in the room whenever it changes", () => {
+		const { peerUpdates, current } = joined([{ id: "a", name: "Phone" }]);
 
-		current().receive({ type: "paste", from: "a", paste: text });
+		current().receive({ type: "peer-joined", peer: { id: "b", name: "Tablet" } });
+		current().receive({ type: "peer-left", id: "a" });
+		current().drop();
 
-		expect(received).toEqual([{ paste: text, from: "a" }]);
+		expect(peerUpdates).toEqual([
+			{ selfId: "me", peers: ["a"] },
+			{ selfId: "me", peers: ["a", "b"] },
+			{ selfId: "me", peers: ["b"] },
+			{ selfId: null, peers: [] },
+		]);
 	});
 });
 
@@ -173,7 +132,6 @@ describe("reconnecting", () => {
 
 		expect(room.state.status).toBe("reconnecting");
 		expect(room.state.peers).toEqual([]);
-		expect(room.connected).toBe(false);
 
 		vi.advanceTimersByTime(1000);
 		expect(sockets).toHaveLength(2);

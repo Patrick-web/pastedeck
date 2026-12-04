@@ -29,7 +29,8 @@ export interface Receiver {
 
 interface Incoming {
 	meta: Extract<ControlMessage, { type: "file-meta" }>;
-	buffer: Uint8Array;
+	buffer: ArrayBuffer;
+	bytes: Uint8Array;
 	received: number;
 	nextSeq: number;
 }
@@ -66,7 +67,8 @@ export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: Rec
 				return;
 			case "file-meta": {
 				if (message.size > maxBytes || incoming.has(message.id) || incoming.size >= MAX_INCOMING) return;
-				const transfer: Incoming = { meta: message, buffer: new Uint8Array(message.size), received: 0, nextSeq: 0 };
+				const buffer = new ArrayBuffer(message.size);
+				const transfer: Incoming = { meta: message, buffer, bytes: new Uint8Array(buffer), received: 0, nextSeq: 0 };
 				incoming.set(message.id, transfer);
 				report(transfer);
 				return;
@@ -85,7 +87,7 @@ export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: Rec
 					file_name: meta.name,
 					file_type: meta.mime,
 					file_size: meta.size,
-					file_buffer: transfer.buffer.buffer,
+					file_buffer: transfer.buffer,
 					live_paste: true,
 				});
 				return;
@@ -101,7 +103,7 @@ export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: Rec
 		if (chunk.seq !== transfer.nextSeq || transfer.received + chunk.data.byteLength > transfer.meta.size) {
 			return fail(transfer);
 		}
-		transfer.buffer.set(new Uint8Array(chunk.data), transfer.received);
+		transfer.bytes.set(new Uint8Array(chunk.data), transfer.received);
 		transfer.received += chunk.data.byteLength;
 		transfer.nextSeq++;
 		report(transfer);

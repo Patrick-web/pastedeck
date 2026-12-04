@@ -43,6 +43,11 @@ export class FakeDataChannel implements DataChannelLike {
 		if (this.peer && this.peer.readyState !== "closed") this.peer.close();
 	}
 
+	/** Test control: the channel finished opening. */
+	emitOpen() {
+		this.emit("open", { data: "" });
+	}
+
 	/** Sizes of the binary messages sent, in order. */
 	binarySizes() {
 		return [...this.sizes];

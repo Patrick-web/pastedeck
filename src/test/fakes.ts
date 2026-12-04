@@ -1,8 +1,8 @@
-import type { Paste, PasteChannel, SendResult } from "../pastes/types";
+import { isFilePaste, type Paste, type PasteChannel, type SendResult } from "../pastes/types";
 import { PASTE_CHANNEL } from "../room/channel";
 
 /**
- * A room connection that records what was sent instead of sending it.
+ * A room that records what was sent instead of sending it.
  * `refuse` makes every send return that result instead.
  */
 export function fakeChannel({
@@ -13,10 +13,11 @@ export function fakeChannel({
 	return {
 		connected,
 		sent,
-		send(paste) {
+		async send(paste, onProgress = () => {}) {
 			if (!connected) return "not-connected";
 			if (refuse) return refuse;
 			sent.push(paste);
+			onProgress(isFilePaste(paste) ? paste.file_size : 0);
 			return "sent";
 		},
 	};

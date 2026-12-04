@@ -5,9 +5,9 @@ import type { RoomState } from "../../room/connection";
 
 const CODE = "maple-river-tiger-cloud";
 
-function mountBar(state: Partial<RoomState> = {}) {
+function mountBar(state: Partial<RoomState> = {}, connected?: string[]) {
 	const room: RoomState = { status: "connected", selfId: "me", peers: [], ...state };
-	return mount(RoomBar, { props: { code: CODE, room, name: "Mac" } });
+	return mount(RoomBar, { props: { code: CODE, room, name: "Mac", connected: connected ?? room.peers.map((p) => p.id) } });
 }
 
 afterEach(() => {
@@ -41,6 +41,23 @@ describe("RoomBar", () => {
 		expect(peers.map((p) => p.attributes("title"))).toEqual(["Phone", "tablet"]);
 		expect(wrapper.find("img").exists()).toBe(false);
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/2 other devices/i);
+	});
+
+	it("shows which devices are still connecting directly", () => {
+		const wrapper = mountBar(
+			{
+				peers: [
+					{ id: "a", name: "Phone" },
+					{ id: "b", name: "Tablet" },
+				],
+			},
+			["a"],
+		);
+
+		const peers = wrapper.findAll("[data-test=peer]");
+		expect(peers.map((p) => p.attributes("title"))).toEqual(["Phone", "Tablet (connecting…)"]);
+		expect(peers[1]?.classes()).toContain("opacity-40");
+		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/1 connecting/i);
 	});
 
 	it("copies a link to the room", async () => {

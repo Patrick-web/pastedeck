@@ -2,8 +2,9 @@
   <div class="w-full flex flex-wrap items-center justify-between gap-3 px-5 pt-4">
     <div class="flex items-center gap-3 min-w-0">
       <div class="flex -space-x-2">
-        <span v-for="peer in avatars" :key="peer.id" data-test="peer" :title="peer.name || 'Unnamed device'"
-          class="w-9 h-9 rounded-full grid place-items-center font-bold text-sm ring-2 ring-[var(--base-color)]"
+        <span v-for="peer in avatars" :key="peer.id" data-test="peer"
+          :title="(peer.name || 'Unnamed device') + (peer.direct ? '' : ' (connecting…)')"
+          :class="[peer.direct ? '' : 'opacity-40 animate-pulse', 'w-9 h-9 rounded-full grid place-items-center font-bold text-sm ring-2 ring-[var(--base-color)]']"
           :style="{ backgroundColor: `hsl(${peer.hue} 70% 80%)`, color: `hsl(${peer.hue} 60% 20%)` }">{{ peer.initial }}</span>
       </div>
       <div class="min-w-0">
@@ -35,6 +36,8 @@ export default defineComponent({
     room: { type: Object as PropType<RoomState>, required: true },
     /** This device's name. */
     name: { type: String, required: true },
+    /** Ids of the devices with an open direct connection. */
+    connected: { type: Array as PropType<string[]>, required: true },
   },
   emits: ["leave"],
   data() {
@@ -44,7 +47,7 @@ export default defineComponent({
   },
   computed: {
     avatars() {
-      return this.room.peers.map((peer) => ({ ...peer, ...avatarFor(peer) }));
+      return this.room.peers.map((peer) => ({ ...peer, ...avatarFor(peer), direct: this.connected.includes(peer.id) }));
     },
     statusText(): string {
       switch (this.room.status) {
@@ -59,7 +62,9 @@ export default defineComponent({
         case "connected": {
           const count = this.room.peers.length;
           if (count === 0) return `You (${this.name}) are here. No other devices yet: open the link on another device.`;
-          return `You (${this.name}) and ${count} other ${count === 1 ? "device" : "devices"}`;
+          const connecting = this.room.peers.filter((peer) => !this.connected.includes(peer.id)).length;
+          const others = `You (${this.name}) and ${count} other ${count === 1 ? "device" : "devices"}`;
+          return connecting ? `${others}, ${connecting} connecting…` : others;
         }
       }
       return "";

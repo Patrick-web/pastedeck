@@ -38,9 +38,15 @@ describe("UploadContainer", () => {
 		expect(status(await emitText("hello", channel))).toMatch(/too big/i);
 	});
 
-	it("says that files and images can't be sent yet", async () => {
-		const channel = fakeChannel({ refuse: "files-unavailable" });
+	it("says when no other device is connected", async () => {
+		const channel = fakeChannel({ refuse: "no-peers" });
 
-		expect(status(await emitText("hello", channel))).toMatch(/files and images/i);
+		expect(status(await emitText("hello", channel))).toMatch(/no other devices/i);
+	});
+
+	it("says when the connection dropped while sending", async () => {
+		const channel = fakeChannel({ refuse: "failed" });
+
+		expect(status(await emitText("hello", channel))).toMatch(/connection dropped/i);
 	});
 });
