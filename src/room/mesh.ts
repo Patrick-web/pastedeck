@@ -69,6 +69,13 @@ export interface PeerMeshOptions {
 	createConnection?: (iceServers: RTCIceServer[]) => PeerConnectionLike;
 }
 
+/**
+ * How long to keep the open link of a device the room says left, in ms, in
+ * case only its room connection dropped. Nothing new is sent to it meanwhile:
+ * it isn't shown in the room, so it mustn't quietly receive anything.
+ */
+export const LEFT_GRACE_MS = 30_000;
+
 /** Wait before offering again after a connection fails, in ms. */
 const RETRY_MS = 2000;
 
@@ -84,6 +91,8 @@ interface Peer {
 	/** Signals from this peer are handled one at a time, in order. */
 	queue: Promise<void>;
 	retry?: ReturnType<typeof setTimeout>;
+	/** Set while the room says this device left: closes the link when it runs out. */
+	leftTimer?: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -173,6 +182,7 @@ export function createPeerMesh({
 		channel.binaryType = "arraybuffer";
 		channel.addEventListener("message", (event) => peer.receiver.handle(event.data));
 		channel.addEventListener("open", () => {
+			if (!present.has(peerId)) return;
 			setConnected(peerId, true);
 			checkRelay(peerId, peer);
 		});
@@ -184,7 +194,7 @@ export function createPeerMesh({
 			}
 			peer.receiver.clear();
 		});
-		if (channel.readyState === "open") {
+		if (channel.readyState === "open" && present.has(peerId)) {
 			setConnected(peerId, true);
 			checkRelay(peerId, peer);
 		}
@@ -194,6 +204,7 @@ export function createPeerMesh({
 		const peer = peers.get(peerId);
 		if (!peer) return;
 		clearTimeout(peer.retry);
+		clearTimeout(peer.leftTimer);
 		peers.delete(peerId);
 		setConnected(peerId, false);
 		peer.receiver.clear();
@@ -258,11 +269,29 @@ export function createPeerMesh({
 			present = new Set(id ? list.map((peer) => peer.id) : []);
 			for (const [peerId, peer] of [...peers]) {
 				const isOpen = peer.channel?.readyState === "open";
-				// Gone from the room: keep a working link (perhaps only its room connection
-				// dropped) until the link itself closes.
-				if (!present.has(peerId) && !isOpen) drop(peerId);
-				// Back in the room with a link that is no longer open (a reloaded page): start over.
-				else if (present.has(peerId) && !before.has(peerId) && !isOpen) drop(peerId);
+				if (!present.has(peerId)) {
+					if (!isOpen) {
+						drop(peerId);
+						continue;
+					}
+					// Gone from the room, but perhaps only its room connection dropped: keep the
+					// link (a file on its way can finish) but send it nothing new, and close it
+					// if the device doesn't come back.
+					setConnected(peerId, false);
+					peer.leftTimer ??= setTimeout(() => {
+						if (peers.get(peerId) === peer && !present.has(peerId)) drop(peerId);
+					}, LEFT_GRACE_MS);
+				} else if (!before.has(peerId)) {
+					clearTimeout(peer.leftTimer);
+					peer.leftTimer = undefined;
+					// Back with its link still open: carry on with it. Otherwise (a reloaded page) start over.
+					if (isOpen) {
+						setConnected(peerId, true);
+						checkRelay(peerId, peer);
+					} else {
+						drop(peerId);
+					}
+				}
 			}
 			for (const peerId of present) if (!peers.has(peerId)) open(peerId);
 		},
