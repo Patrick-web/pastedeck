@@ -3,11 +3,11 @@
     <div class="qr" v-html="qrSvg" role="img" :aria-label="`QR code to join ${words.join(' ')}`"></div>
     <div class="text">
       <h2 id="pair-title">Add another device</h2>
-      <p class="hint">Scan this with its camera, or open Paste Deck on it and type:</p>
+      <p class="hint">Scan, or type:</p>
       <p class="words" :aria-label="words.join(' ')">
         <span v-for="w in words" :key="w">{{ w }}</span>
       </p>
-      <p class="waiting" role="status"><span class="dot"></span> Waiting for another device to join…</p>
+      <p class="waiting" role="status"><span class="dot"></span> Waiting…</p>
       <div class="actions">
         <button type="button" class="btn">Share link</button>
         <button type="button" class="btn quiet">Copy words</button>

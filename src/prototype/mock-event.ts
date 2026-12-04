@@ -303,10 +303,10 @@ export function expiresAt(event: ProtoEvent): number {
 export function expiryLine(event: ProtoEvent, now: number): { text: string; urgent: boolean } {
 	const at = expiresAt(event);
 	if (event.phase === "live" || event.phase === "connecting") {
-		return { text: `Kept until ${formatDuration(PLAN.retentionAfterEnd)} after the event ends (by ${whenLabel(at)} at the latest)`, urgent: false };
+		return { text: `Deleted ${formatDuration(PLAN.retentionAfterEnd)} after it ends`, urgent: false };
 	}
 	const left = at - now;
-	if (left < 3_600_000) return { text: `Deleted in ${Math.max(1, Math.round(left / MIN))} min. Download what you need now.`, urgent: true };
+	if (left < 3_600_000) return { text: `Deleted in ${Math.max(1, Math.round(left / MIN))} min`, urgent: true };
 	const days = Math.round(left / (24 * 3_600_000));
 	const rel = left < 36 * 3_600_000 ? "tomorrow" : `in ${days} days`;
 	return { text: `Deleted ${rel}, ${whenLabel(at)}`, urgent: false };
@@ -316,7 +316,7 @@ export function statusLine(event: ProtoEvent, view: EventView): string {
 	if (event.phase === "connecting") return "Connecting…";
 	if (event.phase === "ended") return "Ended";
 	if (event.phase === "expired") return "Deleted";
-	if (event.attendees === 0) return view === "attendee" ? "Live" : "Live · waiting for people to join";
+	if (event.attendees === 0) return view === "attendee" ? "Live" : "Live · 0 connected";
 	return `Live · ${event.attendees} connected`;
 }
 

@@ -6,7 +6,7 @@
         <span class="empty-orbit" aria-hidden="true" :style="{ width: `${emptyRing}px`, height: `${emptyRing}px` }"></span>
         <span class="ripple" aria-hidden="true"></span>
         <span class="ripple late" aria-hidden="true"></span>
-        <p class="you-chip"><PAvatar :device="room.me" :size="28" /> You're here as <b>{{ room.me.name }}</b></p>
+        <p class="you-chip"><PAvatar :device="room.me" :size="28" /> <b>{{ room.me.name }}</b></p>
         <PPairing :code="room.code" small />
       </div>
     </Transition>
@@ -72,7 +72,7 @@
 
         <!-- Relay explanation, said once, in plain words -->
         <div v-if="relayLink" class="relay-info" role="dialog" aria-label="Relayed connection" :style="popoverStyle(relayLink.relay)" @click.stop>
-          <p><b>{{ relayLink.device.name }} is relayed.</b> A direct connection wasn't possible on this network, so pastes pass through a relay. Still private: they're encrypted end to end and the relay can't read them.</p>
+          <p><b>Relayed.</b> No direct route on this network; still end-to-end encrypted.</p>
           <button type="button" class="link-btn" @click="relayInfo = null">Got it</button>
         </div>
       </div>

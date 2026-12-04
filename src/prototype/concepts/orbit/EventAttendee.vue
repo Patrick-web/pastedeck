@@ -2,9 +2,9 @@
   <div ref="root" class="ev-att" :class="expanded ? 'expanded' : 'compact'">
     <!-- Deleted or expired: replaces the feed -->
     <section v-if="event.phase === 'expired'" class="full-panel" data-test="event-expired">
-      <div class="gone-pic" aria-hidden="true"><EventStage :event="event" variant="compact" :capacity="capacity" /></div>
+      <div class="gone-pic" aria-hidden="true"><EventStageSwitch :event="event" variant="compact" :capacity="capacity" /></div>
       <h1 ref="goneHead" tabindex="-1">This event was deleted</h1>
-      <p>The host deleted it, so every post and file is gone from our server. Anything you already saved on this device is still yours.</p>
+      <p>Files you saved are still on this device.</p>
       <button type="button" class="btn primary" @click="leave">Leave</button>
     </section>
 
@@ -31,9 +31,9 @@
         </p>
 
         <div class="strip" :class="{ tall: expanded }">
-          <EventStage :event="event" :variant="expanded ? 'compact' : 'strip'" :capacity="capacity" :drop-key="dropKey" />
+          <EventStageSwitch :event="event" :variant="expanded ? 'compact' : 'strip'" :capacity="capacity" :drop-key="dropKey" />
         </div>
-        <p class="privacy">Encrypted on the host’s device. Our server keeps it in a locker but can’t read it.</p>
+        <p class="privacy">End-to-end encrypted</p>
 
         <p class="expiry" :class="{ urgent: expiry.urgent }">
           <PIcon :name="expiry.urgent ? 'alert' : 'lock'" :size="15" /><span>{{ expiry.text }}</span>
@@ -50,13 +50,13 @@
         </Transition>
         <div ref="feed" class="feed" :class="{ instant: event.loadingHistory }" @scroll="onScroll">
           <div class="feed-inner">
-            <p v-if="!event.posts.length && !event.loadingHistory" class="empty">Nothing posted yet. New posts appear here as soon as the host shares them.</p>
+            <p v-if="!event.posts.length && !event.loadingHistory" class="empty">Nothing posted yet</p>
             <TransitionGroup name="post">
               <div v-for="p in newestFirst" :key="p.id" class="item">
                 <PCard :paste="p" event-role="attendee" :now="now" @download="downloadPost" @open="viewing = $event" />
               </div>
             </TransitionGroup>
-            <p v-if="event.loadingHistory" class="loading" role="status">Loading earlier posts…</p>
+            <p v-if="event.loadingHistory" class="loading" role="status">Loading…</p>
             <footer class="foot">
               <a :href="reportHref">Report this event</a> · <button type="button" class="link-btn" @click="aup">Acceptable use</button>
               <span class="fine">Reporting opens your email app with this event’s id only.</span>
@@ -88,12 +88,12 @@ import PIcon from "../../parts/PIcon.vue";
 import type { ProtoPaste } from "../../mock";
 import { downloadPost, eventNotify, expiryLine, PLAN, statusLine, type ProtoEvent } from "../../mock-event";
 import CountFade from "./CountFade.vue";
-import EventStage from "./EventStage.vue";
+import EventStageSwitch from "./EventStageSwitch.vue";
 
 const KIND_WORD: Record<ProtoPaste["kind"], string> = { text: "text", otp: "code", markdown: "notes", link: "link", code: "code", image: "image", file: "file" };
 
 export default defineComponent({
-  components: { CountFade, EventStage, PCard, PIcon },
+  components: { CountFade, EventStageSwitch, PCard, PIcon },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },

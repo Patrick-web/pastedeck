@@ -3,7 +3,6 @@
     <button type="button" class="present" @click="$emit('present')">
       <PIcon name="desktop" :size="20" /> Present <kbd aria-hidden="true">P</kbd>
     </button>
-    <p class="fine">Shows the QR code, the count and your latest post on the projector. Never this panel.</p>
 
     <section class="part" aria-labelledby="ev-att-link">
       <h2 id="ev-att-link">Attendee link</h2>
@@ -17,46 +16,47 @@
             </button>
             <button v-if="canShare" type="button" class="btn" @click="share(event.attendeeLink, 'Join my event')"><PIcon name="open" :size="16" />Share</button>
           </div>
-          <p v-if="copyFailed === 'attendee'" class="warn-text" role="alert">Couldn’t copy. Select the link and copy it.</p>
+          <p v-if="copyFailed === 'attendee'" class="warn-text" role="alert">Couldn’t copy.</p>
         </div>
       </div>
       <p v-if="event.files === 'live'" class="live-note">
         <PIcon name="alert" :size="16" />
-        <span><b>Files are shared live.</b> Only people connected when you post a file get it. Text and links are kept for everyone.</span>
+        <span><b>Files are live only.</b> Late joiners miss them.</span>
       </p>
     </section>
 
     <section class="part" aria-labelledby="ev-usage">
       <h2 id="ev-usage">Usage</h2>
-      <div v-for="row in rows" :key="row.label" class="meter-row" :class="{ warn: row.warn }">
-        <div class="meter-head">
-          <span>{{ row.label }}</span>
-          <span class="meter-num">{{ row.text }}</span>
-        </div>
-        <div class="meter" role="meter" :aria-label="row.label" :aria-valuenow="row.used" aria-valuemin="0" :aria-valuemax="row.max" :aria-valuetext="row.text">
-          <span :style="{ transform: `scaleX(${Math.min(1, row.ratio)})` }"></span>
-        </div>
-        <p v-if="row.warn" class="warn-text"><PIcon name="alert" :size="14" />{{ row.warning }}</p>
-        <p v-else-if="row.hint" class="fine">{{ row.hint }}</p>
-      </div>
+      <PList size="dense">
+        <PListItem v-for="row in rows" :key="row.label" mode="inline" :title="row.label" :value="row.text" :class="{ warn: row.warn }">
+          <template #below>
+            <div class="meter" role="meter" :aria-label="row.label" :aria-valuenow="row.used" aria-valuemin="0" :aria-valuemax="row.max" :aria-valuetext="row.text">
+              <span v-for="n in 20" :key="n" :class="{ on: n <= Math.round(Math.min(1, row.ratio) * 20) }"></span>
+            </div>
+            <p v-if="row.warn" class="warn-text"><PIcon name="alert" :size="14" />{{ row.warning }}</p>
+          </template>
+        </PListItem>
+      </PList>
     </section>
 
     <section class="part" aria-labelledby="ev-host-link">
       <h2 id="ev-host-link">Host link</h2>
-      <p class="fine">Brings you back to this view. Anyone with it can post as you: never project it.</p>
+      <p class="fine">Anyone with it can post as you.</p>
       <div class="btns">
         <button type="button" class="btn" @click="copy('host', event.hostLink)">
           <PIcon :name="copied === 'host' ? 'check' : 'copy'" :size="16" />{{ copied === "host" ? "Copied" : "Copy" }}
         </button>
         <button type="button" class="btn" @click="$emit('phone')"><PIcon name="phone" :size="16" />Post from your phone</button>
       </div>
-      <p v-if="copyFailed === 'host'" class="warn-text" role="alert">Couldn’t copy. Select the link and copy it.</p>
+      <p v-if="copyFailed === 'host'" class="warn-text" role="alert">Couldn’t copy.</p>
     </section>
 
     <section class="part controls" aria-label="Event controls">
-      <button v-if="event.phase === 'live'" type="button" class="btn wide" @click="$emit('end')">End event…</button>
-      <button type="button" class="btn wide danger" @click="$emit('delete')">Delete…</button>
-      <button type="button" class="btn wide plain" @click="$emit('leave')">Leave</button>
+      <PList size="dense">
+        <PListItem v-if="event.phase === 'live'" as="button" title="End event…" @select="$emit('end')"><template #leading><PIcon name="x" :size="16" /></template></PListItem>
+        <PListItem as="button" title="Delete…" danger @select="$emit('delete')"><template #leading><PIcon name="alert" :size="16" /></template></PListItem>
+        <PListItem as="button" title="Leave" @select="$emit('leave')"><template #leading><PIcon name="open" :size="16" /></template></PListItem>
+      </PList>
     </section>
   </div>
 </template>
@@ -64,11 +64,13 @@
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
 import PIcon from "../../parts/PIcon.vue";
+import PList from "../../parts/PList.vue";
+import PListItem from "../../parts/PListItem.vue";
 import PQr from "../../parts/PQr.vue";
 import { usage, type ProtoEvent } from "../../mock-event";
 
 export default defineComponent({
-  components: { PIcon, PQr },
+  components: { PIcon, PList, PListItem, PQr },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },
@@ -83,9 +85,9 @@ export default defineComponent({
       return usage(this.event).map((row) => {
         const left = row.max - row.used;
         let warning: string;
-        if (row.label === "Posts") warning = left <= 0 ? "No posts left: this event has used all its posts" : `${left} posts left`;
-        else if (row.label === "Connected") warning = left <= 0 ? "Full: new people can’t join until someone leaves" : `Nearly full: room for ${left} more`;
-        else warning = left <= 0 ? `${row.label} used up. Text and links still work.` : `Nearly used up: ${Math.round(left / 1_000_000)} MB left`;
+        if (row.label === "Posts") warning = left <= 0 ? "No posts left" : `${left} posts left`;
+        else if (row.label === "Connected") warning = left <= 0 ? "Full" : `${left} places left`;
+        else warning = left <= 0 ? "Full · text and links still work" : `${Math.round(left / 1_000_000)} MB left`;
         return { ...row, warning };
       });
     },
@@ -220,11 +222,6 @@ kbd {
   background: none;
   color: var(--pd-color-text-secondary);
 }
-.controls {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .live-note {
   display: flex;
   gap: 8px;
@@ -240,35 +237,23 @@ kbd {
   margin-top: 2px;
   color: var(--pd-color-warning);
 }
-.meter-row + .meter-row {
-  margin-top: 12px;
-}
-.meter-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: var(--pd-type-footnote-size);
-}
-.meter-num {
-  color: var(--pd-color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
+/* Stepped meter: 20 cells, lit cells = share used. */
 .meter {
-  margin-top: 5px;
-  height: 6px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: var(--pd-color-surface-sunken);
+  display: grid;
+  grid-template-columns: repeat(20, 1fr);
+  gap: 2px;
+  height: 8px;
 }
 .meter span {
-  display: block;
-  height: 100%;
-  background: var(--pd-color-accent);
-  transform-origin: 0 50%;
-  transition: transform var(--pd-motion-short) var(--pd-motion-ease-standard);
+  border: 1px solid var(--pd-color-border);
 }
-.warn .meter span {
+.meter span.on {
+  background: var(--pd-color-text);
+  border-color: var(--pd-color-text);
+}
+.warn .meter span.on {
   background: var(--pd-color-warning);
+  border-color: var(--pd-color-warning);
 }
 .warn-text {
   display: flex;

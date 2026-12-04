@@ -1,0 +1,118 @@
+/*
+ * PROTOTYPE: Orbit's hierarchy rules (see terminal.ts for the ladders).
+ * Applied over the Orbit screens so separation comes from the theme, not from shadows or glows:
+ *   regions  base surface, divided by STRONG rules
+ *   cards    raised surface, DEFAULT border
+ *   items    SUBTLE rules between them
+ *   overlays overlay surface, STRONG border, no shadow
+ *   wells    sunken surface, DEFAULT border
+ *   selected inverse video
+ */
+.frame[data-look] {
+  font-family: var(--pd-font-ui);
+}
+/* The label face is Space Grotesk (not monospace), so code keeps a monospace of its own. */
+.frame[data-look] pre,
+.frame[data-look] pre *,
+.frame[data-look] .card code {
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", monospace;
+}
+
+/* Level 0: the page. Flat: no glow, no gradient. */
+.frame[data-look] .orbit-room,
+.frame[data-look] .ev-host,
+.frame[data-look] .ev-att {
+  background: var(--pd-color-bg);
+}
+
+/* Regions: same base, separated by strong rules. */
+.frame[data-look] .timeline-col,
+.frame[data-look] .posts-col,
+.frame[data-look] .feed-col {
+  background: var(--pd-color-bg);
+  border-left: 1px solid var(--pd-color-border-strong);
+}
+.frame[data-look] .expanded .feed-col {
+  border-left: 0;
+}
+.frame[data-look] .ev-host .panel,
+.frame[data-look] .ev-att.expanded .top {
+  background: var(--pd-color-bg);
+  border-right: 1px solid var(--pd-color-border-strong);
+}
+.frame[data-look] .compact .posts-head,
+.frame[data-look] .ev-att .foot,
+.frame[data-look] .ended-box {
+  border-top: 1px solid var(--pd-color-border-strong);
+}
+
+/* Cards: raised, default border, no shadow; your own cards marked by a heavier left rule, not a tint. */
+.frame[data-look] .card {
+  background: var(--pd-color-surface);
+  box-shadow: none;
+  border: 1px solid var(--pd-color-border);
+}
+.frame[data-look] .card.mine {
+  background: var(--pd-color-surface);
+  border-left: 3px solid var(--pd-color-text);
+}
+.frame[data-look] .item.lit {
+  box-shadow: none;
+  outline: 2px solid var(--pd-color-text);
+  outline-offset: 2px;
+}
+
+/* Overlays: sheets, dialogs, menus, popovers. */
+.frame[data-look] .sheet,
+.frame[data-look] .dialog,
+.frame[data-look] .menu,
+.frame[data-look] .add-card,
+.frame[data-look] .key.floating,
+.frame[data-look] .relay-info {
+  background: var(--pd-color-surface-overlay);
+  box-shadow: none;
+  border: 1px solid var(--pd-color-border-strong);
+}
+.frame[data-look] .sheet {
+  border-width: 1px 0 0;
+}
+.frame[data-look] .sheet-head {
+  background: var(--pd-color-surface-overlay);
+  border-bottom: 1px solid var(--pd-color-border-subtle);
+}
+.frame[data-look] .grabber {
+  background: var(--pd-color-text-muted);
+}
+
+/* Wells: fields, links, banners, the composer's input. */
+.frame[data-look] .link-field,
+.frame[data-look] .banner,
+.frame[data-look] .field {
+  background: var(--pd-color-surface-sunken);
+  box-shadow: none;
+  border: 1px solid var(--pd-color-border);
+}
+
+/* Notices and toasts: inverse video. */
+.frame[data-look] .notice {
+  background: var(--pd-color-surface-inverse);
+  color: var(--pd-color-on-inverse);
+  box-shadow: none;
+  border: 1px solid var(--pd-color-border-strong);
+}
+
+/* Secondary buttons: outlined, not filled; primary stays the ink fill. */
+.frame[data-look] .btn:not(.primary):not(.destructive):not(.danger) {
+  color: var(--pd-color-text);
+}
+.frame[data-look] .btn:not(.primary):not(.destructive),
+.frame[data-look] .event-btn,
+.frame[data-look] .pill-count,
+.frame[data-look] .sheet-count {
+  background: transparent;
+  box-shadow: none;
+  border: 1px solid var(--pd-color-border);
+}
+.frame[data-look] .new-pill {
+  box-shadow: none;
+}

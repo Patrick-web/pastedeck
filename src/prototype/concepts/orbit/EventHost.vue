@@ -2,9 +2,9 @@
   <div ref="root" class="ev-host" :class="expanded ? 'expanded' : 'compact'">
     <!-- Deleted by you: replaces everything -->
     <section v-if="event.phase === 'expired'" class="full-panel" data-test="event-deleted">
-      <div class="gone-pic" aria-hidden="true"><EventStage :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
+      <div class="gone-pic" aria-hidden="true"><EventStageSwitch :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
       <h1 ref="goneHead" tabindex="-1">Event deleted</h1>
-      <p>Every post and file was deleted from our server for everyone. Attendees now see that the host deleted this event.</p>
+      <p>Every post and file is gone.</p>
       <div class="row-btns">
         <button type="button" class="btn primary" @click="notify('In the app, this opens “Host an event”.')">Host another event</button>
         <button type="button" class="btn" @click="leave">Leave</button>
@@ -13,22 +13,20 @@
 
     <!-- One-time: save your host link -->
     <section v-else-if="!event.hostLinkSaved" class="full-panel save" aria-labelledby="save-title">
-      <div class="save-pic" aria-hidden="true"><EventStage :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
-      <span class="eyebrow">Your event is ready</span>
-      <h1 id="save-title">Save your host link</h1>
-      <p>It’s the only way back to hosting this event: posting, ending it and deleting it. We can’t send it to you again.</p>
+      <div class="save-pic" aria-hidden="true"><EventStageSwitch :event="event" variant="compact" :capacity="capacity" centre-label="You" /></div>
+            <h1 id="save-title">Save your host link</h1>
+      <p>The only way back in. It can’t be sent again.</p>
       <div class="field">
         <input class="link-field" readonly :value="event.hostLink" aria-label="Host link" @focus="selectAll" />
         <div class="row-btns">
           <button type="button" class="btn" @click="copyHost"><PIcon :name="hostCopied ? 'check' : 'copy'" :size="16" />{{ hostCopied ? "Copied" : "Copy" }}</button>
           <button v-if="canShare" type="button" class="btn" @click="shareHost"><PIcon name="open" :size="16" />Share</button>
         </div>
-        <p v-if="copyFailed" class="warn-line" role="alert">Couldn’t copy. The link is selected: copy it with ⌘C or Ctrl+C.</p>
+        <p v-if="copyFailed" class="warn-line" role="alert">Couldn’t copy. Copy the selected link.</p>
       </div>
-      <p class="warn-line"><PIcon name="alert" :size="18" />Anyone with this link can post as you. Don’t project it or share it.</p>
-      <label class="check"><input v-model="savedTick" type="checkbox" /> I’ve saved it somewhere safe</label>
-      <button type="button" class="btn primary wide" :disabled="!canContinue" :aria-describedby="canContinue ? undefined : 'save-why'" @click="saveHostLink(event)">Continue</button>
-      <p v-if="!canContinue" id="save-why" class="fine">Copy it, share it, or tick the box first.</p>
+      <p class="warn-line"><PIcon name="alert" :size="18" />Anyone with it can post as you.</p>
+      <label class="check"><input v-model="savedTick" type="checkbox" /> Saved</label>
+      <button type="button" class="btn primary wide" :disabled="!canContinue" @click="saveHostLink(event)">Continue</button>
     </section>
 
     <template v-else>
@@ -40,8 +38,7 @@
       <section class="sky-col" aria-label="Your event">
         <header class="bar">
           <div class="title">
-            <span class="eyebrow">Event · host</span>
-            <h1>Your event</h1>
+            <h1>Event</h1>
             <p class="status" role="status">
               <span class="state-dot" :class="event.phase" aria-hidden="true"></span>
               <template v-if="event.phase === 'live' && event.attendees > 0">Live · <CountFade :value="event.attendees" /> connected</template>
@@ -58,19 +55,14 @@
         </header>
 
         <div class="stage-box">
-          <EventStage :event="event" :variant="expanded ? 'full' : 'compact'" :capacity="capacity" centre-label="You" />
+          <EventStageSwitch :event="event" :variant="expanded ? 'full' : 'compact'" :capacity="capacity" centre-label="You" />
         </div>
-        <p v-if="expanded" class="key">
-          <span><i class="k-line"></i>Upload to our server</span>
-          <span><i class="k-box"></i>Locker: encrypted, we can’t read it</span>
-          <span><i class="k-dot"></i>One dot per person connected</span>
-        </p>
 
         <!-- Compact: posts and composer under the picture -->
         <template v-if="!expanded">
           <div class="posts-head"><b>Your posts</b><span class="pill-count">{{ event.posts.length }}</span></div>
           <div class="list">
-            <p v-if="!event.posts.length" class="empty">What you post shows up here, newest first. Attendees get it too.</p>
+            <p v-if="!event.posts.length" class="empty">Nothing posted yet</p>
             <TransitionGroup name="post">
               <PCard v-for="p in newestFirst" :key="p.id" :paste="p" event-role="host" :now="now" />
             </TransitionGroup>
@@ -83,7 +75,7 @@
       <section v-if="expanded" class="posts-col" aria-label="Your posts">
         <div class="posts-head"><b>Your posts</b><span class="pill-count">{{ event.posts.length }}</span></div>
         <div class="list">
-          <p v-if="!event.posts.length" class="empty">What you post shows up here, newest first. Attendees get it too.</p>
+          <p v-if="!event.posts.length" class="empty">Nothing posted yet</p>
           <TransitionGroup name="post">
             <PCard v-for="p in newestFirst" :key="p.id" :paste="p" event-role="host" :now="now" />
           </TransitionGroup>
@@ -109,7 +101,7 @@
         <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-body">
           <template v-if="confirming === 'end'">
             <h2 id="cf-title">End the event?</h2>
-            <p id="cf-body">No more posts. Everything stays until <b>{{ endDeletes }}</b>, then it’s deleted for everyone. You can’t restart it.</p>
+            <p id="cf-body">Posting stops. Deleted <b>{{ endDeletes }}</b>. Can’t be restarted.</p>
             <div class="row-btns end">
               <button ref="cancel" type="button" class="btn" @click="confirming = null">Cancel</button>
               <button type="button" class="btn primary" @click="doEnd">End event</button>
@@ -117,7 +109,7 @@
           </template>
           <template v-else>
             <h2 id="cf-title">Delete the event now?</h2>
-            <p id="cf-body">Every post and file is deleted from our server for everyone, now. Attendees will see that you deleted it. This can’t be undone.</p>
+            <p id="cf-body">Deletes every post and file now. Can’t be undone.</p>
             <div class="row-btns end">
               <button ref="cancel" type="button" class="btn" @click="confirming = null">Cancel</button>
               <button type="button" class="btn destructive" @click="doDelete">Delete</button>
@@ -133,7 +125,7 @@
         <div ref="phoneDialog" class="dialog phone" role="dialog" aria-modal="true" aria-labelledby="ph-title" tabindex="-1">
           <h2 id="ph-title">Post from your phone</h2>
           <template v-if="phone === 'warn'">
-            <p class="warn-line"><PIcon name="alert" :size="18" />Only on this screen. This code is your host link: anyone who scans it can post as you. Make sure it isn’t on the projector.</p>
+            <p class="warn-line"><PIcon name="alert" :size="18" />Host link. Anyone who scans it can post as you.</p>
             <div class="row-btns end">
               <button type="button" class="btn" @click="closePhone">Cancel</button>
               <button type="button" class="btn primary" @click="revealPhone">Show the code</button>
@@ -141,7 +133,7 @@
           </template>
           <template v-else>
             <div class="phone-qr"><PQr :value="event.hostLink" label="QR code for your host link" /></div>
-            <p class="fine">Scan with your phone’s camera. It becomes a second host device. This hides in {{ phoneLeft }} s.</p>
+            <p class="fine">Hides in {{ phoneLeft }} s</p>
             <div class="row-btns end"><button type="button" class="btn" @click="closePhone">Done</button></div>
           </template>
         </div>
@@ -172,10 +164,10 @@ import { deleteEvent, endEvent, eventNotify, expiresAt, expiryLine, leaveEvent, 
 import CountFade from "./CountFade.vue";
 import EventPanel from "./EventPanel.vue";
 import EventPresenter from "./EventPresenter.vue";
-import EventStage from "./EventStage.vue";
+import EventStageSwitch from "./EventStageSwitch.vue";
 
 export default defineComponent({
-  components: { CountFade, EventPanel, EventPresenter, EventStage, PCard, PComposer, PIcon, PQr },
+  components: { CountFade, EventPanel, EventPresenter, EventStageSwitch, PCard, PComposer, PIcon, PQr },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },

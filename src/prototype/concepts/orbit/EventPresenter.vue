@@ -6,11 +6,11 @@
     </div>
 
     <div class="side" :class="{ wide: gone }">
-      <h1 class="cta">{{ gone ? "This event has ended and everything was deleted" : "Scan to get everything I share" }}</h1>
+      <h1 class="cta">{{ gone ? "Event ended" : "Scan to get everything I share" }}</h1>
       <p v-if="!gone" class="addr">{{ hostName }}</p>
 
       <div class="orbit-box">
-        <EventStage :event="event" variant="projector" :capacity="capacity" centre-label="Host" />
+        <EventStageSwitch :event="event" variant="projector" :capacity="capacity" centre-label="Host" />
       </div>
 
       <div v-if="!gone" class="count-row">
@@ -21,7 +21,7 @@
           </p>
         </Transition>
         <p v-if="event.phase === 'live' && count >= capacity" class="full">Full for now</p>
-        <p v-if="event.phase === 'ended'" class="ended-line">The event has ended. Everything stays until {{ deletedAt }}.</p>
+        <p v-if="event.phase === 'ended'" class="ended-line">Ended · deleted {{ deletedAt }}</p>
       </div>
 
       <div v-if="!gone" class="latest-row">
@@ -49,9 +49,11 @@ import PIcon from "../../parts/PIcon.vue";
 import PQr from "../../parts/PQr.vue";
 import type { IconName } from "../../parts/icons";
 import { cssVariables, skinTokens, type Scheme } from "../../../design/tokens";
+import { lookState } from "./looks";
+import { hierarchyVars, terminalTokens, themeFor } from "./terminal";
 import { relativeTime, type ProtoPaste } from "../../mock";
 import { expiresAt, PLAN, postTitle, type ProtoEvent } from "../../mock-event";
-import EventStage from "./EventStage.vue";
+import EventStageSwitch from "./EventStageSwitch.vue";
 import { SecondThrottle } from "./eventGeometry";
 
 /**
@@ -60,7 +62,7 @@ import { SecondThrottle } from "./eventGeometry";
  * stand-in for the presenting window's vh.
  */
 export default defineComponent({
-  components: { EventStage, PIcon, PQr },
+  components: { EventStageSwitch, PIcon, PQr },
   props: {
     event: { type: Object as PropType<ProtoEvent>, required: true },
   },
@@ -86,11 +88,13 @@ export default defineComponent({
     hostName(): string {
       return location.host;
     },
-    /** Light, increased-contrast colours in every scheme; D switches to dark for dim rooms. */
+    /** The Orbit theme, light by default for projectors (D switches to dark); fixed-scheme themes keep theirs. */
     colours(): Record<string, string> {
       const hue = Number(new URLSearchParams(location.search).get("hue") ?? 0) || 0;
       const scheme: Scheme = this.dark ? "dark" : "light";
-      const vars = cssVariables(skinTokens("signature", { scheme, hue, contrastMore: true }));
+      const tokens = skinTokens("signature", { scheme, hue, contrastMore: true });
+      const theme = themeFor(lookState.theme, scheme, tokens);
+      const vars = { ...cssVariables(terminalTokens(tokens, theme)), ...hierarchyVars(theme) };
       return Object.fromEntries(Object.entries(vars).filter(([k]) => k.startsWith("--pd-color-")));
     },
     countLine(): string {

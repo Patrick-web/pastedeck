@@ -14,13 +14,13 @@
 
       <div v-if="room.banner" class="banner" role="status">
         <PIcon name="wifiOff" :size="18" />
-        <span>Connection lost. Reconnecting in {{ room.reconnectIn }} s…</span>
+        <span>Offline · retry in {{ room.reconnectIn }} s</span>
         <button type="button" class="link-btn">Try now</button>
       </div>
 
       <div ref="wrap" class="wrap">
         <div class="layer" :class="{ tucked }" :style="layerStyle">
-          <OrbitStage v-if="box.w > 0" :room="room" :width="box.w" :height="box.h" :dense="!expanded"
+          <RoomStageSwitch v-if="box.w > 0" :room="room" :width="box.w" :height="box.h" :dense="!expanded"
             @pick="setRecipient(room, $event)" @focus="focusPaste" />
         </div>
 
@@ -41,12 +41,11 @@
 
         <!-- What the picture means: always on wide screens, on request on phones -->
         <Transition name="fade">
-          <div v-if="!alone && (expanded || showKey)" class="key" :class="{ floating: !expanded }" @click.stop>
+          <div v-if="!alone && showKey" class="key floating" @click.stop>
             <span class="key-item"><i class="k-line"></i>Direct</span>
-            <span class="key-item"><i class="k-line dashed"></i><i class="k-dia"></i>Relayed, still encrypted</span>
+            <span class="key-item"><i class="k-line dashed"></i><i class="k-dia"></i>Relayed</span>
             <span class="key-item"><i class="k-dot"></i>Sending</span>
-            <span class="key-item"><i class="k-dot hollow"></i>Sent, not confirmed yet</span>
-            <span class="key-note">Places show who joined first, not distance.</span>
+            <span class="key-item"><i class="k-dot hollow"></i>Sent</span>
           </div>
         </Transition>
 
@@ -64,7 +63,7 @@
             </span>
           </div>
           <div ref="list" class="list">
-            <p v-if="!room.pastes.length" class="empty-list">What you send and receive shows up here, newest first.</p>
+            <p v-if="!room.pastes.length" class="empty-list">Nothing yet</p>
             <div v-for="(p, i) in newestFirst" :key="p.id" :data-paste="p.id" class="item" :class="{ lit: lit === p.id }">
               <PCard :paste="p" :room="room" :now="now" :grouped="isGrouped(newestFirst, i)" :class="{ mine: p.from === 'me' }"
                 @open="viewing = $event" @retry="retry(room, $event)" />
@@ -82,7 +81,7 @@
         <b>Timeline</b><span class="sheet-count">{{ room.pastes.length }}</span>
       </header>
       <div ref="list" class="list" @scroll="onScroll">
-        <p v-if="!room.pastes.length" class="empty-list">What you send and receive shows up here.</p>
+        <p v-if="!room.pastes.length" class="empty-list">Nothing yet</p>
         <div v-for="(p, i) in room.pastes" :key="p.id" :data-paste="p.id" class="item" :class="{ lit: lit === p.id }">
           <PCard :paste="p" :room="room" :now="now" :grouped="isGrouped(room.pastes, i)" :class="{ mine: p.from === 'me' }"
             @open="viewing = $event" @retry="retry(room, $event)" />
@@ -122,7 +121,7 @@ import PCard from "../parts/PCard.vue";
 import PComposer from "../parts/PComposer.vue";
 import PIcon from "../parts/PIcon.vue";
 import PPairing from "../parts/PPairing.vue";
-import OrbitStage from "./orbit/OrbitStage.vue";
+import RoomStageSwitch from "./orbit/RoomStageSwitch.vue";
 import { deviceById, dismissNotice, relativeTime, retry, setRecipient, type Device, type ProtoPaste, type Room } from "../mock";
 
 type Detent = "peek" | "mid" | "full";
@@ -131,7 +130,7 @@ const PEEK = 68;
 const RAIL = 64;
 
 export default defineComponent({
-  components: { OrbitStage, PAvatar, PCard, PComposer, PIcon, PPairing },
+  components: { RoomStageSwitch, PAvatar, PCard, PComposer, PIcon, PPairing },
   props: { room: { type: Object as PropType<Room>, required: true } },
   data: () => ({
     width: 0,
@@ -257,7 +256,7 @@ export default defineComponent({
       if (wrap) this.observer?.observe(wrap);
     },
     closeKey() {
-      if (!this.expanded) this.showKey = false;
+      this.showKey = false;
     },
     railRing(d: Device): Ring {
       if (d.link === "connecting") return "connecting";

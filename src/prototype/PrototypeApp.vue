@@ -1,6 +1,6 @@
 <template>
   <div class="stage" :class="{ framed: frameSize }">
-    <div class="frame" :class="frameSize ? `frame-${frameSize}` : ''" :data-skin="tokenSkin" :data-scheme="scheme"
+    <div class="frame" :class="[frameSize ? `frame-${frameSize}` : '']" :data-skin="tokenSkin" :data-scheme="scheme" :data-look="concept === 'orbit' ? lookState.look : undefined"
       :style="vars">
       <component :is="conceptComponent" v-if="mode === 'room'" :room="room" />
       <component :is="conceptComponent" v-else :event="event" :view="mode" />
@@ -11,6 +11,16 @@
   <div ref="bar" class="proto-bar" :class="{ open: panelOpen, corner: !frameSize && !pos, moved: pos, below: pos && pos.y < viewportH / 2, 'right-side': pos && pos.x > viewport / 2 }"
     :style="pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined" role="region" aria-label="Prototype controls">
     <div v-if="panelOpen" class="proto-panel">
+      <label>Concept
+        <select v-model="concept">
+          <option v-for="(label, key) in CONCEPTS" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </label>
+      <label v-if="concept === 'orbit'">Orbit drawing
+        <select v-model="lookState.look">
+          <option v-for="(l, key) in LOOKS" :key="key" :value="key">{{ l.label }}: {{ l.note }}</option>
+        </select>
+      </label>
       <label>Screen
         <select v-model="mode">
           <option v-for="(label, key) in MODES" :key="key" :value="key">{{ label }}</option>
@@ -41,7 +51,12 @@
           <option value="none">Full window</option>
         </select>
       </label>
-      <label v-if="concept !== 'native'">Signature colour
+      <label v-if="concept === 'orbit'">Theme
+        <select v-model="lookState.theme">
+          <option v-for="(t, key) in THEMES" :key="key" :value="key">{{ t.label }}</option>
+        </select>
+      </label>
+      <label v-if="concept === 'lanes' || (concept === 'orbit' && lookState.theme === 'hue')">Signature colour
         <span class="swatches">
           <button v-for="h in HUES" :key="h" type="button" class="swatch" :class="{ on: hue === h }"
             :style="{ background: `oklch(0.62 0.17 ${h})` }" :aria-label="`Hue ${h}`" @click="hue = h"></button>
@@ -75,9 +90,9 @@
     </div>
     <div class="proto-pill">
       <span class="grip" title="Drag to move · double-click to put back" aria-hidden="true" @pointerdown="dragStart" @dblclick="resetPos">⠿</span>
-      <button type="button" aria-label="Previous concept" @click="step(-1)">‹</button>
-      <span class="proto-label" @pointerdown="dragStart" @dblclick="resetPos"><b>{{ CONCEPTS[concept] }}</b><small>{{ conceptNote }}</small></span>
-      <button type="button" aria-label="Next concept" @click="step(1)">›</button>
+      <button type="button" aria-label="Previous" @click="step(-1)">‹</button>
+      <span class="proto-label" @pointerdown="dragStart" @dblclick="resetPos"><b>{{ concept === "orbit" ? `Orbit: ${LOOKS[lookState.look].label}` : CONCEPTS[concept] }}</b><small>{{ conceptNote }}</small></span>
+      <button type="button" aria-label="Next" @click="step(1)">›</button>
       <button type="button" class="gear" :aria-expanded="panelOpen" aria-label="Prototype settings" @click="panelOpen = !panelOpen">⚙</button>
     </div>
   </div>
@@ -86,6 +101,8 @@
 <script lang="ts">
 import { defineComponent, markRaw } from "vue";
 import { cssVariables, skinTokens, type Scheme, type SkinName } from "../design/tokens";
+import { hierarchyVars, terminalTokens, THEME_ORDER, THEMES, themeFor, type ThemeId } from "./concepts/orbit/terminal";
+import { LOOK_ORDER, LOOKS, lookState, type OrbitLook } from "./concepts/orbit/looks";
 import { createRoom, dropConnection, joinDevice, leaveDevice, loadScenario, receive, SCENARIOS, type Scenario } from "./mock";
 import { createEvent, endEvent, EVENT_SCENARIOS, hostPosts, loadEventScenario, peopleJoin, peopleLeave, reloadHistory, type EventScenario } from "./mock-event";
 import NativeRoom from "./concepts/NativeRoom.vue";
@@ -138,8 +155,11 @@ const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T)
 };
 
 export default defineComponent({
-  setup: () => ({ CONCEPTS, SCENARIOS, EVENT_SCENARIOS, MODES, HUES, joinDevice, receive, dropConnection, peopleJoin, peopleLeave, hostPosts, reloadHistory, endEvent }),
+  setup: () => ({ THEMES, LOOKS, lookState, CONCEPTS, SCENARIOS, EVENT_SCENARIOS, MODES, HUES, joinDevice, receive, dropConnection, peopleJoin, peopleLeave, hostPosts, reloadHistory, endEvent }),
   data() {
+    lookState.look = pick<OrbitLook>("look", LOOK_ORDER, "classic");
+    // Orbit's default is black and white; other themes are opt-in.
+    lookState.theme = pick<ThemeId>("theme", THEME_ORDER, "mono");
     const room = createRoom();
     const scenario = pick<Scenario>("scenario", Object.keys(SCENARIOS) as Scenario[], "busy");
     loadScenario(room, scenario);
@@ -179,6 +199,9 @@ export default defineComponent({
       return this.concept === "native" ? this.platformSkin : "signature";
     },
     scheme(): Scheme {
+      // Phosphor and Amber are dark-only, Paper is light-only.
+      const fixed = this.concept === "orbit" ? THEMES[lookState.theme].scheme : null;
+      if (fixed) return fixed;
       return this.schemeChoice === "system" ? (this.systemDark ? "dark" : "light") : this.schemeChoice;
     },
     frameSize(): "phone" | "tablet" | "projector" | null {
@@ -192,7 +215,10 @@ export default defineComponent({
     },
     vars(): Record<string, string> {
       const pointer = this.frameSize || this.coarse ? "coarse" : "fine";
-      return cssVariables(skinTokens(this.tokenSkin, { scheme: this.scheme, hue: this.hue, contrastMore: this.moreContrast, pointer }));
+      const tokens = skinTokens(this.tokenSkin, { scheme: this.scheme, hue: this.hue, contrastMore: this.moreContrast, pointer });
+      if (this.concept !== "orbit") return cssVariables(tokens);
+      const theme = themeFor(lookState.theme, this.scheme, tokens);
+      return { ...cssVariables(terminalTokens(tokens, theme)), ...hierarchyVars(theme) };
     },
     conceptNote(): string {
       const look = { ios: "iOS", android: "Android", mac: "macOS", windows: "Windows" }[this.platformSkin];
@@ -215,6 +241,8 @@ export default defineComponent({
     schemeChoice: "sync",
     frameChoice: "sync",
     hue: "sync",
+    "lookState.theme": "sync",
+    "lookState.look": "sync",
   },
   mounted() {
     addEventListener("resize", () => {
@@ -266,8 +294,17 @@ export default defineComponent({
       localStorage.removeItem(POS_KEY);
     },
     step(by: number) {
+      // On Orbit the arrows step through its drawings, then on to the next concept.
+      if (this.concept === "orbit") {
+        const j = LOOK_ORDER.indexOf(lookState.look) + by;
+        if (j >= 0 && j < LOOK_ORDER.length) {
+          lookState.look = LOOK_ORDER[j]!;
+          return;
+        }
+      }
       const i = ORDER.indexOf(this.concept);
       this.concept = ORDER[(i + by + ORDER.length) % ORDER.length]!;
+      if (this.concept === "orbit") lookState.look = by > 0 ? LOOK_ORDER[0]! : LOOK_ORDER[LOOK_ORDER.length - 1]!;
     },
     leaveLast() {
       const last = this.room.devices[this.room.devices.length - 1];
@@ -280,9 +317,11 @@ export default defineComponent({
         scheme: this.schemeChoice,
         frame: this.frameChoice,
         hue: String(this.hue),
+        theme: lookState.theme,
         scenario: this.scenario,
         mode: this.mode,
         event: this.eventScenario,
+        look: lookState.look,
       });
       history.replaceState(null, "", `?${q}`);
     },
@@ -316,6 +355,12 @@ body {
   width: 100%;
   overflow: hidden;
   position: relative;
+}
+/* Orbit is a terminal / TUI look: nothing in it is rounded, not even pills and avatars. */
+.frame[data-look] *,
+.frame[data-look] *::before,
+.frame[data-look] *::after {
+  border-radius: 0 !important;
 }
 .frame-phone {
   width: 390px;

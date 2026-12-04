@@ -17,6 +17,8 @@
 		"cf-types": "wrangler types worker/worker-configuration.d.ts"
 	},
 	"dependencies": {
+		"@fontsource-variable/google-sans-flex": "^5.3.2",
+		"@fontsource-variable/space-grotesk": "^5.3.0",
 		"@scure/bip39": "^2.4.0",
 		"animate.css": "4.1.1",
 		"highlight.js": "^11",
@@ -27,6 +29,7 @@
 		"@eslint/js": "^10.0.1",
 		"@types/node": "^24",
 		"@types/qrcode": "^1.5.6",
+		"@types/three": "^0.187.0",
 		"@vitejs/plugin-vue": "^6.1.1",
 		"@vue/eslint-config-typescript": "^14.9",
 		"@vue/test-utils": "^2.6.0",
