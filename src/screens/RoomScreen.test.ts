@@ -12,6 +12,7 @@ function fakeSession(over: Partial<RoomSessionState["room"]> = {}) {
 		room: { status: "connected", selfId: "me", peers: [], iceServers: null, refusal: null, attempt: 0, error: null, ...over },
 		connected: [],
 		relayed: [],
+		unreachable: {},
 	});
 	const calls: Array<{ paste: Paste; options?: SendOptions }> = [];
 	let reply: (paste: Paste, options?: SendOptions) => Promise<Exclude<SendResult, "empty">> = async (paste, options) => {
@@ -34,6 +35,7 @@ function fakeSession(over: Partial<RoomSessionState["room"]> = {}) {
 		}),
 		retryNow: vi.fn(),
 		rename: vi.fn(),
+		retryPeer: vi.fn(),
 		close: vi.fn(),
 	};
 	return session;

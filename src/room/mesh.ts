@@ -33,7 +33,18 @@ export interface PeerConnectionLike {
 
 export type Signal =
 	| { description: { type: "offer" | "answer"; sdp: string } }
-	| { candidate: RTCIceCandidateInit };
+	| { candidate: RTCIceCandidateInit }
+	/** The answering device was asked to try again after giving up: the offerer starts over. */
+	| { retry: true };
+
+/**
+ * Why a device couldn't be reached: the room handed out no TURN relay to fall
+ * back on (strict networks need one), or it failed even so.
+ */
+export type Unreachable = "no-relay" | "failed";
+
+/** Failed attempts at a link before giving up on a device until asked to try again. */
+export const MAX_LINK_ATTEMPTS = 3;
 
 export type MeshSendResult = Extract<SendResult, "sent" | "too-big" | "no-peers" | "failed">;
 
@@ -43,11 +54,15 @@ export interface PeerMesh {
 		connected: string[];
 		/** Ids of connected devices whose connection goes through a TURN relay rather than directly. */
 		relayed: string[];
+		/** Devices in the room it gave up linking to, and why. `retryPeer` tries again. */
+		unreachable: Record<string, Unreachable>;
 	};
 	/** Call whenever this device's id or the room's peer list changes. */
 	update(selfId: string | null, peers: PeerInfo[]): void;
 	/** A signal another device sent through the room. */
 	handleSignal(from: string, data: unknown): void;
+	/** Try again to link to a device it gave up on (from either end). */
+	retryPeer(peerId: string): void;
 	/**
 	 * Send a paste to every connected device, or only to `options.to`.
 	 * `onProgress` gets the bytes sent averaged over the devices;
@@ -121,7 +136,21 @@ export function createPeerMesh({
 	iceServers = () => null,
 	createConnection = (servers) => new RTCPeerConnection({ iceServers: servers }),
 }: PeerMeshOptions): PeerMesh {
-	const state = reactive({ connected: [] as string[], relayed: [] as string[] });
+	const state = reactive({ connected: [] as string[], relayed: [] as string[], unreachable: {} as Record<string, Unreachable> });
+	/** Failed link attempts in a row, per device. */
+	const attempts = new Map<string, number>();
+
+	/** Forget that a device was unreachable or failing: it left, worked, or we try again. */
+	function resetAttempts(peerId: string) {
+		attempts.delete(peerId);
+		if (peerId in state.unreachable) {
+			const { [peerId]: _gone, ...rest } = state.unreachable;
+			state.unreachable = rest;
+		}
+	}
+
+	const hasRelay = () =>
+		(iceServers() ?? []).some((server) => [server.urls].flat().some((url) => /^turns?:/.test(url)));
 	const peers = new Map<string, Peer>();
 	/** Files being sent, by paste id, then device id: how to stop each. */
 	const sending = new Map<string, Map<string, AbortController>>();
@@ -201,6 +230,7 @@ export function createPeerMesh({
 		channel.binaryType = "arraybuffer";
 		channel.addEventListener("message", (event) => peer.receiver.handle(event.data));
 		channel.addEventListener("open", () => {
+			resetAttempts(peerId);
 			if (!present.has(peerId)) return;
 			setConnected(peerId, true);
 			checkRelay(peerId, peer);
@@ -234,6 +264,12 @@ export function createPeerMesh({
 		if (peers.get(peerId) !== peer) return;
 		drop(peerId);
 		if (!present.has(peerId)) return;
+		const tries = (attempts.get(peerId) ?? 0) + 1;
+		attempts.set(peerId, tries);
+		if (tries >= MAX_LINK_ATTEMPTS) {
+			state.unreachable = { ...state.unreachable, [peerId]: hasRelay() ? "failed" : "no-relay" };
+			return;
+		}
 		// The offerer tries again; the answerer gets ready for its new offer.
 		if (isOfferer(peerId)) {
 			setTimeout(() => {
@@ -252,6 +288,7 @@ export function createPeerMesh({
 			else peer.pending.push(signal.candidate);
 			return;
 		}
+		if (!("description" in signal)) return;
 		const { description } = signal;
 		if (description.type === "offer") {
 			if (isOfferer(peerId)) return;
@@ -289,6 +326,7 @@ export function createPeerMesh({
 			for (const [peerId, peer] of [...peers]) {
 				const isOpen = peer.channel?.readyState === "open";
 				if (!present.has(peerId)) {
+					resetAttempts(peerId);
 					if (!isOpen) {
 						drop(peerId);
 						continue;
@@ -312,12 +350,28 @@ export function createPeerMesh({
 					}
 				}
 			}
-			for (const peerId of present) if (!peers.has(peerId)) open(peerId);
+			for (const peerId of present) if (!peers.has(peerId) && !(peerId in state.unreachable)) open(peerId);
+			for (const peerId of Object.keys(state.unreachable)) if (!present.has(peerId)) resetAttempts(peerId);
 		},
 		handleSignal(from, data) {
-			const peer = peers.get(from);
 			const signal = parseSignal(data);
-			if (!peer || !signal) return;
+			if (!signal || !present.has(from)) return;
+			if ("retry" in signal) {
+				// The other end was asked to try again: the offerer starts over.
+				resetAttempts(from);
+				if (isOfferer(from)) {
+					drop(from);
+					open(from);
+				}
+				return;
+			}
+			// A new offer from a device we gave up on: it is trying again, so take part.
+			if (!peers.has(from) && "description" in signal && signal.description.type === "offer" && !isOfferer(from)) {
+				resetAttempts(from);
+				open(from);
+			}
+			const peer = peers.get(from);
+			if (!peer) return;
 			peer.queue = peer.queue
 				.then(() => applySignal(from, signal))
 				.catch(() => {
@@ -383,6 +437,14 @@ export function createPeerMesh({
 			// Each device's own outcome goes to onPeerProgress; overall it went if any device got all of it.
 			return results.some((result) => result.status === "fulfilled") ? "sent" : "failed";
 		},
+		retryPeer(peerId) {
+			if (!present.has(peerId)) return;
+			resetAttempts(peerId);
+			drop(peerId);
+			open(peerId);
+			// Only the offerer can start a link: as the answerer, ask it to.
+			if (!isOfferer(peerId)) sendSignal(peerId, { retry: true });
+		},
 		cancel(id, peerId) {
 			for (const [target, stop] of sending.get(id) ?? []) if (peerId === undefined || target === peerId) stop.abort();
 			for (const [from, peer] of peers) if (peerId === undefined || from === peerId) peer.receiver.cancel(id);
@@ -397,6 +459,7 @@ export function createPeerMesh({
 /** Check a signal another device sent. Copies only known fields. */
 export function parseSignal(data: unknown): Signal | null {
 	if (!isObject(data)) return null;
+	if (data.retry === true) return { retry: true };
 	if (isObject(data.description)) {
 		const { type, sdp } = data.description;
 		if ((type !== "offer" && type !== "answer") || typeof sdp !== "string") return null;

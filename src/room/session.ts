@@ -5,7 +5,7 @@ import { createRoomConnection, type RoomSocket, type RoomState } from "./connect
 import { type DeviceIdentity, storedDevice } from "./deviceKey";
 import { guessDeviceKind } from "./device";
 import type { DeviceKind } from "../../shared/signaling";
-import { createPeerMesh, type PeerConnectionLike } from "./mesh";
+import { createPeerMesh, type PeerConnectionLike, type Unreachable } from "./mesh";
 
 export interface RoomSessionState {
 	/** The room: connection status, this device's id and the other devices. */
@@ -14,6 +14,8 @@ export interface RoomSessionState {
 	connected: string[];
 	/** Ids of connected devices reached through a TURN relay rather than directly. */
 	relayed: string[];
+	/** Devices in the room it gave up linking to, and why ("no-relay": the room had no TURN relay). */
+	unreachable: Record<string, Unreachable>;
 }
 
 export interface RoomSession extends PasteChannel {
@@ -22,6 +24,8 @@ export interface RoomSession extends PasteChannel {
 	retryNow(): void;
 	/** Change this device's name in the room, without leaving it. */
 	rename(name: string): void;
+	/** Try again to link to a device it gave up on. */
+	retryPeer(peerId: string): void;
 	close(): void;
 }
 
@@ -77,6 +81,9 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		get relayed() {
 			return mesh.state.relayed;
 		},
+		get unreachable() {
+			return mesh.state.unreachable;
+		},
 	});
 
 	return {
@@ -94,6 +101,9 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		},
 		rename(name) {
 			room.rename(name);
+		},
+		retryPeer(peerId) {
+			mesh.retryPeer(peerId);
 		},
 		retryNow() {
 			room.retryNow();
