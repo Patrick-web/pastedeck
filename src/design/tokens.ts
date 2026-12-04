@@ -444,7 +444,8 @@ const STATIC: Record<SkinName, Static> = {
 			subhead: t(15, 20),
 			footnote: t(13, 18),
 			caption: t(12, 16),
-			code: t(15, 20),
+			// 16 px, not 15: Safari zooms into fields with text under 16 px on focus.
+			code: t(16, 21),
 		},
 		space: 4,
 		radius: { control: 12, field: 10, card: 18, sheet: 28 },

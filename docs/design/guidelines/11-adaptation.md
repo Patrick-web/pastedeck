@@ -36,7 +36,7 @@ How the app picks a skin, what changes between skins, and how the layout respond
 - **Contrast:** `prefers-contrast: more` switches every skin to its increased-contrast colour set.
 - **Motion:** `prefers-reduced-motion: reduce` switches to the reduced set ([13-motion](13-motion.md)).
 - **Density:** follows the pointer, not the skin: `(pointer: coarse)` gets touch sizes even in a desktop skin (iPad with keyboard, Windows touch laptop). Listen for changes; hybrids switch at runtime.
-- **Accent:** native skins default to the platform accent (iOS/macOS system blue, Material baseline, Windows accent; `AccentColor` when installed on desktop Chromium, PR §5). Settings → **Accent** lets anyone pick a hue instead; Signature always uses the hue (default: today's pink, `--base-hue: 0`).
+- **Accent:** native skins default to the platform accent (iOS/macOS system blue, Material baseline, Windows accent; `AccentColor` when installed on desktop Chromium, PR §5). Settings → **Accent** lets anyone pick one of **12 named swatches** instead (hues 0–330° in 30° steps, `settings.hue.*`; no slider, [settings](components/settings.md)); Signature always uses a swatch (default: today's pink, `--base-hue: 0`).
 
 ## 2. Behaviour flags
 
@@ -47,7 +47,7 @@ The only behavioural differences between skins. Components read these; they neve
 | `overlay` (how secondary content opens) | Sheet from the bottom with detents (medium, large); grabber; drag down to dismiss | Modal bottom sheet, handle 32×4, corners 28, max width 640 | Centred dialog (`mac`: sheet attached to window top); Esc closes | PR §3 |
 | `menu` (actions on a paste or device) | Pull-down menu from a "⋯" button; long-press opens the same menu | Menu from a "⋮" button; long-press opens it | Context menu on right-click and Shift+F10; "⋯" button on hover and focus | PR §3 |
 | `confirm` (destructive confirmation) | Action sheet, destructive first, Cancel last | Dialog, corners 28 | Dialog; default button trailing, Esc cancels | PR §3 |
-| `status` (transient feedback: sent, copied, failed) | **Inline** on the thing itself (a chip on the paste, a label on the button); no toasts | **Snackbar**, 4 s, above the composer, one at a time, with an action when useful (Undo, Retry) | Inline, plus a short status line in the window's footer area (`mac`) or an InfoBar (`windows`) for failures | PR §3, §9 |
+| `status` (transient feedback: sent, copied, failed) | **Inline** on the thing itself (a chip on the paste, a label on the button); no toasts | **Snackbar** above the composer, one at a time: 4 s without an action; with an action (Undo, Send again) at least 10 s and paused while hovered or focused ([17 §1](17-accessibility-performance.md#1-rules), WCAG 2.2.1) | Inline, plus a short status line in the window's footer area (`mac`) or an InfoBar (`windows`) for failures | PR §3, §9 |
 | `typePicker` (composer fallback for choosing a type) | Segmented control | Connected button group | Segmented control (`mac`), SelectorBar style (`windows`) | PR §3 |
 | `primaryAction` (start composing on phones) | The composer bar is always visible at the bottom | Same, plus an extended FAB "Send" only when the composer is collapsed by scrolling | Composer always visible | PR §3 |
 | `back` | System back gesture and browser history. Every overlay pushes a history entry | Same; predictive back where available | Esc closes the top layer; Alt+← / Cmd+[ go back | PR §3 |
@@ -119,7 +119,7 @@ Event mode has its own two layouts, because its jobs differ (framing §7.7):
 |---|---|
 | Touch | Platform minimum targets; `touch-action: manipulation`; our own pressed state with `-webkit-tap-highlight-color: transparent`; long-press opens the `menu` (≈500 ms, cancelled by movement); `-webkit-touch-callout: none` only on our own press targets, never on images the user may want to save |
 | Pointer | Hover adds emphasis or reveals secondary buttons, but every action is also reachable by keyboard and by the `menu` |
-| Keyboard | Full keyboard use on desktop ([14-components](components/README.md) lists shortcuts per component). Global: ⌘/Ctrl+V pastes into the composer from anywhere; ⌘/Ctrl+Enter sends; Esc closes the top layer; ⌘/Ctrl+K focuses the composer |
+| Keyboard | Full keyboard use on desktop (each [component spec](components/README.md) lists its shortcuts). Global: ⌘/Ctrl+V pastes into the composer from anywhere; ⌘/Ctrl+Enter sends; Esc closes the top layer; ⌘/Ctrl+K focuses the composer |
 | Paste | A document-level `paste` handler; no clipboard permission needed (PR §7) |
 | Drop | Anywhere in the window, with a full-window drop overlay; onto a device to send to it only |
 | Screen readers | Each component spec lists its roles, names and announcements; arrivals and delivery go through one polite live region; failures through an assertive one |

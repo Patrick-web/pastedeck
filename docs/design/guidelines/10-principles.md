@@ -28,7 +28,7 @@ The repeat case (W1) has to beat emailing yourself. Count taps from opening the 
 
 ## 3. Say what's true
 
-The app's promise is "nothing is stored, it goes straight between devices". The UI must never claim more than the code knows.
+The app's promise is the one in [framing §1](../00-framing.md#1-problem-statement): "Pastes go straight to the other devices, encrypted. If a direct connection isn't possible, they pass through a relay, still encrypted end to end; the relay can't read them. Nothing is stored." Never "nothing goes through our server". Events are the exception: encrypted, stored, deleted on a timer. The UI must never claim more than the code knows.
 
 *In practice:*
 - "Sent" only means handed over. "Arrived" needs an acknowledgement (#32).

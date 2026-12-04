@@ -55,9 +55,9 @@ Nine roles per skin: `largeTitle`, `title`, `headline`, `body`, `callout`, `subh
 | headline | 17/22 semibold | 16/24 medium | 13/16 bold | 14/20 semibold | 17/22 semibold |
 | body | **17/22** | **16/24** | **13/16** | **14/20** | **16/24** |
 | footnote / caption | 13/18, 12/16 | 12/16, 11/16 | 10/13, 10/13 | 12/16, 12/16 | 13/18, 12/16 |
-| code | 15/20 | 14/20 | 12/16 | 13/20 | 14/21 |
+| code | 16/21 (Safari zooms into fields under 16 px) | 14/20 | 12/16 | 13/20 | 14/21 |
 
-Size/line in px at default text size. Fonts are always system stacks (SF via `-apple-system`, Roboto, Segoe UI Variable, `ui-monospace`/Cascadia/Roboto Mono). Nothing is fetched.
+Size/line in px at default text size. **Any editable field on iOS uses at least 16 px**, or Safari zooms the page when it gets focus. Fonts are always system stacks (SF via `-apple-system`, Roboto, Segoe UI Variable, `ui-monospace`/Cascadia/Roboto Mono). Nothing is fetched.
 
 **Signature display font (proposal):** Bricolage Grotesque, variable, OFL. Bundled as a Latin subset (`woff2`, ~40–60 KB) and used only for `largeTitle`, `title` and the room's four words. Body text stays on the system font for speed and legibility. To confirm in Phase 2 against the bundle budget ([17-accessibility-performance](17-accessibility-performance.md)).
 

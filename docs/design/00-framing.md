@@ -18,7 +18,7 @@ Secondary problem (event mode):
 What makes Paste Deck different, and so what the design has to communicate:
 1. **No accounts, no install needed.** **[F]**
 2. **It works between any two devices.** **[F]** (WebRTC plus a TURN fallback)
-3. **Nothing is stored.** Room content goes directly between devices. **[F]** Event content is encrypted in the host's browser and deleted on a timer. **[F]**
+3. **Nothing is stored.** Pastes go straight to the other devices, encrypted. If a direct connection isn't possible, they pass through a relay, still encrypted end to end; the relay can't read them. Nothing is stored. **[F]** Never claim "nothing goes through our server": a relay is a server. Events are the exception: their content is encrypted in the host's browser, stored on the server, and deleted on a timer. **[F]**
 4. **It's fast for the repeat case.** **[A]** This isn't true yet; see [§5](#5-where-the-current-app-gets-in-the-way).
 
 ## 2. Who it's for (situations, not personas)

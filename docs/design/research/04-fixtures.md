@@ -34,7 +34,7 @@ Each fixture says **why** it exists. If a design can't handle one, the design ch
 
 ## Findings while building these
 
-1. **Text pastes have no size limit.** `readIncomingPaste` checks `maxBytes` only for files. A 1.5 MB JSON paste is accepted. Either text gets a limit, or the UI needs progress and lazy rendering for large text (see the state inventory, `01-state-inventory.md`, for how text travels).
+1. **Text size limits differ by path.** Rooms cap text at 200 KB on both ends (`MAX_CONTROL_BYTES` in `src/transfer/protocol.ts`, checked by `fitsInMessage` when sending and `parseControl` when receiving), so the 1.5 MB JSON fixture is refused with `too-big`. Only `readIncomingPaste` has no text limit. The composer should offer "Send as file" above 200 KB (see `guidelines/components/composer.md`). *(Corrected: an earlier version said text had no limit at all.)*
 2. **`linkUrl` allows only http(s).** Email addresses and phone numbers in pastes aren't tappable today. Adding `mailto:` and `tel:` is a small decision for Phase 1.
 3. **SVG files are images** by MIME type (`image/svg+xml`). Any preview that inlines SVG markup would run peer-supplied script. The guidelines must say: render images only through `<img>` with a blob URL.
 4. **HEIC** is what iPhones send by default when sharing a file (Photos often converts to JPEG, but not always). Chrome and Firefox can't display it, so the receiver needs a "can't preview, save to open" state.
