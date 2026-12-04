@@ -1,4 +1,4 @@
-import { fileKind } from "./fileKind.js";
+import { fileKind, type FileKind } from "./fileKind";
 import zipicon from "../assets/zip-icon.png";
 import pdficon from "../assets/pdf-icon.png";
 import spreadsheeticon from "../assets/spreadsheet-icon.png";
@@ -10,7 +10,7 @@ import imagefileicon from "../assets/imagefile-icon.png";
 import apkfileicon from "../assets/apk-icon.png";
 import textfileicon from "../assets/textfile-icon.png";
 
-const ICONS = {
+const ICONS: Record<FileKind, string> = {
 	doc: docfileicon,
 	spreadsheet: spreadsheeticon,
 	pdf: pdficon,
@@ -24,6 +24,6 @@ const ICONS = {
 };
 
 /** The icon for a file, from its name and MIME type. */
-export function fileIcon(name, mime) {
+export function fileIcon(name: string, mime: string): string {
 	return ICONS[fileKind(name, mime)];
 }

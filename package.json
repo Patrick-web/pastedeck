@@ -8,10 +8,12 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"lint": "eslint .",
+		"typecheck": "vue-tsc --build",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"worker:dev": "vite build && wrangler dev",
-		"deploy": "vite build && wrangler deploy"
+		"deploy": "vite build && wrangler deploy",
+		"check": "bun run lint && bun run typecheck && bun run test && bun run build"
 	},
 	"dependencies": {
 		"vue": "^3.5.47",
@@ -19,8 +21,11 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
+		"@types/node": "^24",
 		"@vitejs/plugin-vue": "^6.1.1",
+		"@vue/eslint-config-typescript": "^14.9",
 		"@vue/test-utils": "^2.6.0",
+		"@vue/tsconfig": "^0.9",
 		"autoprefixer": "^10.7.1",
 		"eslint": "^10.16.0",
 		"eslint-plugin-vue": "^10.13.0",
@@ -29,8 +34,11 @@
 		"postcss": "^8.5.34",
 		"sass": "^1.108.2",
 		"tailwindcss": "^3.4.19",
+		"typescript": "~6.0.3",
+		"typescript-eslint": "^8.74",
 		"vite": "^8.4.1",
 		"vitest": "^5.1.2",
+		"vue-tsc": "^3.3",
 		"wrangler": "^4.171.0"
 	}
 }

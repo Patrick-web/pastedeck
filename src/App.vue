@@ -42,9 +42,9 @@ import LiveIndicator from "./components/LiveIndicator.vue";
 
 import { io } from "https://cdn.socket.io/4.4.1/socket.io.esm.min.js";
 
-import { readIncomingPaste } from "./pastes/incoming.js";
-import { createPasteList } from "./pastes/list.js";
-import { MAX_KEPT_PASTES, MAX_SEND_BYTES } from "./pastes/limits.js";
+import { readIncomingPaste } from "./pastes/incoming";
+import { createPasteList } from "./pastes/list";
+import { MAX_KEPT_PASTES, MAX_SEND_BYTES } from "./pastes/limits";
 
 // In development, use the relay from server/server.ts (deno run -A server/server.ts).
 const RELAY_URL = import.meta.env.DEV ? "http://localhost:4000" : "wss://pastedeck.deno.dev";

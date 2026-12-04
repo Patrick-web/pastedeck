@@ -113,11 +113,11 @@
 
 <script>
 import ProgressBar from "../reusables/ProgressBar.vue";
-import { formatBytes } from "../../utils/index.js";
-import { fileIcon } from "../../utils/fileIcon.js";
-import { createSelection } from "../../pastes/selection.js";
-import { sendFiles } from "../../pastes/send.js";
-import { MAX_SEND_BYTES } from "../../pastes/limits.js";
+import { formatBytes } from "../../utils/index";
+import { fileIcon } from "../../utils/fileIcon";
+import { createSelection } from "../../pastes/selection";
+import { sendFiles } from "../../pastes/send";
+import { MAX_SEND_BYTES } from "../../pastes/limits";
 
 export default {
   components: {

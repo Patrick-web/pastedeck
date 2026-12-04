@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFilePaste, buildTextPaste } from "./build.js";
+import { buildFilePaste, buildTextPaste } from "./build";
 
 describe("buildTextPaste", () => {
 	it("builds a text or code paste", () => {
@@ -17,7 +17,7 @@ describe("buildTextPaste", () => {
 
 	it("gives every paste its own id", () => {
 		const ids = new Set(
-			Array.from({ length: 1000 }, () => buildTextPaste("text", "same").paste.id),
+			Array.from({ length: 1000 }, () => buildTextPaste("text", "same").paste?.id),
 		);
 
 		expect(ids.size).toBe(1000);

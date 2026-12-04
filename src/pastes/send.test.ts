@@ -1,19 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { sendPaste } from "./send.js";
+import { sendPaste } from "./send";
+import type { TextPaste } from "./types";
+import { fakeSocket } from "../test/fakes";
 
-function fakeSocket(connected) {
-	const sent = [];
-	return { connected, sent, emit: (event, data) => sent.push([event, data]) };
-}
-
-const paste = { id: "p1", paste_type: "text", text_content: "hi", live_paste: true };
+const paste: TextPaste = { id: "p1", paste_type: "text", text_content: "hi", live_paste: true };
 
 describe("sendPaste", () => {
 	it("sends the paste when connected", () => {
 		const socket = fakeSocket(true);
 
 		expect(sendPaste(socket, paste)).toBe("sent");
-		expect(socket.sent).toEqual([["new-paste", paste]]);
+		expect(socket.sent).toEqual([paste]);
 	});
 
 	it("reports not-connected instead of quietly queueing the paste", () => {

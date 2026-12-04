@@ -20,7 +20,7 @@ Paste Deck is a small web app for sending text, code, images and files between y
 |---|---|
 | Frontend | Vue 3 (Options API SFCs), Vite 8, Tailwind CSS 3, SCSS, animate.css |
 | Hosting | Cloudflare Worker serving the Vite build as static assets (`wrangler.jsonc`) |
-| Tooling | Bun, ESLint (flat config with `eslint-plugin-vue`), Vitest |
+| Tooling | Bun, TypeScript 6 (migration in progress), ESLint (flat config with `eslint-plugin-vue` and `typescript-eslint`), Vitest |
 | Live relay | Socket.IO server on Deno (`server/server.ts`), deployed at `wss://pastedeck.deno.dev` |
 
 ## Getting started
@@ -38,6 +38,8 @@ bun run dev         # Vite dev server on http://localhost:5173 (listens on every
 bun run build       # build for production into dist/
 bun run preview     # serve the production build
 bun run lint        # ESLint
+bun run typecheck   # vue-tsc
+bun run check       # lint, typecheck, test and build
 bun run test        # Vitest (test:watch to keep it running)
 bun run worker:dev  # build, then serve dist/ through the Worker on http://localhost:8787
 bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
@@ -57,8 +59,9 @@ In development (`bun run dev`) the frontend connects to this local relay on port
 server/server.ts          Deno Socket.IO relay for live (emitted) pastes
 src/main.js               App entry; registers global components and highlight.js
 src/App.vue               Root component: socket setup and the list of received pastes
-src/pastes/               Paste logic: selection, building, sending, checking incoming pastes, the received list
-src/utils/                isLink, formatBytes, fileKind and fileIcon
+src/pastes/               Paste logic (TypeScript): types, selection, building, sending, checking incoming pastes, the received list
+src/utils/                isLink, formatBytes, fileKind and fileIcon (TypeScript)
+src/test/                 Shared test fakes
 src/components/
   UploadContainer.vue     Sidebar with type tabs and the Emit button
   uploaders/              Text, Code, Image and File uploaders

@@ -1,13 +1,23 @@
 import js from "@eslint/js";
 import pluginVue from "eslint-plugin-vue";
+import {
+	configureVueProject,
+	defineConfigWithVueTs,
+	vueTsConfigs,
+} from "@vue/eslint-config-typescript";
 import globals from "globals";
 
-export default [
+// While the JS → TS migration is in progress, .vue files may use either
+// <script> or <script lang="ts">.
+configureVueProject({ scriptLangs: ["ts", "js"] });
+
+export default defineConfigWithVueTs(
 	{
 		ignores: ["dist/**", ".wrangler/**", "server/**", "node_modules/**"],
 	},
 	js.configs.recommended,
-	...pluginVue.configs["flat/essential"],
+	pluginVue.configs["flat/essential"],
+	vueTsConfigs.recommended,
 	{
 		languageOptions: {
 			ecmaVersion: "latest",
@@ -25,4 +35,4 @@ export default [
 			globals: { ...globals.node },
 		},
 	},
-];
+);

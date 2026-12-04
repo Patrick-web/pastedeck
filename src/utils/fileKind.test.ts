@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileKind } from "./fileKind.js";
+import { fileKind } from "./fileKind";
 
 describe("fileKind", () => {
 	it("recognises documents by their extension", () => {

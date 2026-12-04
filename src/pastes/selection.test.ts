@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { createSelection } from "./selection.js";
+import { createSelection, type SelectedItem } from "./selection";
+import { fakeUrls } from "../test/fakes";
 
 const MB = 1024 * 1024;
-const file = (name, size = 10) => new File([new Uint8Array(size)], name);
-const names = (files) => files.map((f) => f.name);
+const file = (name: string, size = 10) => new File([new Uint8Array(size)], name);
+const names = (files: File[]) => files.map((f) => f.name);
+const byName = (items: SelectedItem[], name: string) => {
+	const item = items.find((i) => i.file.name === name);
+	if (!item) throw new Error(`no item named ${name}`);
+	return item;
+};
 
 describe("selection", () => {
 	it("does not send a file the user removed", () => {
 		const selection = createSelection({ maxBytes: 100 * MB });
 		selection.add([file("a.pdf"), file("secret.pdf")]);
 
-		const secret = selection.items.find((item) => item.file.name === "secret.pdf");
+		const secret = byName(selection.items, "secret.pdf");
 		selection.remove(secret.id);
 
 		expect(names(selection.filesToSend())).toEqual(["a.pdf"]);
@@ -21,7 +27,7 @@ describe("selection", () => {
 		selection.add([file("first", 60), file("too-big", 50), file("small", 30)]);
 
 		expect(names(selection.filesToSend())).toEqual(["first", "small"]);
-		expect(selection.items.find((i) => i.file.name === "too-big").skipped).toBe(true);
+		expect(byName(selection.items, "too-big").skipped).toBe(true);
 		expect(selection.exceeded).toBe(true);
 	});
 
@@ -30,7 +36,7 @@ describe("selection", () => {
 		selection.add([file("first", 60), file("second", 50)]);
 		expect(names(selection.filesToSend())).toEqual(["first"]);
 
-		selection.remove(selection.items[0].id);
+		selection.remove(byName(selection.items, "first").id);
 
 		expect(names(selection.filesToSend())).toEqual(["second"]);
 		expect(selection.exceeded).toBe(false);
@@ -44,20 +50,6 @@ describe("selection", () => {
 	});
 
 	describe("with previews", () => {
-		function fakeUrls() {
-			const live = new Set();
-			let n = 0;
-			return {
-				live,
-				create: (f) => {
-					const url = `blob:${f.name}#${n++}`;
-					live.add(url);
-					return url;
-				},
-				revoke: (url) => live.delete(url),
-			};
-		}
-
 		it("keeps each preview with its own file across several picks", () => {
 			const urls = fakeUrls();
 			const selection = createSelection({ maxBytes: 100 * MB, previews: urls });
@@ -74,12 +66,16 @@ describe("selection", () => {
 			const urls = fakeUrls();
 			const selection = createSelection({ maxBytes: 100 * MB, previews: urls });
 			selection.add([file("A.png"), file("B.png")]);
-			const [a, b] = selection.items;
+			const a = byName(selection.items, "A.png");
+			const b = byName(selection.items, "B.png");
+
+			const [aUrl, bUrl] = [a.previewUrl, b.previewUrl];
+			expect(aUrl && bUrl).toBeTruthy();
 
 			selection.remove(a.id);
 
-			expect(urls.live.has(a.previewUrl)).toBe(false);
-			expect(urls.live.has(b.previewUrl)).toBe(true);
+			expect(urls.live.has(aUrl ?? "")).toBe(false);
+			expect(urls.live.has(bUrl ?? "")).toBe(true);
 		});
 
 		it("frees every preview when cleared", () => {

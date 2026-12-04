@@ -1,0 +1,9 @@
+// One project per environment. Run all checks with `bun run typecheck`.
+// Step 4 adds tsconfig.worker.json for the Cloudflare Worker.
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}
