@@ -1,14 +1,10 @@
+import { available, MAX_STRIKES, newRateState, spend } from "./rateLimit";
 import { type ClientMessage, type IceServer, parseClientMessage, type PeerInfo, type ServerMessage } from "../shared/signaling";
 
 /** The most devices that can be in one room. */
 export const MAX_PEERS = 8;
 
-/** Messages a connection may send at once before it has to slow down. */
-export const RATE_LIMIT_BURST = 30;
-/** How fast that budget refills. */
-export const RATE_LIMIT_PER_SECOND = 10;
-/** Dropped messages in a row before the connection is closed. */
-const MAX_STRIKES = RATE_LIMIT_BURST;
+export { RATE_LIMIT_BURST, RATE_LIMIT_PER_SECOND } from "./rateLimit";
 
 /**
  * What the room remembers about one connection. It is stored on the
@@ -35,7 +31,7 @@ export interface Connection {
 }
 
 export function newConnectionState(now: number): ConnectionState {
-	return { joined: false, name: "", tokens: RATE_LIMIT_BURST, refilledAt: now, strikes: 0 };
+	return { joined: false, name: "", ...newRateState(now) };
 }
 
 /**
@@ -105,20 +101,13 @@ export function acceptsJoin(sender: Connection, raw: string, room: Connection[],
 }
 
 function refilledTokens(sender: Connection, now: number): number {
-	const { tokens, refilledAt } = sender.state;
-	return Math.min(RATE_LIMIT_BURST, tokens + ((now - refilledAt) / 1000) * RATE_LIMIT_PER_SECOND);
+	return available(sender.state, now);
 }
 
 /** Spend one message from the sender's budget. False if it has run out. */
 function takeToken(sender: Connection, now: number): boolean {
-	const refilled = refilledTokens(sender, now);
-	const allowed = refilled >= 1;
-	sender.state = {
-		...sender.state,
-		tokens: allowed ? refilled - 1 : refilled,
-		refilledAt: now,
-		strikes: allowed ? 0 : sender.state.strikes + 1,
-	};
+	const { allowed, state } = spend(sender.state, now);
+	sender.state = { ...sender.state, ...state };
 	return allowed;
 }
 

@@ -1,9 +1,12 @@
 <template>
   <div class="app bg-app-bg w-screen h-screen flex items-start justify-center">
-    <div v-if="!roomCode" class="w-full h-full grid place-items-center p-5">
-      <RoomPicker @join="joinRoom" />
+    <div v-if="!roomCode && !event" class="w-full h-full grid place-items-center p-5">
+      <RoomPicker :hostError="hostError" :hosting="hosting" @join="joinRoom" @hostEvent="hostEvent" />
     </div>
-    <template v-else>
+    <div v-else-if="event" class="w-full h-full flex flex-col items-center sm:px-10">
+      <EventBar :link="event.link" :origin="origin" :state="event.connection.state" @leave="leaveRoom" />
+    </div>
+    <template v-else-if="roomCode">
       <div v-if="showUploadContainer" :class="[
         showUploadContainer
           ? 'bg-[#00000033] sm:bg-transparent z-[60]'
@@ -49,6 +52,10 @@ import PasteViewer from "./components/PasteViewer.vue";
 import RoomPicker from "./components/room/RoomPicker.vue";
 import RoomBar from "./components/room/RoomBar.vue";
 import IncomingTransfers from "./components/room/IncomingTransfers.vue";
+import EventBar from "./components/event/EventBar.vue";
+import { createEventConnection, type EventConnection } from "./events/connection";
+import { createEvent } from "./events/create";
+import { eventFromHash, eventLink, eventSocketUrl, type EventLink } from "./events/links";
 import { readIncomingPaste } from "./pastes/incoming";
 import { createPasteList } from "./pastes/list";
 import { MAX_KEPT_PASTES, MAX_SEND_BYTES } from "./pastes/limits";
@@ -69,6 +76,7 @@ export default defineComponent({
     RoomPicker,
     RoomBar,
     IncomingTransfers,
+    EventBar,
   },
   provide() {
     // Uploaders send through whichever room is open now.
@@ -83,6 +91,11 @@ export default defineComponent({
       pasteToView: null as ListedPaste | null,
       roomCode: null as string | null,
       session: null as RoomSession | null,
+      /** The event open now (event mode), if any. */
+      event: null as { link: EventLink; connection: EventConnection } | null,
+      hosting: false,
+      hostError: "",
+      origin: location.origin,
       /** Files on their way from other devices. */
       incoming: [] as Progress[],
       deviceName: guessDeviceName(navigator.userAgent),
@@ -105,9 +118,35 @@ export default defineComponent({
       history.pushState(null, "", location.pathname + location.search);
       this.openRoomFromLink();
     },
-    /** Open the room named in the link, or close the current one if there is none. */
+    /** Create an event and open it as its host. */
+    async hostEvent() {
+      this.hosting = true;
+      this.hostError = "";
+      const link = await createEvent();
+      this.hosting = false;
+      if (!link) {
+        this.hostError = "Couldn't create the event. Try again in a minute.";
+        return;
+      }
+      history.pushState(null, "", eventLink("", link));
+      this.openRoomFromLink();
+    },
+    /** Open the event named in the link, if it is an event link. Returns whether it is. */
+    openEventFromLink(): boolean {
+      const link = eventFromHash(location.hash);
+      const current = this.event?.link;
+      if (link && current && link.eventId === current.eventId && link.hostToken === current.hostToken) return true;
+      this.event?.connection.close();
+      this.event = null;
+      if (!link) return false;
+      const connection = createEventConnection({ url: eventSocketUrl(location, link.eventId), hostToken: link.hostToken });
+      this.event = { link, connection: markRaw(connection) };
+      return true;
+    },
+    /** Open the room or event named in the link, or close the current one if there is none. */
     openRoomFromLink() {
-      const code = roomFromHash(location.hash);
+      const isEvent = this.openEventFromLink();
+      const code = isEvent ? null : roomFromHash(location.hash);
       if (code === this.roomCode) return;
       this.session?.close();
       this.session = null;
@@ -155,6 +194,7 @@ export default defineComponent({
     window.removeEventListener("hashchange", this.openRoomFromLink);
     window.removeEventListener("popstate", this.openRoomFromLink);
     this.session?.close();
+    this.event?.connection.close();
     this.pasteList.clear();
   },
 });

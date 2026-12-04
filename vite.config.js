@@ -17,9 +17,10 @@ export default defineConfig({
 	],
 	server: {
 		host: true,
-		// Room WebSockets go to the Worker (`bun run worker:dev`, port 8787).
+		// Room/event WebSockets and the API go to the Worker (`bun run worker:dev`, port 8787).
 		proxy: {
 			"/ws": { target: "http://localhost:8787", ws: true },
+			"/api": { target: "http://localhost:8787" },
 		},
 	},
 	test: {

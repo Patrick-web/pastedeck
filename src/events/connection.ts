@@ -1,0 +1,120 @@
+import { reactive } from "vue";
+import { type EventState, parseEventServerMessage } from "../../shared/eventMessages";
+import type { RoomSocket } from "../room/connection";
+
+export type EventStatus =
+	| "connecting"
+	| "connected"
+	| "reconnecting"
+	| "closed"
+	/** These end the connection for good. */
+	| "wrong-host-link"
+	| "not-found"
+	| "full";
+
+export interface EventConnectionState {
+	status: EventStatus;
+	/** True once the event accepted this device's host token. */
+	host: boolean;
+	event: EventState | null;
+	/** When the event's posts and files are deleted, in ms since 1970. */
+	expiresAt: number | null;
+	attendees: number;
+}
+
+export interface EventConnection {
+	readonly state: EventConnectionState;
+	close(): void;
+}
+
+export interface EventConnectionOptions {
+	/** The event's WebSocket URL, ending in /ws/event/<id>. */
+	url: string;
+	/** Only on the host's devices. */
+	hostToken?: string;
+	openSocket?: (url: string) => RoomSocket;
+}
+
+const RETRY_DELAYS = [1000, 2000, 5000, 10_000];
+const FINAL: Partial<Record<string, EventStatus>> = {
+	"not-host": "wrong-host-link",
+	"unknown-event": "not-found",
+	"event-full": "full",
+};
+
+/**
+ * Connect to an event and stay connected: join (as host if this device has
+ * the host token), keep the event's state and attendee count, and reconnect
+ * with a growing delay if the connection drops.
+ */
+export function createEventConnection({
+	url,
+	hostToken,
+	openSocket = (u) => new WebSocket(u),
+}: EventConnectionOptions): EventConnection {
+	const state = reactive<EventConnectionState>({
+		status: "connecting",
+		host: false,
+		event: null,
+		expiresAt: null,
+		attendees: 0,
+	});
+	let socket: RoomSocket;
+	let attempt = 0;
+	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	const stopped = () => state.status === "closed" || Object.values(FINAL).includes(state.status);
+
+	function connect() {
+		const current = openSocket(url);
+		socket = current;
+		current.addEventListener("open", () => {
+			current.send(JSON.stringify({ type: "join", ...(hostToken ? { hostToken } : {}) }));
+		});
+		current.addEventListener("message", (event) => {
+			if (typeof event.data === "string") handle(event.data);
+		});
+		current.addEventListener("close", () => {
+			if (current !== socket || stopped()) return;
+			state.status = "reconnecting";
+			const delay = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
+			attempt++;
+			retryTimer = setTimeout(connect, delay);
+		});
+	}
+
+	function handle(raw: string) {
+		const message = parseEventServerMessage(raw);
+		if (!message) return;
+		switch (message.type) {
+			case "welcome":
+				attempt = 0;
+				Object.assign(state, {
+					status: "connected",
+					host: message.host,
+					event: message.state,
+					expiresAt: message.expiresAt,
+					attendees: message.attendees,
+				});
+				break;
+			case "count":
+				state.attendees = message.attendees;
+				break;
+			case "error": {
+				const final = FINAL[message.error];
+				if (final) state.status = final;
+				break;
+			}
+		}
+	}
+
+	connect();
+
+	return {
+		state,
+		close() {
+			state.status = "closed";
+			clearTimeout(retryTimer);
+			socket.close(1000, "left the event");
+		},
+	};
+}

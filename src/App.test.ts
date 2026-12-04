@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import App from "./App.vue";
+import { newEventId, newSecret } from "../shared/eventIds";
 import { createPeerMesh } from "./room/mesh";
 import { FakePeerConnection } from "./test/webrtc";
 import type { Paste } from "./pastes/types";
@@ -143,5 +144,62 @@ describe("App", () => {
 
 		expect(location.hash).toBe("");
 		expect(wrapper.find("[data-test=create-room]").exists()).toBe(true);
+	});
+
+	describe("events", () => {
+		const eventId = newEventId();
+		const key = newSecret();
+
+		it("joins the event in an attendee link, without host tools", async () => {
+			history.replaceState(null, "", `/#event=${eventId}.${key}`);
+			const wrapper = mountApp();
+			await flushPromises();
+
+			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/${eventId}$`));
+			lastSocket().emit("open");
+			expect(lastSocket().sent).toEqual([{ type: "join" }]);
+			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+			await flushPromises();
+
+			expect(wrapper.find("[data-test=event-status]").text()).toMatch(/live/i);
+			expect(wrapper.find("[data-test=qr]").exists()).toBe(false);
+			expect(wrapper.find("[data-test=room-code]").exists()).toBe(false);
+		});
+
+		it("creates an event and opens it as host", async () => {
+			const fetch = vi.fn(async () => Response.json({ eventId }, { status: 201 }));
+			vi.stubGlobal("fetch", fetch);
+			const wrapper = mountApp();
+
+			await wrapper.find("[data-test=host-event]").trigger("click");
+			await vi.waitFor(() => expect(location.hash).toMatch(new RegExp(`^#event=${eventId}\\.`)));
+			await flushPromises();
+
+			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/${eventId}$`));
+			lastSocket().emit("open");
+			const hostToken = location.hash.split(".")[2];
+			expect(lastSocket().sent).toEqual([{ type: "join", hostToken }]);
+		});
+
+		it("says so when the event can't be created", async () => {
+			vi.stubGlobal("fetch", vi.fn(async () => new Response("slow down", { status: 429 })));
+			const wrapper = mountApp();
+
+			await wrapper.find("[data-test=host-event]").trigger("click");
+			await vi.waitFor(() => expect(wrapper.find("[data-test=host-error]").exists()).toBe(true));
+
+			expect(FakeWebSocket.all).toEqual([]);
+		});
+
+		it("leaves the event", async () => {
+			history.replaceState(null, "", `/#event=${eventId}.${key}`);
+			const wrapper = mountApp();
+			await flushPromises();
+
+			await wrapper.find("[data-test=leave-event]").trigger("click");
+
+			expect(location.hash).toBe("");
+			expect(wrapper.find("[data-test=create-room]").exists()).toBe(true);
+		});
 	});
 });

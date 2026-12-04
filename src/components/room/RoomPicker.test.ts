@@ -15,6 +15,20 @@ describe("RoomPicker", () => {
 		expect(typeof code === "string" && isRoomCode(code)).toBe(true);
 	});
 
+	it("offers to host an event", async () => {
+		const wrapper = mount(RoomPicker);
+
+		await wrapper.find("[data-test=host-event]").trigger("click");
+
+		expect(wrapper.emitted("hostEvent")).toHaveLength(1);
+	});
+
+	it("shows why an event couldn't be created", () => {
+		const wrapper = mount(RoomPicker, { props: { hostError: "Couldn't create the event." } });
+
+		expect(wrapper.find("[data-test=host-error]").text()).toBe("Couldn't create the event.");
+	});
+
 	it("joins a room from the code someone typed", async () => {
 		const wrapper = mount(RoomPicker);
 
