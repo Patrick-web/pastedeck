@@ -105,3 +105,35 @@ describe("parseServerMessage", () => {
 		});
 	});
 });
+
+describe("ICE servers in the welcome", () => {
+	const turn = { urls: ["turn:turn.cloudflare.com:3478?transport=udp"], username: "u", credential: "p" };
+
+	it("passes on STUN and TURN servers", () => {
+		const message = { type: "welcome", id: "me", peers: [], iceServers: [{ urls: ["stun:stun.cloudflare.com:3478"] }, turn] };
+
+		expect(parseServerMessage(JSON.stringify(message))).toEqual(message);
+	});
+
+	it("drops addresses that aren't STUN or TURN, and fields it doesn't know", () => {
+		const message = {
+			type: "welcome",
+			id: "me",
+			peers: [],
+			iceServers: [{ urls: ["javascript:alert(1)", "turn:ok.example:3478"], username: "u", extra: true }],
+		};
+
+		expect(parseServerMessage(JSON.stringify(message))).toEqual({
+			type: "welcome",
+			id: "me",
+			peers: [],
+			iceServers: [{ urls: ["turn:ok.example:3478"], username: "u" }],
+		});
+	});
+
+	it("leaves them out when they don't check out, but keeps the welcome", () => {
+		const message = { type: "welcome", id: "me", peers: [], iceServers: "turn:x" };
+
+		expect(parseServerMessage(JSON.stringify(message))).toEqual({ type: "welcome", id: "me", peers: [] });
+	});
+});

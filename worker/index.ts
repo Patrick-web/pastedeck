@@ -1,7 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import type { ServerMessage } from "../shared/signaling";
+import { parseClientMessage, type ServerMessage } from "../shared/signaling";
 import { handleRequest } from "./http";
 import { type Connection, type ConnectionState, newConnectionState, onClose, onMessage } from "./roomLogic";
+import { getIceServers, type IceCache } from "./turn";
+
+const ICE_CACHE_KEY = "ice";
 
 export default {
 	fetch(request, env) {
@@ -23,7 +26,8 @@ interface SocketConnection extends Connection {
  * One signaling room. All connections for a room code reach the same
  * instance. The logic is in roomLogic.ts; this class only adapts it to
  * Cloudflare's WebSocket Hibernation API, so idle rooms cost almost nothing.
- * When the last connection closes, nothing is left: rooms aren't stored.
+ * When the last connection closes, nothing is left: the only thing the
+ * room stores, its cached TURN credentials, is deleted then too.
  */
 export class Room extends DurableObject<Env> {
 	override async fetch(): Promise<Response> {
@@ -39,9 +43,24 @@ export class Room extends DurableObject<Env> {
 			ws.close(1003, "text messages only");
 			return;
 		}
+		// Only joining devices get ICE servers, so only fetch (or read the cache) for a join.
+		const parsed = parseClientMessage(message);
+		const iceServers = parsed.ok && parsed.message.type === "join" ? await this.iceServers() : null;
 		const room = this.connections();
 		const sender = room.find((conn) => conn.ws === ws);
-		if (sender) onMessage(sender, message, room, Date.now());
+		if (sender) onMessage(sender, message, room, Date.now(), iceServers);
+	}
+
+	/** STUN/TURN servers for this room, with TURN credentials cached in the room's storage. */
+	private iceServers() {
+		const kv = this.ctx.storage.kv;
+		return getIceServers(this.env, {
+			now: Date.now(),
+			cache: {
+				get: () => kv.get<IceCache>(ICE_CACHE_KEY),
+				put: (value) => kv.put(ICE_CACHE_KEY, value),
+			},
+		});
 	}
 
 	override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -57,7 +76,9 @@ export class Room extends DurableObject<Env> {
 	private leave(ws: WebSocket) {
 		const room = this.connections();
 		const left = room.find((conn) => conn.ws === ws);
-		if (left) onClose(left, room.filter((conn) => conn !== left));
+		const others = room.filter((conn) => conn.ws !== ws);
+		if (left) onClose(left, others);
+		if (others.length === 0) this.ctx.storage.kv.delete(ICE_CACHE_KEY);
 	}
 
 	/** Every open connection in the room, read fresh from the runtime. */

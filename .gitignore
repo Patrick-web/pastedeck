@@ -29,3 +29,6 @@ deno.lock
 
 # Wrangler local state
 .wrangler
+
+# Local Worker secrets (TURN key)
+.dev.vars*

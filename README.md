@@ -8,7 +8,7 @@ Paste Deck is a small web app for sending text, code, images and files between y
 
 - **Rooms:** create one, or join with its four words or a link. Each device in the room gets an avatar drawn in the browser.
 - **Four paste types:** text, code (with syntax highlighting from highlight.js), images and files, up to 100 MB per file.
-- **Peer to peer:** pastes go straight from device to device over WebRTC. The server only introduces the devices; it never sees what you send. Incoming files show their progress.
+- **Peer to peer:** pastes go straight from device to device over WebRTC. The server only introduces the devices; it never sees what you send. Incoming files show their progress. When two devices can't reach each other directly (strict firewalls, some mobile networks), the connection goes through Cloudflare's TURN relay, still end-to-end encrypted.
 - **Emit** sends the paste to the other devices in your room. It is not saved.
 - **Copy and download** on each paste card.
 - **Link previews** for text pastes that are URLs, fetched from `link-preview.deno.dev`.
@@ -47,6 +47,8 @@ bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
 
 ### Rooms in development
 
+To test TURN locally, put a Cloudflare Realtime TURN key in `.dev.vars` (git-ignored): `TURN_KEY_ID=…` and `TURN_KEY_API_TOKEN=…`. Without it, rooms use STUN only.
+
 Run `bun run worker:dev` next to `bun run dev`. The Vite dev server forwards `/ws` to the Worker on port 8787, so open http://localhost:5173, create a room, and open the same link in a second tab.
 
 ## Project structure
@@ -72,5 +74,4 @@ src/components/
 
 ## Known limitations
 
-- There is no TURN relay yet (v2 step 6), so two devices behind strict firewalls or some mobile networks may not be able to connect directly.
 - There is no PWA support yet. `public/site.webmanifest` exists, but no service worker is registered.
