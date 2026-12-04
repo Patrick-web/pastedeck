@@ -13,6 +13,8 @@ export interface RoomSessionState {
 
 export interface RoomSession extends PasteChannel {
 	readonly state: RoomSessionState;
+	/** While reconnecting or refused: try to reach the room again now. */
+	retryNow(): void;
 	close(): void;
 }
 
@@ -64,6 +66,9 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 		async send(paste, onProgress) {
 			if (room.state.status !== "connected") return "not-connected";
 			return mesh.send(paste, onProgress);
+		},
+		retryNow() {
+			room.retryNow();
 		},
 		close() {
 			mesh.close();

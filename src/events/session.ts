@@ -50,6 +50,8 @@ export interface EventSession extends PasteChannel {
 	end(): boolean;
 	/** Host: delete everything now. */
 	deleteEvent(): boolean;
+	/** While reconnecting or refused: try to reach the event again now. */
+	retryNow(): void;
 	close(): void;
 }
 
@@ -229,6 +231,7 @@ export function createEventSession({
 		state: reactive(connection.state),
 		end: () => connection.end(),
 		deleteEvent: () => connection.deleteEvent(),
+		retryNow: () => connection.retryNow(),
 		get connected() {
 			return connection.state.status === "connected" && connection.state.host;
 		},

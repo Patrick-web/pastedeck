@@ -9,7 +9,14 @@
       </div>
       <div class="min-w-0">
         <p data-test="room-code" class="font-mono font-semibold truncate">{{ code }}</p>
-        <p data-test="room-status" role="status" class="text-xs opacity-70">{{ statusText }}</p>
+        <p data-test="room-status" role="status" class="text-xs opacity-70">
+          {{ statusText }}
+          <button v-if="room.status === 'reconnecting' || room.status === 'refused'" data-test="retry-now" type="button"
+            class="underline font-medium ml-1" @click="$emit('retry')">Try now</button>
+        </p>
+        <p v-if="room.error === 'rate-limited'" data-test="room-error" role="status" class="text-xs text-red-800">
+          This device sent too many messages too fast; the room is slowing it down.
+        </p>
       </div>
     </div>
     <div class="flex gap-2">
@@ -39,7 +46,7 @@ export default defineComponent({
     /** Ids of the devices with an open direct connection. */
     connected: { type: Array as PropType<string[]>, required: true },
   },
-  emits: ["leave"],
+  emits: ["leave", "retry"],
   data() {
     return {
       copied: false,
@@ -55,7 +62,11 @@ export default defineComponent({
         case "connecting":
           return "Connecting…";
         case "reconnecting":
-          return "Connection lost. Reconnecting…";
+          return this.room.attempt > 1 ? `Connection lost. Reconnecting (attempt ${this.room.attempt})…` : "Connection lost. Reconnecting…";
+        case "refused":
+          return this.room.refusal === "not-allowed"
+            ? "This site isn't allowed to open rooms. Open Paste Deck from its own address."
+            : "Too many connection attempts from this network. Try again in a minute.";
         case "full":
           return "This room is full. Create a new one.";
         case "closed":

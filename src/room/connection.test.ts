@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoomConnection } from "./connection";
 import { FakeSocket } from "../test/roomSocket";
+import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
 
 const URL_ = "ws://localhost/ws/abandon-ability-able-about";
 
@@ -163,6 +164,61 @@ describe("reconnecting", () => {
 
 		expect(room.state.status).toBe("full");
 		expect(sockets).toHaveLength(1);
+	});
+
+	it("counts reconnect attempts, and starts again from zero once back in", () => {
+		const { room, current } = joined();
+		expect(room.state.attempt).toBe(0);
+
+		current().drop();
+		expect(room.state.attempt).toBe(1);
+		vi.advanceTimersByTime(1000);
+		current().drop();
+		expect(room.state.attempt).toBe(2);
+
+		vi.advanceTimersByTime(2000);
+		current().open();
+		current().receive({ type: "welcome", id: "me", peers: [] });
+		expect(room.state.attempt).toBe(0);
+	});
+
+	it("tries again at once when asked, instead of waiting", () => {
+		const { room, sockets, current } = joined();
+		current().drop();
+		expect(sockets).toHaveLength(1);
+
+		room.retryNow();
+
+		expect(sockets).toHaveLength(2);
+		vi.advanceTimersByTime(60_000);
+		expect(sockets).toHaveLength(2);
+	});
+
+	it.each([
+		[CLOSE_NOT_ALLOWED, "not-allowed"],
+		[CLOSE_TOO_MANY, "too-many"],
+	] as const)("stops retrying when the Worker refuses with close code %i, and says why", (code, refusal) => {
+		const { room, sockets, current } = setup();
+
+		current().drop(code);
+		vi.advanceTimersByTime(60_000);
+
+		expect(room.state.status).toBe("refused");
+		expect(room.state.refusal).toBe(refusal);
+		expect(sockets).toHaveLength(1);
+
+		room.retryNow();
+		expect(sockets).toHaveLength(2);
+		expect(room.state.status).toBe("connecting");
+		expect(room.state.refusal).toBeNull();
+	});
+
+	it("passes on the room's rate-limit error instead of dropping it", () => {
+		const { room, current } = joined();
+
+		current().receive({ type: "error", error: "rate-limited" });
+
+		expect(room.state.error).toBe("rate-limited");
 	});
 
 	it("stops for good when closed", () => {

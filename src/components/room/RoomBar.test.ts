@@ -6,7 +6,7 @@ import type { RoomState } from "../../room/connection";
 const CODE = "maple-river-tiger-cloud";
 
 function mountBar(state: Partial<RoomState> = {}, connected?: string[]) {
-	const room: RoomState = { status: "connected", selfId: "me", peers: [], iceServers: null, ...state };
+	const room: RoomState = { status: "connected", selfId: "me", peers: [], iceServers: null, refusal: null, attempt: 0, error: null, ...state };
 	return mount(RoomBar, { props: { code: CODE, room, name: "Mac", connected: connected ?? room.peers.map((p) => p.id) } });
 }
 
@@ -26,6 +26,35 @@ describe("RoomBar", () => {
 		["full", /full/i],
 	] as const)("describes the %s state", (status, text) => {
 		expect(mountBar({ status }).find("[data-test=room-status]").text()).toMatch(text);
+	});
+
+	it("tells a refusal apart from a dropped connection", () => {
+		expect(mountBar({ status: "refused", refusal: "too-many" }).find("[data-test=room-status]").text()).toMatch(
+			/too many connection attempts.*try again in a minute/i,
+		);
+		expect(mountBar({ status: "refused", refusal: "not-allowed" }).find("[data-test=room-status]").text()).toMatch(
+			/isn't allowed to open rooms/i,
+		);
+	});
+
+	it("shows which reconnect attempt it is on", () => {
+		expect(mountBar({ status: "reconnecting", attempt: 3 }).find("[data-test=room-status]").text()).toMatch(/attempt 3/i);
+	});
+
+	it.each(["reconnecting", "refused"] as const)("offers Try now while %s", async (status) => {
+		const wrapper = mountBar({ status, refusal: status === "refused" ? "too-many" : null });
+
+		await wrapper.find("[data-test=retry-now]").trigger("click");
+
+		expect(wrapper.emitted("retry")).toHaveLength(1);
+	});
+
+	it("has no Try now while connected", () => {
+		expect(mountBar().find("[data-test=retry-now]").exists()).toBe(false);
+	});
+
+	it("says when the room is slowing this device down", () => {
+		expect(mountBar({ error: "rate-limited" }).find("[data-test=room-error]").text()).toMatch(/too many messages/i);
 	});
 
 	it("draws an avatar for each other device, without loading images", () => {

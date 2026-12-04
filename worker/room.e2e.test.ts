@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_startWorker } from "wrangler";
 import type { ServerMessage } from "../shared/signaling";
+import { CLOSE_NOT_ALLOWED } from "../shared/closeCodes";
 
 // Runs the real Worker and Room Durable Object in workerd, the Cloudflare
 // runtime, and talks to it over real WebSockets.
@@ -70,7 +71,19 @@ function connect(room: string, origin = ORIGIN): Promise<Client> {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
+/** Open a socket and resolve with the close code it ends with. */
+function closeCodeFor(room: string, origin: string): Promise<number> {
+	const url = new URL(`/ws/${room}`, base);
+	url.protocol = url.protocol.replace("http", "ws");
+	const ws = new WebSocket(url.href, { headers: { Origin: origin } } as unknown as string[]);
+	return new Promise((resolve) => ws.addEventListener("close", (event) => resolve(event.code)));
+}
+
 describe("Room over real WebSockets", () => {
+	it("refuses a page from another site with a close code the page can read", async () => {
+		expect(await closeCodeFor(ROOM_A, "https://evil.example")).toBe(CLOSE_NOT_ALLOWED);
+	});
+
 	it("lets two devices in a room find each other and exchange signals", async () => {
 		const phone = await connect(ROOM_A);
 		phone.send({ type: "join", name: "Phone" });
@@ -114,7 +127,4 @@ describe("Room over real WebSockets", () => {
 		for (const c of [a1, a2, stranger]) c.close();
 	});
 
-	it("refuses connections from other sites", async () => {
-		await expect(connect(ROOM_A, "https://evil.example")).rejects.toThrow("connection refused");
-	});
 });

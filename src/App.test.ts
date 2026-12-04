@@ -6,6 +6,7 @@ import { encryptJson, importEventKey } from "./events/crypto";
 import { createPeerMesh } from "./room/mesh";
 import { FakePeerConnection } from "./test/webrtc";
 import type { Paste } from "./pastes/types";
+import { CLOSE_TOO_MANY } from "../shared/closeCodes";
 
 /** Stands in for the browser's WebSocket so the test can play the room. */
 class FakeWebSocket {
@@ -17,7 +18,7 @@ class FakeWebSocket {
 	constructor(readonly url: string) {
 		FakeWebSocket.all.push(this);
 	}
-	addEventListener(type: string, listener: (event: { data?: string }) => void) {
+	addEventListener(type: string, listener: (event: { data?: string; code?: number }) => void) {
 		(this.listeners[type] ??= []).push(listener);
 	}
 	send(data: string) {
@@ -26,7 +27,7 @@ class FakeWebSocket {
 		this.onSend(message);
 	}
 	close() {}
-	emit(type: string, event: { data?: string } = {}) {
+	emit(type: string, event: { data?: string; code?: number } = {}) {
 		for (const listener of this.listeners[type] ?? []) listener(event);
 	}
 	receive(message: unknown) {
@@ -163,6 +164,22 @@ describe("App", () => {
 		await flushPromises();
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/reconnecting/i);
 		expect(composer()).toBe(true);
+	});
+
+	it("says when the server refuses the connection, and tries again only when asked", async () => {
+		history.replaceState(null, "", "/#maple-river-tiger-cloud");
+		const wrapper = mountApp();
+		await flushPromises();
+
+		lastSocket().emit("close", { code: CLOSE_TOO_MANY });
+		await flushPromises();
+		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/too many connection attempts/i);
+		expect(FakeWebSocket.all).toHaveLength(1);
+
+		await wrapper.find("[data-test=retry-now]").trigger("click");
+
+		expect(FakeWebSocket.all).toHaveLength(2);
+		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/connecting/i);
 	});
 
 	it("hides the upload panel when the room is full", async () => {

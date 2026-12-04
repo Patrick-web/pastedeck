@@ -1,11 +1,13 @@
 import { reactive } from "vue";
 import { type EventFiles, type EventItem, type EventState, parseEventServerMessage } from "../../shared/eventMessages";
-import type { RoomSocket } from "../room/connection";
+import { REFUSALS, type Refusal, type RoomSocket } from "../room/connection";
 
 export type EventStatus =
 	| "connecting"
 	| "connected"
 	| "reconnecting"
+	/** The Worker refused the connection (see `refusal`); waits for retryNow(). */
+	| "refused"
 	| "closed"
 	/** These end the connection for good. */
 	| "wrong-host-link"
@@ -27,6 +29,10 @@ export interface EventConnectionState {
 	notice: string;
 	/** "stored": files are uploaded and kept; "live": files only reach who is connected. */
 	files: EventFiles;
+	/** Set while status is "refused". */
+	refusal: Refusal | null;
+	/** Reconnect attempts since the connection was last up. */
+	attempt: number;
 }
 
 export interface EventConnection {
@@ -41,6 +47,8 @@ export interface EventConnection {
 	sendFrame(frame: Uint8Array<ArrayBuffer>): boolean;
 	/** Bytes waiting to go out, for pacing live files. */
 	buffered(): number;
+	/** While reconnecting or refused: try again now instead of waiting. */
+	retryNow(): void;
 	close(): void;
 }
 
@@ -92,9 +100,10 @@ export function createEventConnection({
 		plan: "free",
 		notice: "",
 		files: "stored",
+		refusal: null,
+		attempt: 0,
 	});
 	let socket: RoomSocket;
-	let attempt = 0;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 	const stopped = () => state.status === "closed" || state.status === "expired" || Object.values(FINAL).includes(state.status);
 
@@ -109,11 +118,17 @@ export function createEventConnection({
 			if (typeof event.data === "string") handle(event.data);
 			else if (event.data instanceof ArrayBuffer) onFrame(event.data);
 		});
-		current.addEventListener("close", () => {
+		current.addEventListener("close", (event) => {
 			if (current !== socket || stopped()) return;
+			const refusal = REFUSALS.get(event.code ?? 0);
+			if (refusal) {
+				state.status = "refused";
+				state.refusal = refusal;
+				return;
+			}
 			state.status = "reconnecting";
-			const delay = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
-			attempt++;
+			const delay = RETRY_DELAYS[Math.min(state.attempt, RETRY_DELAYS.length - 1)];
+			state.attempt++;
 			retryTimer = setTimeout(connect, delay);
 		});
 	}
@@ -123,7 +138,7 @@ export function createEventConnection({
 		if (!message) return;
 		switch (message.type) {
 			case "welcome":
-				attempt = 0;
+				state.attempt = 0;
 				Object.assign(state, {
 					status: message.state === "expired" ? "expired" : "connected",
 					host: message.host,
@@ -181,6 +196,13 @@ export function createEventConnection({
 			return true;
 		},
 		buffered: () => socket.bufferedAmount ?? 0,
+		retryNow() {
+			if (state.status !== "reconnecting" && state.status !== "refused") return;
+			clearTimeout(retryTimer);
+			state.status = "connecting";
+			state.refusal = null;
+			connect();
+		},
 		close() {
 			state.status = "closed";
 			clearTimeout(retryTimer);

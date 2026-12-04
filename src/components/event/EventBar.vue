@@ -3,7 +3,11 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
         <p class="font-semibold">{{ state.host ? "Your event" : "Event" }}</p>
-        <p data-test="event-status" role="status" class="text-xs opacity-70">{{ statusText }}</p>
+        <p data-test="event-status" role="status" class="text-xs opacity-70">
+          {{ statusText }}
+          <button v-if="state.status === 'reconnecting' || state.status === 'refused'" data-test="retry-now" type="button"
+            class="underline font-medium ml-1" @click="$emit('retry')">Try now</button>
+        </p>
         <p class="text-xs opacity-70 flex gap-3">
           <a v-if="reportHref && !state.host" data-test="report-event" :href="reportHref" class="underline">Report this event</a>
           <a data-test="acceptable-use" href="/acceptable-use.html" target="_blank" rel="noopener" class="underline">Acceptable use</a>
@@ -79,7 +83,7 @@ export default defineComponent({
     /** Where reports go; no report link without one. */
     reportEmail: { type: String as PropType<string | null>, default: null },
   },
-  emits: ["leave", "end", "delete"],
+  emits: ["leave", "end", "delete", "retry"],
   data() {
     return { qrSvg: "", copied: false, copyFailed: false };
   },
@@ -105,6 +109,12 @@ export default defineComponent({
     },
     statusText(): string {
       if (this.expired) return STATUS.expired ?? "";
+      if (this.state.status === "refused") {
+        return this.state.refusal === "not-allowed"
+          ? "This site isn't allowed to open events. Open Paste Deck from its own address."
+          : "Too many connection attempts from this network. Try again in a minute.";
+      }
+      if (this.state.status === "reconnecting" && this.state.attempt > 1) return `Reconnecting (attempt ${this.state.attempt})…`;
       if (this.state.status !== "connected") return STATUS[this.state.status] ?? "";
       const watching = `${this.state.attendees} watching`;
       return this.state.event === "live" ? `Live · ${watching}` : `Ended · ${watching}`;
