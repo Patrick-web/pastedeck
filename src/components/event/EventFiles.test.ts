@@ -3,7 +3,7 @@ import { mount } from "@vue/test-utils";
 import type { RemoteFile } from "../../events/session";
 import EventFiles from "./EventFiles.vue";
 
-const file = (status: RemoteFile["status"], received = 0, live = false): RemoteFile => ({
+const file = (status: RemoteFile["status"], received = 0, live = false, error?: RemoteFile["error"]): RemoteFile => ({
 	id: crypto.randomUUID(),
 	kind: "file",
 	name: "talk.pdf",
@@ -13,6 +13,7 @@ const file = (status: RemoteFile["status"], received = 0, live = false): RemoteF
 	received,
 	file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 4 * 1024 * 1024 },
 	live,
+	...(error ? { error } : {}),
 });
 
 describe("EventFiles", () => {
@@ -33,6 +34,17 @@ describe("EventFiles", () => {
 		expect(downloading?.find("[data-test=download-file]").exists()).toBe(false);
 		expect(downloading?.text()).toMatch(/25%/);
 		expect(failed?.find("[data-test=download-file]").text()).toMatch(/try again/i);
+	});
+
+	it.each([
+		["gone", /no longer available/i, false],
+		["damaged", /damaged or changed/i, false],
+		["network", /couldn't download/i, true],
+	] as const)("says why a download failed (%s), offering Try again only when it could help", (error, text, retry) => {
+		const wrapper = mount(EventFiles, { props: { files: [file("failed", 0, false, error)] } });
+
+		expect(wrapper.find("[data-test=event-file]").text()).toMatch(text);
+		expect(wrapper.find("[data-test=download-file]").exists()).toBe(retry);
 	});
 
 	it("says when a live file was shared before you joined, with nothing to download", () => {

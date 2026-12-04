@@ -14,7 +14,11 @@
         </p>
         <p v-if="state.notice" data-test="event-notice" role="alert" class="text-xs text-red-700">{{ state.notice }}</p>
         <p v-if="state.expiresAt && !expired" data-test="expires" class="text-xs opacity-70">
-          Everything here is deleted {{ expiresText }}.
+          {{ state.event === "live" ? "If the host doesn't end it, everything here is deleted" : "Everything here is deleted" }}
+          {{ expiresText }}.
+        </p>
+        <p v-if="unreadable" data-test="unreadable" role="alert" class="text-xs text-red-700">
+          {{ unreadable }} {{ unreadable === 1 ? "post" : "posts" }} couldn't be opened. Check that you opened the full link you were given.
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -81,6 +85,8 @@ export default defineComponent({
     origin: { type: String, required: true },
     state: { type: Object as PropType<EventConnectionState>, required: true },
     /** Where reports go; no report link without one. */
+    /** Posts that couldn't be decrypted with this link. */
+    unreadable: { type: Number, default: 0 },
     reportEmail: { type: String as PropType<string | null>, default: null },
   },
   emits: ["leave", "end", "delete", "retry"],

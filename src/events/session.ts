@@ -1,4 +1,4 @@
-import { reactive, watch } from "vue";
+import { reactive, ref, watch } from "vue";
 import { type EventItem, MAX_ITEM_DATA } from "../../shared/eventMessages";
 import { readIncomingPaste } from "../pastes/incoming";
 import { type FilePaste, isFilePaste, type Paste, type PasteChannel, type SendResult } from "../pastes/types";
@@ -7,7 +7,7 @@ import { createEventConnection, type EventConnectionState, type PostOutcome } fr
 import { fromBase64Url } from "../../shared/eventIds";
 import { planLimits } from "../../shared/plans";
 import { decryptJson, encryptJson, importEventKey } from "./crypto";
-import { downloadEventFile } from "./download";
+import { type DownloadError, downloadEventFile } from "./download";
 import { decryptChunk, encryptChunk, newFileSecrets } from "./fileCrypto";
 import { LIVE_CHUNK_BYTES, liveChunkCount, liveFrame, parseLiveFrame } from "../../shared/liveFrames";
 import type { EventLink } from "./links";
@@ -33,6 +33,8 @@ export interface RemoteFile {
 	file: UploadedFile;
 	/** Shared live only: it reaches devices connected while it's sent, and isn't kept. */
 	live: boolean;
+	/** Why the last download failed (stored files). */
+	error?: DownloadError;
 }
 
 /** A live file stops arriving if no piece comes for this long (the host left, say). */
@@ -44,6 +46,8 @@ export interface EventSession extends PasteChannel {
 	readonly state: EventConnectionState;
 	/** Posted files not downloaded yet, oldest first. */
 	readonly files: RemoteFile[];
+	/** Posts that couldn't be decrypted with this link's key (a wrong or cut-short link). */
+	readonly unreadable: number;
 	/** Download and decrypt a posted file; it then arrives through onPaste. */
 	download(id: string): Promise<void>;
 	/** Host: end the event (deleted after the retention period). */
@@ -84,6 +88,8 @@ export function createEventSession({
 }: EventSessionOptions): EventSession {
 	const keyPromise = importEventKey(link.key);
 	const files = reactive<RemoteFile[]>([]);
+	/** Posts that didn't decrypt with this link's key. */
+	const unreadable = ref(0);
 	/** Files this device posted, shown from memory when the event echoes them back. */
 	const sentFiles = new Map<string, Paste>();
 
@@ -97,14 +103,17 @@ export function createEventSession({
 		const remote = files.find((f) => f.id === id);
 		if (!remote || remote.status === "downloading") return;
 		remote.status = "downloading";
-		const bytes = await downloadEventFile(
+		const result = await downloadEventFile(
 			{ eventId: link.eventId, key: await keyPromise, file: remote.file, fetcher },
 			(received) => (remote.received = received),
 		);
-		if (!bytes) {
+		if (!result.ok) {
 			remote.status = "failed";
+			remote.error = result.error;
 			return;
 		}
+		delete remote.error;
+		const bytes = result.bytes;
 		files.splice(files.indexOf(remote), 1);
 		show({
 			id,
@@ -164,7 +173,12 @@ export function createEventSession({
 
 	async function reveal(item: EventItem, live: boolean) {
 		const value = await decryptJson(await keyPromise, item.data);
-		if (typeof value !== "object" || value === null || Array.isArray(value)) return;
+		if (value === null) {
+			// Doesn't open with this link's key: most likely the link is wrong or cut short.
+			unreadable.value++;
+			return;
+		}
+		if (typeof value !== "object" || Array.isArray(value)) return;
 		const fields = value as Record<string, unknown>;
 		if (fields.paste_type !== "image" && fields.paste_type !== "file") {
 			show({ ...fields, id: item.id });
@@ -236,6 +250,9 @@ export function createEventSession({
 			return connection.state.status === "connected" && connection.state.host;
 		},
 		files,
+		get unreadable() {
+			return unreadable.value;
+		},
 		download,
 		async send(paste, onProgress) {
 			if (!this.connected || !link.hostToken) return "not-connected";
