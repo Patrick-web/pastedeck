@@ -2,8 +2,8 @@
   <!-- The QR as a chip (board details 16–17). Every decoration sits outside the white well;
        the well keeps its 4-module quiet zone, black on #fff in every theme. -->
   <div class="qr-chip" role="img" :aria-label="label" data-test="qr-chip">
-    <div class="qc-body">
-      <div class="qc-well" data-test="qr-well" :style="{ '--qr-modules': `${board.size}px` }">
+    <div class="qc-body" :style="{ '--qr-modules': `${board.size}px` }">
+      <div class="qc-well" data-test="qr-well">
         <svg :viewBox="`0 0 ${board.size} ${board.size}`" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect :width="board.size" :height="board.size" fill="#fff" />
           <path v-for="(p, i) in paths" :key="i" :d="p.d" :fill="p.fill" />
@@ -79,23 +79,24 @@ export default defineComponent({
   position: relative;
   padding: 8% 8% calc(8% + max(12px, 5%));
 }
+/* The well wraps the symbol and its 4-module quiet zone exactly. From 2 px a module up it
+   is the largest whole number of pixels a module that fits the slot (where round() is
+   supported), centred; below that it fills the slot. */
 .qc-body {
   position: relative;
   container-type: inline-size;
+  width: 100%;
+  width: max(min(100%, calc(2 * var(--qr-modules) - 0.01px)), round(down, calc(100% + 0.5px), var(--qr-modules)));
+  margin-inline: auto;
 }
 .qc-well {
   aspect-ratio: 1;
   background: #fff;
-  display: grid;
-  place-items: center;
 }
 /* Sharp modules: square corners, no smoothing between them. */
-/* From 2 px a module up, a whole number of pixels per module (where round() is
-   supported): no module a pixel wider than its neighbour. The rest is more white margin. */
 .qc-well svg {
   width: 100%;
-  width: max(min(100%, calc(2 * var(--qr-modules) - 0.01px)), round(down, 100%, var(--qr-modules)));
-  aspect-ratio: 1;
+  height: 100%;
   display: block;
   shape-rendering: crispEdges;
 }
