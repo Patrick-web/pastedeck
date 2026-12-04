@@ -36,6 +36,7 @@
     </section>
 
     <template v-else>
+      <div class="main">
       <!-- Expanded: the event panel on the left -->
       <aside v-if="expanded && state.host" class="panel" aria-label="Event">
         <EventPanel v-bind="panelProps" @present="present" @manage="openManage" @notify="notify" />
@@ -46,16 +47,6 @@
         <header class="bar">
           <div class="title">
             <h1 class="pd-caps" data-test="event-title">{{ title }}</h1>
-            <p class="status pd-caps" role="status" data-test="event-status">
-              <Led :state="led" data-test="event-led" />
-              <template v-if="state.status === 'connected' && (phase === 'live' || phase === 'ended')"><CountFade :value="state.attendees" :width="3" /> connected</template>
-              <template v-else>{{ statusRest }}</template>
-              <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="link-btn" data-test="retry-now"
-                @click="session.retryNow()">Try now</button>
-            </p>
-            <!-- Only what needs attention now: deletion within the hour, posts or places running out -->
-            <p v-if="expiry && expiry.urgent" class="expiry urgent" data-test="expires"><PIcon name="alert" :size="15" />{{ expiry.text }}</p>
-            <p v-if="usageWarning" class="expiry urgent" data-test="usage-warning"><PIcon name="alert" :size="15" />{{ usageWarning }}</p>
           </div>
           <button v-if="!expanded && state.host" ref="panelBtn" type="button" class="event-btn pd-caps" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
             <PIcon name="qr" :size="18" /> Event
@@ -84,10 +75,24 @@
           <Composer v-if="phase !== 'ended'" label="Post" :send="post" :blocked="blocked" :show-blocked="false" :max-bytes="fileLimit"
             :file-note="liveFiles ? 'Files are live only: people who join later miss them.' : ''" @result="onResult" />
           <div v-else class="ended-box" role="status" data-test="ended">
-            <PIcon name="lock" :size="18" /><span><b>Ended.</b> Nothing more can be posted.<template v-if="expiry"> {{ expiry.text }}</template></span>
+            <PIcon name="lock" :size="18" /><span><b>Ended.</b> Nothing more can be posted.<template v-if="expiry && !expiry.urgent"> {{ expiry.text }}</template></span>
           </div>
         </div>
       </section>
+      </div>
+
+      <!-- Status strip: one line along the bottom. Left: the event's state. Right: only what needs attention now. -->
+      <footer class="status-strip" data-test="status-strip">
+        <p class="st-left" role="status" data-test="event-status">
+          <Led :state="led" data-test="event-led" />
+          <template v-if="state.status === 'connected' && (phase === 'live' || phase === 'ended')"><CountFade :value="state.attendees" :width="3" /> connected</template>
+          <template v-else>{{ statusRest }}</template>
+          <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="st-action" data-test="retry-now"
+            @click="session.retryNow()">Try now</button>
+        </p>
+        <p v-if="expiry && expiry.urgent" class="st-item" data-test="expires"><PIcon name="alert" :size="14" />{{ expiry.text }}</p>
+        <p v-if="usageWarning" class="st-item" data-test="usage-warning"><PIcon name="alert" :size="14" />{{ usageWarning }}</p>
+      </footer>
     </template>
 
     <!-- Phone: the panel in a sheet -->
@@ -556,14 +561,72 @@ export default defineComponent({
 .ev-host {
   height: 100%;
   display: flex;
+  flex-direction: column;
   position: relative;
   overflow: hidden;
   background: var(--pd-color-bg);
   color: var(--pd-color-text);
   font-family: var(--pd-font-ui);
 }
-.ev-host.compact {
+.main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.compact .main {
   flex-direction: column;
+}
+/* The status strip: thin, plain text (the LED carries the colour), state on the left, warnings on the right. */
+.status-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 30px;
+  padding: 0 var(--pd-size-margin, 16px) env(safe-area-inset-bottom);
+  border-top: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-bg);
+  font-family: var(--pd-font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--pd-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.expanded .status-strip {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+.status-strip p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.st-left {
+  margin-right: auto !important;
+}
+.st-item {
+  color: var(--pd-color-text);
+}
+.st-item :deep(svg) {
+  flex: none;
+  color: var(--pd-color-warning);
+}
+.st-action {
+  min-height: 24px;
+  padding: 0 8px;
+  margin-left: 4px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: transparent;
+  color: var(--pd-color-text);
+  font: inherit;
+  cursor: pointer;
+}
+/* The strip takes the bottom edge, so the composer above it doesn't pad for the home indicator. */
+.composer-slot :deep(.composer) {
+  padding-bottom: 8px;
 }
 h1 {
   margin: 0;
@@ -623,39 +686,8 @@ h1 {
   display: flex;
   flex-direction: column;
 }
-.status,
-.expiry {
-  margin: 2px 0 0;
-  font-size: var(--pd-type-footnote-size);
-  line-height: var(--pd-type-footnote-line);
-  color: var(--pd-color-text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.status {
-  color: var(--pd-color-text);
-  font-size: 11px;
-  font-weight: 700;
-  gap: 4px;
-}
 .bar h1 {
   letter-spacing: 0.12em;
-}
-.expiry.urgent {
-  color: var(--pd-color-text);
-  font-weight: 650;
-}
-.expiry.urgent :deep(svg) {
-  color: var(--pd-color-warning);
-}
-.link-btn {
-  border: 0;
-  background: none;
-  padding: 0 0 0 4px;
-  text-decoration: underline;
-  cursor: pointer;
 }
 .event-btn {
   display: inline-flex;
@@ -729,7 +761,7 @@ h1 {
   gap: 10px;
   align-items: flex-start;
   margin: 0;
-  padding: 14px var(--pd-size-margin, 16px) calc(14px + env(safe-area-inset-bottom));
+  padding: 14px var(--pd-size-margin, 16px);
   border-top: 1px solid var(--pd-color-border-strong);
   background: var(--pd-color-bg);
   font-size: var(--pd-type-footnote-size);

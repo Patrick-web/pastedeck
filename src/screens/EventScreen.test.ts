@@ -251,6 +251,21 @@ describe("EventScreen host", () => {
 		expect(screen.find("[data-test=event-notice]").text()).toMatch(/couldn’t copy/i);
 	});
 
+	it("puts the status in a strip along the bottom of the app, not in the header", async () => {
+		const { screen } = await ready();
+		const strip = screen.find("[data-test=status-strip]");
+		expect(strip.find("[data-test=event-status]").text()).toMatch(/live.*003 connected/i);
+		expect(strip.find("[data-test=event-led]").exists()).toBe(true);
+		expect(screen.find("header [data-test=event-status]").exists()).toBe(false);
+		// Below everything else, the panel included.
+		expect(screen.find("[data-test=posts-col] [data-test=status-strip]").exists()).toBe(false);
+
+		const low = (await ready({ attendees: 190 })).screen;
+		expect(low.find("[data-test=status-strip] [data-test=usage-warning]").text()).toMatch(/10 places left/i);
+		const trouble = (await ready({ status: "reconnecting", attempt: 2 }, { connected: false })).screen;
+		expect(trouble.find("[data-test=status-strip] [data-test=retry-now]").exists()).toBe(true);
+	});
+
 	it("keeps the main screen to the name, the posts, the composer and sharing", async () => {
 		const { screen } = await ready({ files: "live" });
 		for (const t of ["usage-row", "storage-note", "copy-host-link", "phone", "end-event", "delete-event", "leave-event", "expires", "live-files", "post-count"]) {
