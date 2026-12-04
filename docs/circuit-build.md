@@ -20,7 +20,7 @@ The prototype in `src/prototype/` (Orbit, circuit board drawing, terminal themes
 - `TimelineEntry`: `id`, `paste` (`ListedPaste`), `from` (`"me"` or a peer id), `fromName`, `at` (ms), `to` (`"everyone"` or a peer id), `delivery` (own entries: per peer id `{ state: "waiting" | "sending" | "sent" | "failed", bytes, total }`).
 - `Arrival`: an incoming transfer in flight: `id`, `from`, `name`, `size`, `received`, `failed`.
 - `RoomSessionState` gains `relayed: string[]`.
-- `RoomSession.send(paste, options?)` with `options.to` and `options.onPeerProgress(peerId, bytes)`.
+- `RoomSession.send(paste, onProgress?, options?)` with `options.to` and `options.onPeerProgress(peerId, bytes, state)`.
 
 ## Order of work
 

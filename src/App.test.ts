@@ -136,22 +136,20 @@ describe("App", () => {
 		expect(wrapper.text()).toContain("hello from the phone");
 	});
 
-	it("opens the upload panel on screens where its + button is hidden (Tailwind sm, 640px and up)", async () => {
-		vi.stubGlobal("innerWidth", 700);
+	it("shows the composer once in the room, on any screen size", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
 		lastSocket().emit("open");
 		lastSocket().receive({ type: "welcome", id: "me", peers: [] });
 		await flushPromises();
 
-		expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(true);
+		expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(true);
 	});
 
-	it("shows the upload panel only once in the room, and keeps it (and its drafts) through a reconnect", async () => {
-		vi.stubGlobal("innerWidth", 700);
+	it("shows the composer only once in the room, and keeps it (and its drafts) through a reconnect", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
-		const composer = () => wrapper.findComponent({ name: "UploadContainer" }).exists();
+		const composer = () => wrapper.findComponent({ name: "Composer" }).exists();
 		await flushPromises();
 		expect(composer()).toBe(false);
 
@@ -182,27 +180,25 @@ describe("App", () => {
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/connecting/i);
 	});
 
-	it("hides the upload panel when the room is full", async () => {
-		vi.stubGlobal("innerWidth", 700);
+	it("hides the composer when the room is full", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
 		lastSocket().emit("open");
 		lastSocket().receive({ type: "error", error: "room-full" });
 		await flushPromises();
 
-		expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
+		expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(false);
 	});
 
 	it("starts each room with an empty list: pastes from the last room don't carry over", async () => {
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
 		await flushPromises();
-		(wrapper.vm as unknown as { pasteList: { add(p: Paste): void } }).pasteList.add({
-			id: crypto.randomUUID(),
-			paste_type: "text",
-			text_content: "from the first room",
-			live_paste: true,
-		});
+		(wrapper.vm as unknown as { timeline: { addReceived(p: Paste, from: string, name: string): void } }).timeline.addReceived(
+			{ id: crypto.randomUUID(), paste_type: "text", text_content: "from the first room", live_paste: true },
+			"phone",
+			"Phone",
+		);
 		await flushPromises();
 		expect(wrapper.text()).toContain("from the first room");
 
@@ -311,7 +307,7 @@ describe("App", () => {
 			lastSocket().receive({ type: "items", items: [{ id: crypto.randomUUID(), data, at: 1 }] });
 
 			await vi.waitFor(() => expect(wrapper.find(".pastesWrapper").text()).toContain("slides at example.com"));
-			expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
+			expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(false);
 		});
 
 		it("shows a late attendee every post the event holds, not only the newest 100", async () => {
@@ -395,7 +391,7 @@ describe("App", () => {
 			window.dispatchEvent(new Event("resize"));
 			await flushPromises();
 
-			expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(true);
+			expect(wrapper.findComponent({ name: "Composer" }).exists()).toBe(true);
 		});
 
 		it("leaves the event", async () => {
