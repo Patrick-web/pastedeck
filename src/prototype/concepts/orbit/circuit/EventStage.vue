@@ -42,13 +42,7 @@
         <b v-if="!expired && kept > 0" class="kept">{{ kept }}</b>
       </div>
 
-      <p class="label" aria-hidden="true" :style="rect(L.label)">
-        <template v-if="expired"><b>Deleted · nothing kept</b></template>
-        <template v-else>
-          <b>Encrypted · kept until it’s deleted</b>
-          <span v-if="event.files === 'live' && variant !== 'strip'">Files pass through live, not kept</span>
-        </template>
-      </p>
+      <p v-if="expired" class="label" aria-hidden="true" :style="rect(L.label)"><b>Deleted · nothing kept</b></p>
 
       <span v-if="trace.word && variant !== 'strip'" class="step-word" :class="`p-${trace.tone}`" aria-hidden="true"
         :style="{ transform: `translate(${(L.host.x + L.locker.x) / 2}px, ${L.host.y - L.size / 2 - 2}px) translate(-50%, -100%)` }">{{ trace.word }}</span>
@@ -105,8 +99,7 @@ export default defineComponent({
     },
     L(): BoardLayout | null {
       if (this.box.w <= 0 || this.box.h <= 0) return null;
-      const lines = this.expired ? ["Deleted · nothing kept"] : ["Encrypted · kept until it’s deleted"];
-      if (!this.expired && this.event.files === "live" && this.variant !== "strip") lines.push("Files pass through live, not kept");
+      const lines = this.expired ? ["Deleted · nothing kept"] : [];
       return layoutBoard(this.box.w, this.box.h, this.variant, Math.max(1, this.capacity), lines);
     },
     legLen(): number {
