@@ -89,8 +89,25 @@ describe("RoomPicker", () => {
 		expect(wrapper.find("[data-test=name-hint]").exists()).toBe(true);
 	});
 
+	it("keeps events to one quiet row: Join one opens the event name box in place, Cancel closes it", async () => {
+		const wrapper = mount(RoomPicker);
+		const row = wrapper.find("[data-test=event-row]");
+		expect(row.find("[data-test=open-join-event]").text()).toBe("Join one");
+		expect(row.find("[data-test=host-event]").text()).toBe("Host one");
+		expect(wrapper.find("[data-test=event-name-input]").exists()).toBe(false);
+
+		await row.find("[data-test=open-join-event]").trigger("click");
+		expect(wrapper.find("[data-test=event-name-input]").exists()).toBe(true);
+		expect(wrapper.find("[data-test=join-form]").exists()).toBe(false);
+
+		await wrapper.find("[data-test=cancel-event]").trigger("click");
+		expect(wrapper.find("[data-test=event-name-input]").exists()).toBe(false);
+		expect(wrapper.find("[data-test=join-form]").exists()).toBe(true);
+	});
+
 	it("joins an event by its name", async () => {
 		const wrapper = mount(RoomPicker);
+		await wrapper.find("[data-test=open-join-event]").trigger("click");
 
 		await type(wrapper, "event-name-input", "GDG KE 2027 SPEAKER1 ");
 		await enter(wrapper, "event-name-input");
@@ -101,6 +118,7 @@ describe("RoomPicker", () => {
 
 	it("joins an event from a pasted event link", async () => {
 		const wrapper = mount(RoomPicker);
+		await wrapper.find("[data-test=open-join-event]").trigger("click");
 		await wrapper
 			.find("[data-test=event-name-input] [data-test=word-draft]")
 			.trigger("paste", { clipboardData: { getData: () => "https://pastedeck.example/#e=gdg-ke" } });
@@ -112,6 +130,7 @@ describe("RoomPicker", () => {
 
 	it("explains when an event name isn't valid", async () => {
 		const wrapper = mount(RoomPicker);
+		await wrapper.find("[data-test=open-join-event]").trigger("click");
 
 		await wrapper.find("[data-test=join-event-form]").trigger("submit");
 
@@ -166,6 +185,22 @@ describe("RoomPicker", () => {
 
 		expect(joined(wrapper)).toEqual([]);
 		expect(wrapper.find("[data-test=room-code-error]").exists()).toBe(true);
+	});
+
+	it("puts the likeliest action first: Rejoin, then New room as the main key, then joining by name", () => {
+		const wrapper = mount(RoomPicker, { props: { lastRoom: "maple-river-tiger-cloud" } });
+		const order = ["rejoin", "create-room", "join-form", "event-row"].map((t) => wrapper.find(`[data-test=${t}]`).element);
+		for (let i = 1; i < order.length; i++) {
+			expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		}
+		expect(wrapper.find("[data-test=create-room]").classes()).toContain("primary");
+		expect(wrapper.find("[data-test=create-room]").text()).toBe("New room");
+	});
+
+	it("draws a still board beside the form, hidden from screen readers", () => {
+		const board = mount(RoomPicker).find("[data-test=start-board]");
+		expect(board.exists()).toBe(true);
+		expect(board.attributes("aria-hidden")).toBe("true");
 	});
 
 	it("links the acceptable-use rules next to hosting an event", () => {
