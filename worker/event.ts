@@ -1,12 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
+import { isEventId } from "../shared/eventIds";
 import type { EventServerMessage } from "../shared/eventMessages";
-import { checkPart, downloadable, type FileStore, finishFile, startFile, type StoredFile } from "./eventFiles";
+import { checkPart, checkUpload, downloadable, type FileStore, finishFile, startFile, type StoredFile } from "./eventFiles";
 import {
 	type EventConnection,
 	type EventConnectionState,
 	type EventItem,
 	type EventMeta,
 	type EventStore,
+	expireEvent,
 	newEvent,
 	newEventConnectionState,
 	onEventClose,
@@ -14,11 +16,14 @@ import {
 } from "./eventLogic";
 
 const META_KEY = "meta";
+/** This event's id, for its R2 folder (events/<eventId>/). */
+const EVENT_ID_KEY = "eventId";
 /** Posts are stored one per key, "item:000000" upward, so listing them keeps their order. */
 const ITEM_PREFIX = "item:";
 const FILE_PREFIX = "file:";
 const PART_PREFIX = "part:";
 /** /api/events/<id>/files[/<fileId>[/parts/<n> | /complete]] */
+const EVENT_SOCKET_PATH = /^\/ws\/event\/[^/]+$/;
 const FILES_PATH = /^\/api\/events\/([^/]+)\/files(?:\/([^/]+)(?:\/(parts\/(\d+)|complete))?)?$/;
 const HOST_HASH = /^[0-9a-f]{64}$/;
 
@@ -37,6 +42,10 @@ export class EventRoom extends DurableObject<Env> {
 		if (request.method === "POST" && url.pathname === "/create") return this.create(request);
 		const files = FILES_PATH.exec(url.pathname);
 		if (files) return this.files(request, files);
+		// WebSockets only on the route the Worker checks for origin and rate limit.
+		if (!EVENT_SOCKET_PATH.test(url.pathname) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+			return new Response("Not found", { status: 404 });
+		}
 
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.ctx.acceptWebSocket(server);
@@ -46,10 +55,15 @@ export class EventRoom extends DurableObject<Env> {
 
 	/** Called once, by the Worker, with a fresh random id. */
 	private async create(request: Request): Promise<Response> {
-		const { hostHash } = (await request.json()) as { hostHash?: unknown };
+		const { eventId, hostHash } = (await request.json()) as { eventId?: unknown; hostHash?: unknown };
 		if (typeof hostHash !== "string" || !HOST_HASH.test(hostHash)) return new Response("Bad request", { status: 400 });
+		if (typeof eventId !== "string" || !isEventId(eventId)) return new Response("Bad request", { status: 400 });
 		if (this.store().getMeta()) return new Response("Event exists", { status: 409 });
-		this.store().putMeta(newEvent(hostHash, Date.now()));
+		const meta = newEvent(hostHash, Date.now());
+		this.ctx.storage.kv.put(EVENT_ID_KEY, eventId);
+		this.store().putMeta(meta);
+		// Everything is deleted at expiresAt, even if the host never ends the event.
+		this.store().setAlarm(meta.expiresAt);
 		return new Response(null, { status: 201 });
 	}
 
@@ -88,7 +102,9 @@ export class EventRoom extends DurableObject<Env> {
 		}
 
 		if (request.method === "POST" && action === "complete") {
-			if (!file?.uploadId) return refused(404);
+			// Check first: completing or deleting anything must be the host's doing.
+			const allowed = await checkUpload(store, { hostToken, fileId }, now);
+			if (!allowed.ok || !file?.uploadId) return refused(allowed.ok ? 404 : allowed.status);
 			const parts = [...this.ctx.storage.kv.list<string>({ prefix: `${PART_PREFIX}${fileId}:` })].map(([key, etag]) => ({
 				partNumber: Number(key.split(":").at(-1)),
 				etag,
@@ -135,6 +151,42 @@ export class EventRoom extends DurableObject<Env> {
 		};
 	}
 
+	/** At expiresAt, delete the event's content; 30 days later, delete the "expired" record too. */
+	override async alarm(): Promise<void> {
+		const meta = this.store().getMeta();
+		if (!meta) return;
+		if (meta.state === "expired") {
+			await this.ctx.storage.deleteAll();
+			return;
+		}
+		await expireEvent(this.connections(), this.store(), Date.now());
+	}
+
+	/** Delete every post, file record and R2 object of this event; cancel unfinished uploads. */
+	private async clearContent(): Promise<void> {
+		const kv = this.ctx.storage.kv;
+		const eventId = kv.get<string>(EVENT_ID_KEY);
+		if (eventId) {
+			for (const [key, file] of kv.list<StoredFile>({ prefix: FILE_PREFIX })) {
+				if (file.done || !file.uploadId) continue;
+				const objectKey = `events/${eventId}/${key.slice(FILE_PREFIX.length)}`;
+				await this.env.EVENT_FILES.resumeMultipartUpload(objectKey, file.uploadId)
+					.abort()
+					.catch(() => {});
+			}
+			// List R2 itself too, so nothing is left even if a record is missing.
+			for (let cursor: string | undefined; ; ) {
+				const listed = await this.env.EVENT_FILES.list({ prefix: `events/${eventId}/`, cursor });
+				if (listed.objects.length) await this.env.EVENT_FILES.delete(listed.objects.map((object) => object.key));
+				if (!listed.truncated) break;
+				cursor = listed.cursor;
+			}
+		}
+		for (const prefix of [ITEM_PREFIX, FILE_PREFIX, PART_PREFIX]) {
+			for (const [key] of kv.list({ prefix })) kv.delete(key);
+		}
+	}
+
 	override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
 		if (typeof message !== "string") {
 			ws.close(1003, "text messages only");
@@ -167,6 +219,8 @@ export class EventRoom extends DurableObject<Env> {
 			getMeta: () => kv.get<EventMeta>(META_KEY),
 			putMeta: (meta) => kv.put(META_KEY, meta),
 			getItems: () => [...kv.list<EventItem>({ prefix: ITEM_PREFIX })].map(([, item]) => item),
+			setAlarm: (at) => void this.ctx.storage.setAlarm(at),
+			clearContent: () => this.clearContent(),
 			addItem: (item) => {
 				const count = [...kv.list({ prefix: ITEM_PREFIX })].length;
 				kv.put(`${ITEM_PREFIX}${String(count).padStart(6, "0")}`, item);

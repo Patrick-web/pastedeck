@@ -19,7 +19,8 @@
         <img class="w-[20px]" src="./assets/plus-icon.svg" alt="plus icon" />
       </button>
       <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
-        <EventBar v-if="event" :link="event.link" :origin="origin" :state="event.session.state" @leave="leaveRoom" />
+        <EventBar v-if="event" :link="event.link" :origin="origin" :state="event.session.state" @leave="leaveRoom"
+          @end="event.session.end()" @delete="event.session.deleteEvent()" />
         <EventFiles v-if="event" :files="event.session.files" @download="(id: string) => event?.session.download(id)" />
         <RoomBar v-else-if="session && roomCode" :code="roomCode" :room="session.state.room"
           :connected="session.state.connected" :name="deviceName" @leave="leaveRoom" />
@@ -105,12 +106,19 @@ export default defineComponent({
   computed: {
     /** Rooms: every device posts. Events: only the host. */
     canPost(): boolean {
-      return this.event ? this.event.session.state.host : this.roomCode !== null;
+      if (this.event) return this.event.session.state.host && this.event.session.state.event === "live";
+      return this.roomCode !== null;
     },
     filteredPastes(): ListedPaste[] {
       const pastes = this.pasteList.items;
       if (this.activePasteType == "all") return pastes;
       return pastes.filter((paste) => paste.paste_type == this.activePasteType);
+    },
+  },
+  watch: {
+    /** An expired event's posts are gone from the server; drop them here too. */
+    "event.session.state.event"(state: string | null) {
+      if (state === "expired") this.pasteList.clear();
     },
   },
   methods: {

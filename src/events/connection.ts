@@ -10,7 +10,8 @@ export type EventStatus =
 	/** These end the connection for good. */
 	| "wrong-host-link"
 	| "not-found"
-	| "full";
+	| "full"
+	| "expired";
 
 export interface EventConnectionState {
 	status: EventStatus;
@@ -26,6 +27,10 @@ export interface EventConnection {
 	readonly state: EventConnectionState;
 	/** Post an encrypted item. Only works once connected as host; returns whether it was sent. */
 	post(item: { id: string; data: string }): boolean;
+	/** Host: end the event; everything is deleted after the retention period. */
+	end(): boolean;
+	/** Host: delete everything now. */
+	deleteEvent(): boolean;
 	close(): void;
 }
 
@@ -67,7 +72,7 @@ export function createEventConnection({
 	let socket: RoomSocket;
 	let attempt = 0;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
-	const stopped = () => state.status === "closed" || Object.values(FINAL).includes(state.status);
+	const stopped = () => state.status === "closed" || state.status === "expired" || Object.values(FINAL).includes(state.status);
 
 	function connect() {
 		const current = openSocket(url);
@@ -94,12 +99,17 @@ export function createEventConnection({
 			case "welcome":
 				attempt = 0;
 				Object.assign(state, {
-					status: "connected",
+					status: message.state === "expired" ? "expired" : "connected",
 					host: message.host,
 					event: message.state,
 					expiresAt: message.expiresAt,
 					attendees: message.attendees,
 				});
+				break;
+			case "state":
+				state.event = message.state;
+				state.expiresAt = message.expiresAt;
+				if (message.state === "expired") state.status = "expired";
 				break;
 			case "count":
 				state.attendees = message.attendees;
@@ -120,13 +130,17 @@ export function createEventConnection({
 
 	connect();
 
+	function hostSend(message: object) {
+		if (state.status !== "connected" || !state.host) return false;
+		socket.send(JSON.stringify(message));
+		return true;
+	}
+
 	return {
 		state,
-		post(item) {
-			if (state.status !== "connected" || !state.host) return false;
-			socket.send(JSON.stringify({ type: "post", item }));
-			return true;
-		},
+		post: (item) => hostSend({ type: "post", item }),
+		end: () => hostSend({ type: "end" }),
+		deleteEvent: () => hostSend({ type: "delete" }),
 		close() {
 			state.status = "closed";
 			clearTimeout(retryTimer);

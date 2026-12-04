@@ -24,6 +24,11 @@ describe("parseEventClientMessage", () => {
 		expect(parse({ type: "post", item: { id: "1", data: "abc" } }).ok).toBe(false);
 	});
 
+	it("accepts end and delete", () => {
+		expect(parse({ type: "end" })).toEqual({ ok: true, message: { type: "end" } });
+		expect(parse({ type: "delete" })).toEqual({ ok: true, message: { type: "delete" } });
+	});
+
 	it("refuses a join with a malformed host token, and unknown messages", () => {
 		expect(parse({ type: "join", hostToken: "short" })).toEqual({ ok: false, error: "bad-message" });
 		expect(parse({ type: "shout" })).toEqual({ ok: false, error: "bad-message" });
@@ -54,6 +59,15 @@ describe("parseEventServerMessage", () => {
 		expect(parseEventServerMessage(JSON.stringify({ type: "item", item }))).toEqual({ type: "item", item });
 		expect(parseEventServerMessage(JSON.stringify({ type: "items", items: [item, item] }))).toEqual({ type: "items", items: [item, item] });
 		expect(parseEventServerMessage(JSON.stringify({ type: "items", items: [item, { id: "x", data: "abc", at: 1 }] }))).toBeNull();
+	});
+
+	it("reads state changes", () => {
+		expect(parseEventServerMessage(JSON.stringify({ type: "state", state: "ended", expiresAt: 9 }))).toEqual({
+			type: "state",
+			state: "ended",
+			expiresAt: 9,
+		});
+		expect(parseEventServerMessage(JSON.stringify({ type: "state", state: "gone", expiresAt: 9 }))).toBeNull();
 	});
 
 	it("is null for anything malformed", () => {
