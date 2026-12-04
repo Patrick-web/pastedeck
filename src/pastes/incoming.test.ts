@@ -40,6 +40,12 @@ describe("readIncomingPaste", () => {
 		expect(paste).not.toHaveProperty("extra");
 	});
 
+	it("keeps a well-formed batch id on a file, and drops a malformed one", () => {
+		const batch = crypto.randomUUID();
+		expect(read(filePaste({ batch_id: batch }))).toMatchObject({ batch_id: batch });
+		expect(read(filePaste({ batch_id: "<script>" }))).not.toHaveProperty("batch_id");
+	});
+
 	it("drops things that are not pastes", () => {
 		for (const raw of [null, undefined, "hi", 42, [], {}]) {
 			expect(read(raw)).toBeNull();

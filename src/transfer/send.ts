@@ -39,6 +39,7 @@ export async function sendOverChannel(
 			mime: paste.file_type,
 			size: bytes.byteLength,
 			chunks: chunkCount(bytes.byteLength),
+			...(paste.batch_id ? { batch: paste.batch_id } : {}),
 		}),
 	);
 	const stopIfCancelled = () => {

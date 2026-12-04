@@ -33,6 +33,7 @@ function fakeSession(over: Partial<RoomSessionState["room"]> = {}) {
 			return reply(paste, options);
 		}),
 		retryNow: vi.fn(),
+		rename: vi.fn(),
 		close: vi.fn(),
 	};
 	return session;

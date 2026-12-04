@@ -17,6 +17,7 @@ function setup() {
 	const room = createRoomConnection({
 		url: URL_,
 		name: "Laptop",
+		kind: "computer",
 		device,
 		openSocket: (url) => {
 			const socket = new FakeSocket(url);
@@ -58,7 +59,7 @@ describe("joining", () => {
 
 		current().open();
 
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1, kind: "computer" }]);
 	});
 
 	it("when another tab takes over its identity, comes back at once as a new device", () => {
@@ -69,7 +70,7 @@ describe("joining", () => {
 		expect(room.state.status).toBe("connecting");
 		expect(sockets).toHaveLength(2);
 		current().open();
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_2 }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_2, kind: "computer" }]);
 	});
 
 	it("starts over with a device that comes back on a new connection", () => {
@@ -126,7 +127,7 @@ describe("signals", () => {
 
 		room.sendSignal("a", {});
 
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1, kind: "computer" }]);
 	});
 
 	it("hands on signals from other devices", () => {
@@ -198,7 +199,7 @@ describe("reconnecting", () => {
 		expect(sockets).toHaveLength(2);
 
 		current().open();
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1, kind: "computer" }]);
 	});
 
 	it("waits longer after each failed attempt", () => {
@@ -291,5 +292,36 @@ describe("reconnecting", () => {
 		expect(current().closed).toBe(true);
 		expect(room.state.status).toBe("closed");
 		expect(sockets).toHaveLength(1);
+	});
+});
+
+describe("renaming", () => {
+	it("tells the room this device's new name, and joins with it next time", () => {
+		const { room, current, sockets } = joined();
+
+		room.rename("Work laptop");
+		expect(current().sent.at(-1)).toEqual({ type: "rename", name: "Work laptop" });
+
+		current().drop();
+		vi.advanceTimersByTime(1000);
+		current().open();
+		expect(sockets).toHaveLength(2);
+		expect(current().sent[0]).toMatchObject({ type: "join", name: "Work laptop" });
+	});
+
+	it("keeps the new name for the join when not connected", () => {
+		const { room, current } = setup();
+		room.rename("Work laptop");
+		current().open();
+		expect(current().sent).toEqual([{ type: "join", name: "Work laptop", device: KEY_1, kind: "computer" }]);
+	});
+
+	it("follows other devices' new names", () => {
+		const { room, peerUpdates, current } = joined([{ id: "a", name: "Phone" }]);
+
+		current().receive({ type: "peer-renamed", id: "a", name: "Work phone" });
+
+		expect(room.state.peers).toEqual([{ id: "a", name: "Work phone" }]);
+		expect(peerUpdates.at(-1)).toEqual({ selfId: "me", peers: ["a"] });
 	});
 });

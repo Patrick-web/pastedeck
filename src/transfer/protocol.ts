@@ -30,7 +30,17 @@ const REFUSAL_REASONS: readonly RefusalReason[] = ["too-big", "busy", "invalid",
 
 export type ControlMessage =
 	| { id: string; type: "text" | "code"; content: string }
-	| { id: string; type: "file-meta"; kind: "image" | "file"; name: string; mime: string; size: number; chunks: number }
+	| {
+			id: string;
+			type: "file-meta";
+			kind: "image" | "file";
+			name: string;
+			mime: string;
+			size: number;
+			chunks: number;
+			/** Files sent together share this UUID. */
+			batch?: string;
+	  }
 	| { id: string; type: "file-end" }
 	/** Sender → receiver: stop, the sender cancelled this file. */
 	| { id: string; type: "cancel" }
@@ -90,13 +100,14 @@ export function parseControl(raw: string): ControlMessage | null {
 			if (typeof v.content !== "string" || !v.content) return null;
 			return { id, type: v.type, content: v.content };
 		case "file-meta": {
-			const { kind, name, mime, size, chunks } = v;
+			const { kind, name, mime, size, chunks, batch } = v;
+			if (batch !== undefined && (typeof batch !== "string" || !UUID.test(batch))) return null;
 			if (kind !== "image" && kind !== "file") return null;
 			if (typeof name !== "string" || !name || name.length > MAX_NAME_LENGTH) return null;
 			if (typeof mime !== "string" || mime.length > MAX_NAME_LENGTH) return null;
 			if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0) return null;
 			if (chunks !== chunkCount(size)) return null;
-			return { id, type: "file-meta", kind, name, mime, size, chunks };
+			return { id, type: "file-meta", kind, name, mime, size, chunks, ...(batch !== undefined ? { batch } : {}) };
 		}
 		case "file-end":
 			return { id, type: "file-end" };

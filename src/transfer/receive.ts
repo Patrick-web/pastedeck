@@ -11,6 +11,8 @@ export interface Progress {
 	received: number;
 	done: boolean;
 	failed: boolean;
+	/** Files sent together share this id. */
+	batch?: string;
 	/** Why it failed, when known: the link to the sending device closed mid-file, or someone cancelled it. */
 	reason?: "disconnected" | "cancelled";
 }
@@ -79,6 +81,7 @@ export function createReceiver({
 			received: transfer.received,
 			done: state.done ?? false,
 			failed: state.failed ?? false,
+			...(transfer.meta.batch ? { batch: transfer.meta.batch } : {}),
 			...(state.reason ? { reason: state.reason } : {}),
 		});
 	}
@@ -134,6 +137,7 @@ export function createReceiver({
 					file_size: meta.size,
 					file_buffer: transfer.buffer,
 					live_paste: true,
+					...(meta.batch ? { batch_id: meta.batch } : {}),
 				});
 				return;
 			}

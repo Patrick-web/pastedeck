@@ -14,10 +14,16 @@ export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_NAME_LENGTH = 40;
 export const MAX_PEER_ID_LENGTH = 64;
 
+/** What kind of device it is, so others can draw it. */
+export type DeviceKind = "phone" | "tablet" | "computer";
+const DEVICE_KINDS: readonly DeviceKind[] = ["phone", "tablet", "computer"];
+
 /** Browser → room. */
 export type ClientMessage =
 	/** `device`: the device's secret key (shared/deviceId.ts); the room works out its id from it. */
-	| { type: "join"; name: string; device?: string }
+	| { type: "join"; name: string; device?: string; kind?: DeviceKind }
+	/** A new name for this device, without leaving the room. */
+	| { type: "rename"; name: string }
 	| { type: "signal"; to: string; data: Record<string, unknown> };
 
 /** A STUN or TURN server for WebRTC, as RTCPeerConnection takes it. */
@@ -52,6 +58,7 @@ export function readIceServers(value: unknown): IceServer[] | null {
 export interface PeerInfo {
 	id: string;
 	name: string;
+	kind?: DeviceKind;
 }
 
 /** Room → browser. */
@@ -59,6 +66,7 @@ export type ServerMessage =
 	| { type: "welcome"; id: string; peers: PeerInfo[]; iceServers?: IceServer[] }
 	| { type: "peer-joined"; peer: PeerInfo }
 	| { type: "peer-left"; id: string }
+	| { type: "peer-renamed"; id: string; name: string }
 	| { type: "signal"; from: string; data: Record<string, unknown> }
 	| { type: "error"; error: SignalingError };
 
@@ -91,9 +99,21 @@ export function parseClientMessage(raw: string): ParseResult {
 		case "join": {
 			if (value.name !== undefined && typeof value.name !== "string") return bad();
 			if (value.device !== undefined && !isDeviceKey(value.device)) return bad();
+			if (value.kind !== undefined && !isKind(value.kind)) return bad();
 			const name = (value.name ?? "").trim().slice(0, MAX_NAME_LENGTH);
-			return { ok: true, message: { type: "join", name, ...(value.device !== undefined ? { device: value.device } : {}) } };
+			return {
+				ok: true,
+				message: {
+					type: "join",
+					name,
+					...(value.device !== undefined ? { device: value.device } : {}),
+					...(value.kind !== undefined ? { kind: value.kind } : {}),
+				},
+			};
 		}
+		case "rename":
+			if (typeof value.name !== "string") return bad();
+			return { ok: true, message: { type: "rename", name: value.name.trim().slice(0, MAX_NAME_LENGTH) } };
 		case "signal": {
 			if (!isPeerId(value.to) || !isObject(value.data)) return bad();
 			return { ok: true, message: { type: "signal", to: value.to, data: value.data } };
@@ -141,6 +161,9 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 		}
 		case "peer-left":
 			return isPeerId(value.id) ? { type: "peer-left", id: value.id } : null;
+		case "peer-renamed":
+			if (!isPeerId(value.id) || typeof value.name !== "string") return null;
+			return { type: "peer-renamed", id: value.id, name: value.name.slice(0, MAX_NAME_LENGTH) };
 		case "signal":
 			if (!isPeerId(value.from) || !isObject(value.data)) return null;
 			return { type: "signal", from: value.from, data: value.data };
@@ -154,7 +177,12 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 
 function readPeer(value: unknown): PeerInfo | null {
 	if (!isObject(value) || !isPeerId(value.id) || typeof value.name !== "string") return null;
-	return { id: value.id, name: value.name.slice(0, MAX_NAME_LENGTH) };
+	// An unknown kind is left out rather than dropping the device.
+	return { id: value.id, name: value.name.slice(0, MAX_NAME_LENGTH), ...(isKind(value.kind) ? { kind: value.kind } : {}) };
+}
+
+function isKind(value: unknown): value is DeviceKind {
+	return DEVICE_KINDS.includes(value as DeviceKind);
 }
 
 function isPeerId(value: unknown): value is string {

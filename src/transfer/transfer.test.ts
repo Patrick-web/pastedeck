@@ -93,6 +93,18 @@ describe("sending over a data channel", () => {
 		expect(new Uint8Array(got.file_buffer)).toEqual(new Uint8Array(paste.file_buffer));
 	});
 
+	it("carries a file's batch to the paste and its progress", async () => {
+		const { a, received, progress } = link();
+		const batch = crypto.randomUUID();
+		const paste = { ...filePaste(10), batch_id: batch };
+
+		await sendOverChannel(a, paste);
+		await a.flush();
+
+		expect(received[0]).toMatchObject({ batch_id: batch });
+		expect(progress[0]).toMatchObject({ batch });
+	});
+
 	it("sends an empty file", async () => {
 		const { a, received } = link();
 

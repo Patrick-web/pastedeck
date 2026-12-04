@@ -68,6 +68,9 @@ export default defineComponent({
     },
   },
   watch: {
+    deviceName(name: string) {
+      this.session?.rename(name);
+    },
     session() {
       this.roomJoined = false;
     },
