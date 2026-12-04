@@ -11,3 +11,9 @@
 export const CLOSE_NOT_ALLOWED = 4003;
 /** Too many connections from this address in the last minute. Try again later. */
 export const CLOSE_TOO_MANY = 4029;
+
+/**
+ * The same device joined the room again on a new connection, which took this
+ * one's place. Seen by a duplicated browser tab, which shares the device key.
+ */
+export const CLOSE_REPLACED = 4009;

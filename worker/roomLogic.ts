@@ -1,4 +1,5 @@
 import { available, MAX_STRIKES, newRateState, spend } from "./rateLimit";
+import { CLOSE_REPLACED } from "../shared/closeCodes";
 import { type ClientMessage, type IceServer, parseClientMessage, type PeerInfo, type ServerMessage } from "../shared/signaling";
 
 /** The most devices that can be in one room. */
@@ -24,7 +25,8 @@ export interface ConnectionState {
 
 /** One browser connected to the room. */
 export interface Connection {
-	readonly peerId: string;
+	/** Random until the device joins with its key; then the id worked out from that key. */
+	peerId: string;
 	state: ConnectionState;
 	send(message: ServerMessage): void;
 	close(code: number, reason: string): void;
@@ -34,18 +36,19 @@ export function newConnectionState(now: number): ConnectionState {
 	return { joined: false, name: "", ...newRateState(now) };
 }
 
+/** Worked out by the caller before a join, because it needs async work. */
+export interface JoinExtras {
+	/** STUN/TURN servers, with short-lived TURN credentials, for a joining device. */
+	iceServers?: IceServer[] | null;
+	/** The id from the join's device key (deviceIdFor), if it sent one. */
+	deviceId?: string;
+}
+
 /**
  * Handle a raw message from `sender`. `room` is every connection in the room,
- * including the sender. `iceServers` (STUN/TURN, with short-lived TURN
- * credentials) go to devices as they join.
+ * including the sender.
  */
-export function onMessage(
-	sender: Connection,
-	raw: string,
-	room: Connection[],
-	now: number,
-	iceServers: IceServer[] | null = null,
-): void {
+export function onMessage(sender: Connection, raw: string, room: Connection[], now: number, extras: JoinExtras = {}): void {
 	if (!takeToken(sender, now)) {
 		sender.send({ type: "error", error: "rate-limited" });
 		if (sender.state.strikes > MAX_STRIKES) sender.close(1008, "too many messages");
@@ -61,7 +64,7 @@ export function onMessage(
 	const message: ClientMessage = parsed.message;
 
 	if (message.type === "join") {
-		join(sender, message.name, room, iceServers);
+		join(sender, message.name, room, extras);
 		return;
 	}
 	if (!sender.state.joined) {
@@ -94,10 +97,15 @@ export function onClose(left: Connection, others: Connection[]): void {
  * uses this to fetch TURN credentials only when they will be handed out.
  * Spends nothing.
  */
-export function acceptsJoin(sender: Connection, raw: string, room: Connection[], now: number): boolean {
+export function acceptsJoin(sender: Connection, raw: string, room: Connection[], now: number, deviceId?: string): boolean {
 	if (refilledTokens(sender, now) < 1 || sender.state.joined) return false;
 	const parsed = parseClientMessage(raw);
-	return parsed.ok && parsed.message.type === "join" && joinedPeers(room, sender).length < MAX_PEERS;
+	return parsed.ok && parsed.message.type === "join" && othersThan(room, sender, deviceId).length < MAX_PEERS;
+}
+
+/** Joined connections other than `sender`, leaving out an old connection of the same device. */
+function othersThan(room: Connection[], sender: Connection, deviceId: string | undefined): Connection[] {
+	return joinedPeers(room, sender).filter((conn) => deviceId === undefined || conn.peerId !== deviceId);
 }
 
 function refilledTokens(sender: Connection, now: number): number {
@@ -111,18 +119,27 @@ function takeToken(sender: Connection, now: number): boolean {
 	return allowed;
 }
 
-function join(sender: Connection, name: string, room: Connection[], iceServers: IceServer[] | null) {
+function join(sender: Connection, name: string, room: Connection[], { iceServers = null, deviceId }: JoinExtras) {
 	if (sender.state.joined) {
 		sender.send({ type: "error", error: "already-joined" });
 		return;
 	}
-	const peers = joinedPeers(room, sender);
+	const peers = othersThan(room, sender, deviceId);
 	if (peers.length >= MAX_PEERS) {
 		sender.send({ type: "error", error: "room-full" });
 		sender.close(1008, "room full");
 		return;
 	}
 
+	if (deviceId !== undefined) {
+		// The same device on an older connection (a drop the room hasn't noticed, or a
+		// duplicated tab): this one takes its place, so the others never see it leave.
+		for (const old of joinedPeers(room, sender).filter((conn) => conn.peerId === deviceId)) {
+			old.state = { ...old.state, joined: false };
+			old.close(CLOSE_REPLACED, "joined again elsewhere");
+		}
+		sender.peerId = deviceId;
+	}
 	sender.state = { ...sender.state, joined: true, name };
 	sender.send({ type: "welcome", id: sender.peerId, peers: peers.map(info), ...(iceServers ? { iceServers } : {}) });
 	broadcast(room, sender, { type: "peer-joined", peer: info(sender) });
