@@ -52,12 +52,12 @@ The codebase is moving from JS to TypeScript step by step:
 - **Path alias:** `@` → `src/`, set in both `vite.config.js` and `tsconfig.app.json`.
 - **State:** there is no store. All state lives in `App.vue`, which passes it down with props and receives events back. App owns the room session and `provide`s a getter for it under `PASTE_CHANNEL` (`src/room/channel.ts`); uploaders `inject` it in a small `setup()`. Don't put it on `window`.
 - **Paste logic lives in `src/pastes/`**, as plain modules with tests next to them. Keep components thin and put behaviour here:
-  - `selection.js`: the one list of picked files/images, with size-limit skipping and preview URLs that are freed on remove/clear.
+  - `selection.js`: the one list of picked files/images, skipping any single file over the limit and preview URLs that are freed on remove/clear.
   - `build.js`: builds outgoing pastes (rejects empty text, `crypto.randomUUID()` ids, real MIME type, `file_size` in bytes).
   - `send.ts`: `sendPaste` / `sendFiles` through a `PasteChannel`. They return a `SendResult`: `"sent"`, `"empty"`, `"not-connected"`, `"no-peers"`, `"too-big"` or `"failed"`, and `UploadContainer` shows a message for each. `sendFiles` reports progress in bytes across all files.
   - `incoming.js`: `readIncomingPaste` validates every received paste and copies only known fields. Never render a received paste without it, and never trust a sender's `file_url`.
   - `list.js`: received pastes, newest first, de-duplicated by id, capped at `MAX_KEPT_PASTES`, with blob URLs freed when a paste leaves. Blobs get `safeBlobType` (`blobType.ts`), never the sender's MIME type: only display-only image/audio/video/PDF types are kept, everything else (HTML, SVG, …) is `application/octet-stream`, because a blob URL runs with the app's origin.
-  - `limits.js`: `MAX_SEND_BYTES` (one limit for images and files) and `MAX_KEPT_PASTES` (rooms). An event's list keeps its plan's `maxPosts` instead (`pasteList.setMax`), and each room or event starts with an empty list.
+  - `limits.js`: `MAX_SEND_BYTES` (100 MB per image or file, not per batch) and `MAX_KEPT_PASTES` (rooms). An event's list keeps its plan's `maxPosts` instead (`pasteList.setMax`), and each room or event starts with an empty list.
 - **Uploaders** (`src/components/uploaders/*`) each expose an async `emit*()` method that returns one of those results. `UploadContainer.vue` calls it through `$refs`, based on the active tab (`text` | `code` | `images` | `files`), and shows the result.
 - **Tests:** Vitest with `@vue/test-utils` (jsdom). Component tests find elements by `data-test` attributes; keep them when changing templates. Work test-first.
 - **Rooms** (`src/room/`, `shared/`, `worker/`):

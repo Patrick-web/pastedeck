@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import App from "./App.vue";
 import { newEventId, newSecret } from "../shared/eventIds";
 import { encryptJson, importEventKey } from "./events/crypto";
@@ -48,6 +48,9 @@ const lastSocket = () => {
 	if (!socket) throw new Error("no socket");
 	return socket;
 };
+
+// Unmount each test's app, so a leftover one can't reconnect and become lastSocket() in the next test.
+enableAutoUnmount(afterEach);
 
 beforeEach(() => {
 	FakeWebSocket.all = [];

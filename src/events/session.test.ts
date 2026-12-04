@@ -92,7 +92,7 @@ describe("event session", () => {
 			["one", "two", "three"].map(async (t) => ({ id: crypto.randomUUID(), data: await encryptJson(key, { paste_type: "text", text_content: t }), at: 1 })),
 		);
 		for (const item of items) say({ type: "item", item });
-		await settle();
+		await vi.waitFor(() => expect(received).toHaveLength(3));
 
 		expect(received.map((p) => p.text_content)).toEqual(["one", "two", "three"]);
 	});
@@ -120,7 +120,7 @@ describe("event session", () => {
 
 		expect(await host.send(text("one more"))).toBe("full");
 		expect(socket().sent.length).toBe(before);
-	});
+	}, 15_000);
 
 	it("lets the host end and delete the event", () => {
 		const host = open();

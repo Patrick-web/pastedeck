@@ -54,3 +54,11 @@ describe("FileUploader", () => {
 		expect(wrapper.findAll("[data-test=selected-file]")).toHaveLength(1);
 	});
 });
+
+describe("FileUploader limit", () => {
+	it("says the limit is per file", () => {
+		const wrapper = mount(FileUploader, withChannel(fakeChannel()));
+
+		expect(wrapper.find("[data-test=file-limit]").text()).toBe("Max 100 MB per file");
+	});
+});

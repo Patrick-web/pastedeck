@@ -21,9 +21,10 @@
           src="../../assets/plus-icon.svg"
         />
         <p
+          data-test="file-limit"
           class="absolute left-[50%] -translate-x-[50%] w-[85%] pointer-events-none text-sm font-light px-4 py-2 rounded-full bg-primary-light -bottom-[30%]"
         >
-          Max {{ formatBytes(maxBytes) }}
+          Max {{ formatBytes(maxBytes) }} per file
         </p>
       </button>
     </div>
@@ -52,8 +53,7 @@
       </div>
       <div>
         <p v-if="selection.exceeded" class="text-sm">
-          You have exceeded the limit of
-          {{ formatBytes(maxBytes) }}. Some file(s) will be
+          Files over {{ formatBytes(maxBytes) }} will be
           <span
             class="text-sm w-[70px] font-bold text-red-900 bg-red-300 px-2 py-1 rounded-full"
           >

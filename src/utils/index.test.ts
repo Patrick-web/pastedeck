@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatBytes, isLink, linkUrl } from "./index";
+import { MAX_SEND_BYTES } from "../pastes/limits";
+import { planLimits } from "../../shared/plans";
 
 describe("formatBytes", () => {
 	it("formats zero", () => {
@@ -44,5 +46,12 @@ describe("linkUrl", () => {
 		expect(linkUrl("javascript:alert(1)")).toBeNull();
 		expect(linkUrl("ftp://example.com/file")).toBeNull();
 		expect(linkUrl("  example.com  ")).toBe("https://example.com/");
+	});
+});
+
+describe("the send limit", () => {
+	it("is a round number in the units it is shown in, the same as an event's per-file limit", () => {
+		expect(formatBytes(MAX_SEND_BYTES)).toBe("100 MB");
+		expect(MAX_SEND_BYTES).toBe(planLimits("free").maxFileSize);
 	});
 });
