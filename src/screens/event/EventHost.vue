@@ -162,8 +162,8 @@
 
     <!-- Same-tab projector view -->
     <div v-if="presenting" class="presenting">
-      <EventPresenter :attendee-link="attendeeLink" :origin="origin" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
-        :kept="kept" :live-files="liveFiles" :latest="latest" :expires-at="state.expiresAt" :reconnecting="state.status !== 'connected'"
+      <EventPresenter :attendee-link="attendeeLink" :phase="phase" :attendees="state.attendees" :capacity="limits.maxAttendees"
+        :kept="kept" :live-files="liveFiles" :expires-at="state.expiresAt" :reconnecting="state.status !== 'connected'"
         @close="presenting = false" />
     </div>
   </div>

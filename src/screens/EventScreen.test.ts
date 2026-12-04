@@ -287,19 +287,19 @@ describe("EventScreen host", () => {
 		expect(presenter.html()).not.toContain(hostLink.hostToken);
 		expect(presenter.find("[data-test=presenter-cta]").text()).toBe("Scan to get everything I share");
 		expect(presenter.find("[data-test=presenter-count]").text()).toMatch(/3\s*connected/);
-		expect(presenter.find("[data-test=presenter-host]").text()).toBe("pastedeck.example");
+		expect(presenter.find("[data-test=presenter-host]").exists()).toBe(false);
 
 		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 		await flushPromises();
 		expect(screen.find("[data-test=presenter]").exists()).toBe(false);
 	});
 
-	it("says 0 connected on the projector, and names the latest post", async () => {
+	it("says 0 connected on the projector, and doesn't show posts there", async () => {
 		const { screen } = await ready({ attendees: 0 });
 		timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "# Agenda\nmore" }, "host", "Host");
 		await screen.find("[data-test=present]").trigger("click");
 		expect(screen.find("[data-test=presenter-count]").text()).toMatch(/^0\s*connected/);
-		expect(screen.find("[data-test=presenter-latest]").text()).toMatch(/Latest.*Agenda/);
+		expect(screen.find("[data-test=presenter]").text()).not.toContain("Agenda");
 	});
 
 	it("shows the host link QR for a phone only after a warning", async () => {
