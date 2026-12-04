@@ -26,3 +26,6 @@ dist-ssr
 
 # Created by running the Deno relay locally (v1 only)
 deno.lock
+
+# Wrangler local state
+.wrangler

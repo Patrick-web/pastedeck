@@ -14,7 +14,7 @@
           : paste.text_content
         }}
       </p>
-      <pre v-highlightjs="sourcecode" v-if="paste.paste_type == 'code'" class="font-light w-full h-full overflow-hidden">
+      <pre v-highlightjs v-if="paste.paste_type == 'code'" class="font-light w-full h-full overflow-hidden">
       <code class="w-full h-full text-sm -mb-10 -mt-5" @click="showFullPaste = true">{{ paste.text_content.length > 200
         ? paste.text_content.substring(0, 200) + "...."
         : paste.text_content }}</code>

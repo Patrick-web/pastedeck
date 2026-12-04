@@ -12,13 +12,19 @@ Paste Deck is a Vue 3 + Vite single-page app for sending text, code, images and 
 
 ```bash
 bun install
-bun run dev     # Vite dev server (host: true)
+bun run dev         # Vite dev server on :5173 (host: true)
 bun run build
 bun run preview
+bun run lint        # ESLint flat config (eslint.config.js)
+bun run test        # Vitest; tests live next to the code as *.test.js
+bun run worker:dev  # build, then serve dist/ through the Worker on :8787
+bun run deploy      # build, then wrangler deploy
 deno run --allow-net server/server.ts   # local relay server
 ```
 
-There are no tests, no linter and no formatter config. To check a change, run `bun run build` and test it by hand in `bun run dev`.
+To check a change, run `bun run lint`, `bun run test` and `bun run build`, then test it by hand in `bun run dev`. There is no formatter config. The package is ESM (`"type": "module"`), so config files use `export default`.
+
+The Worker (`wrangler.jsonc`) currently only serves `dist/` as static assets with single-page-app fallback. Step 4 adds the signaling Worker code and the `Room` Durable Object.
 
 ## Architecture notes
 
@@ -34,5 +40,5 @@ There are no tests, no linter and no formatter config. To check a change, run `b
 - The socket.io client is imported from a CDN URL in `App.vue`, not from npm. The `socket.io` npm dependency is the server package and the frontend does not use it.
 - `formatBytes` exists in `src/utils/index.js` and in `FileUploader.vue`. Use the one from utils.
 - The server event name `client-disconneted` is misspelled. The client listens for the same misspelling, so rename both or neither.
-- The PWA plugin is commented out in `main.js`. Do not import `virtual:pwa-register`.
+- `vite-plugin-pwa` has been removed. Do not import `virtual:pwa-register`.
 - Do not commit `.env*` files or new keys.

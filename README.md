@@ -18,7 +18,9 @@ Paste Deck is a small web app for sending text, code, images and files between y
 
 | Layer | Tools |
 |---|---|
-| Frontend | Vue 3 (Options API SFCs), Vite 2, Tailwind CSS 3, SCSS, animate.css |
+| Frontend | Vue 3 (Options API SFCs), Vite 8, Tailwind CSS 3, SCSS, animate.css |
+| Hosting | Cloudflare Worker serving the Vite build as static assets (`wrangler.jsonc`) |
+| Tooling | Bun, ESLint (flat config with `eslint-plugin-vue`), Vitest |
 | Live relay | Socket.IO server on Deno (`server/server.ts`), deployed at `wss://pastedeck.deno.dev` |
 
 ## Getting started
@@ -32,9 +34,13 @@ Paste Deck is a small web app for sending text, code, images and files between y
 
 ```bash
 bun install
-bun run dev   # start the Vite dev server (listens on every network interface)
-bun run build # build for production into dist/
-bun run preview # serve the production build
+bun run dev         # Vite dev server on http://localhost:5173 (listens on every network interface)
+bun run build       # build for production into dist/
+bun run preview     # serve the production build
+bun run lint        # ESLint
+bun run test        # Vitest (test:watch to keep it running)
+bun run worker:dev  # build, then serve dist/ through the Worker on http://localhost:8787
+bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
 ```
 
 ### Running the relay server locally
@@ -65,5 +71,5 @@ src/components/
 ## Known limitations
 
 - Every emitted paste goes to **every** visitor connected to the relay. There are no rooms yet (v2 step 4).
-- PWA support (`vite-plugin-pwa`) is commented out.
-- There are no tests and no linter.
+- There is no PWA support yet. `public/site.webmanifest` exists, but no service worker is registered.
+- Test coverage is minimal (only `src/utils`).
