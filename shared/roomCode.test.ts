@@ -17,6 +17,23 @@ describe("newRoomCode", () => {
 	});
 });
 
+describe("unpleasant words", () => {
+	const unpleasant = ["warfare", "nasty", "swear", "cigar", "gun", "prison", "disease", "ugly"];
+
+	it("never puts them in a new code", () => {
+		const words = new Set(Array.from({ length: 3000 }, newRoomCode).flatMap((code) => code.split("-")));
+
+		expect(unpleasant.filter((word) => words.has(word))).toEqual([]);
+		// Still plenty of words in use.
+		expect(words.size).toBeGreaterThan(1800);
+	});
+
+	it("doesn't accept them in a code either", () => {
+		expect(isRoomCode("warfare-cigar-nasty-swear")).toBe(false);
+		expect(normalizeRoomCode("maple river tiger gun")).toBeNull();
+	});
+});
+
 describe("normalizeRoomCode", () => {
 	it("accepts what people actually type", () => {
 		expect(normalizeRoomCode("  Abandon Ability-able   ABOUT ")).toBe("abandon-ability-able-about");

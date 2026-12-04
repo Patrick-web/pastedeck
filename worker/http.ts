@@ -28,8 +28,11 @@ export async function handleRequest(request: Request, env: RoomRouterEnv): Promi
 	if (!code || !isRoomCode(code)) return new Response("Unknown room code", { status: 400 });
 
 	// Browsers don't apply CORS to WebSockets, so check the page's origin here.
+	// Pages this Worker serves itself are always allowed; ALLOWED_ORIGINS adds others (the Vite dev server).
 	const origin = request.headers.get("Origin");
-	if (!origin || !allowedOrigins(env).has(origin)) return new Response("Forbidden", { status: 403 });
+	if (!origin || (origin !== url.origin && !allowedOrigins(env).has(origin))) {
+		return new Response("Forbidden", { status: 403 });
+	}
 
 	if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 		return new Response("Expected a WebSocket", { status: 426 });
