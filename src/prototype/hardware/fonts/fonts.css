@@ -1,0 +1,12 @@
+/* Routed Gothic: an OFL revival of Gorton, the font engraving machines cut into keycaps and panels.
+   Darren Embry, SIL Open Font License 1.1 (OFL-routed-gothic.md). */
+@font-face {
+  font-family: "Routed Gothic";
+  src: url("./routed-gothic.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Routed Gothic Wide";
+  src: url("./routed-gothic-wide.ttf") format("truetype");
+  font-display: swap;
+}

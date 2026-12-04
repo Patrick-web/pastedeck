@@ -10,7 +10,7 @@
 
       <!-- Faceplate header: screen-printed maker mark, the event's name on the LCD, setup -->
       <header class="face-head">
-        <span class="print">PASTE·DECK <small>EVT-1</small></span>
+        <span class="print maker">PASTE·DECK <small>EVT-1</small></span>
         <div class="lcd name-lcd">
           <span class="ghost" aria-hidden="true">{{ "█".repeat(28) }}</span>
           <span class="lcd-text">{{ event.name.toUpperCase() }}</span>
@@ -227,13 +227,22 @@ export default defineComponent({
 .screw.bl { left: 14px; bottom: 14px; }
 .screw.br { right: 14px; bottom: 14px; }
 
-/* Screen-printed legends on the faceplate */
+/* Faceplate legends, cut by an engraving machine: Gorton (Routed Gothic), wide. Monoline,
+   so a hairline stroke gives it the width of a real cutter. */
 .print {
-  font-weight: 700;
-  letter-spacing: 0.2em;
+  font-family: "Routed Gothic Wide", sans-serif;
+  -webkit-text-stroke: 0.35px currentColor;
+  letter-spacing: 0.12em;
   font-size: 12px;
   color: #a8afb9;
   text-shadow: 0 -1px 0 rgb(0 0 0 / 0.6);
+}
+/* The maker's mark: screen-printed in a Microgramma-style face, like synth and rack branding. */
+.print.maker {
+  font-family: "Michroma", sans-serif;
+  -webkit-text-stroke: 0;
+  letter-spacing: 0.14em;
+  font-size: 13px;
 }
 .print small {
   font-size: 10px;
@@ -347,8 +356,10 @@ export default defineComponent({
   align-items: center;
   gap: 8px;
   padding: 0 14px;
-  font: 800 12px/1 "Space Grotesk Variable", sans-serif;
-  letter-spacing: 0.14em;
+  /* Gorton (Routed Gothic): the font engraved into real keycaps. */
+  font: 13px/1 "Routed Gothic", sans-serif;
+  -webkit-text-stroke: 0.45px currentColor;
+  letter-spacing: 0.1em;
   /* Engraved into the cap: the cut is darker than the plastic, its top wall in shadow,
      its bottom lip catching the light from above. */
   color: #1b1d21;
@@ -377,7 +388,8 @@ export default defineComponent({
   font-size: 14px;
 }
 kbd {
-  font: 700 10px/1 monospace;
+  font: 10px/1 "Routed Gothic", monospace;
+  -webkit-text-stroke: 0.4px currentColor;
   padding: 2px 4px;
   border: 1px solid currentColor;
   border-radius: 2px;
