@@ -71,7 +71,7 @@
     </section>
 
     <div v-if="showAdd" class="scrim" @click.self="closeAdd">
-      <div class="dialog pd-cut" role="dialog" aria-modal="true" aria-label="Add a device" data-test="add-dialog">
+      <div v-trap-focus class="dialog pd-cut" role="dialog" aria-modal="true" aria-label="Add a device" data-test="add-dialog">
         <MountHoles />
         <button ref="addClose" type="button" class="icon-btn close" aria-label="Close" @click="closeAdd"><PIcon name="x" :size="20" /></button>
         <Pairing :code="code" small />
@@ -80,7 +80,7 @@
 
     <!-- The whole board: a panel on wide screens, a bottom sheet on phones -->
     <div v-if="showBoard" class="scrim board-scrim" @click.self="closeBoard">
-      <section class="board-sheet pd-pads pd-cut" :class="{ 'pd-cut-open-bottom': !expanded }" role="dialog" aria-modal="true" aria-label="The board" data-test="board-panel">
+      <section v-trap-focus class="board-sheet pd-pads pd-cut" :class="{ 'pd-cut-open-bottom': !expanded }" role="dialog" aria-modal="true" aria-label="The board" data-test="board-panel">
         <header class="board-head pd-legend">
           <b>Board</b>
           <button ref="boardClose" type="button" class="icon-btn" aria-label="Close" data-test="board-close" @click="closeBoard"><PIcon name="x" :size="20" /></button>
@@ -93,7 +93,7 @@
       </section>
     </div>
 
-    <div v-if="viewingFile" class="viewer" role="dialog" aria-label="Image viewer" data-test="viewer" @click.self="viewing = null">
+    <div v-if="viewingFile" v-trap-focus class="viewer" role="dialog" aria-label="Image viewer" data-test="viewer" @click.self="viewing = null">
       <div class="viewer-bar">
         <button type="button" class="viewer-btn" aria-label="Close" data-test="viewer-close" @click="viewing = null"><PIcon name="x" :size="22" /></button>
         <span class="viewer-title">{{ viewing?.fromName }} · {{ viewingTime }}</span>
@@ -122,6 +122,7 @@
  * into it (timeline.progress / failOwn).
  */
 import { defineComponent, type PropType } from "vue";
+import { trapFocus } from "../ui/trapFocus";
 import { phraseWords } from "../../shared/phrase";
 import PIcon from "../ui/PIcon.vue";
 import PasteCard from "../ui/PasteCard.vue";
@@ -158,6 +159,7 @@ function toPaste(p: ListedPaste): Paste {
 }
 
 export default defineComponent({
+  directives: { trapFocus },
   components: { BoardMeter, Composer, EmptyBoard, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusToast },
   props: {
     code: { type: String, required: true },
