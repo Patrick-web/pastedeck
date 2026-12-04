@@ -15,3 +15,19 @@ export function formatBytes(bytes: number, decimals = 2): string {
 
 	return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + " " + sizes[i];
 }
+
+/**
+ * The web address to open for a pasted link: adds https:// when there is no
+ * scheme, so "example.com" doesn't become a path on this site. Null for
+ * anything that isn't an http(s) link.
+ */
+export function linkUrl(text: string): string | null {
+	const trimmed = text.trim();
+	if (!isLink(trimmed)) return null;
+	try {
+		const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+		return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+	} catch {
+		return null;
+	}
+}

@@ -11,7 +11,7 @@ Paste Deck is a small web app for sending text, code, images and files between y
 - **Peer to peer:** pastes go straight from device to device over WebRTC. The server only introduces the devices; it never sees what you send. Incoming files show their progress. When two devices can't reach each other directly (strict firewalls, some mobile networks), the connection goes through Cloudflare's TURN relay, still end-to-end encrypted.
 - **Emit** sends the paste to the other devices in your room. It is not saved.
 - **Copy and download** on each paste card.
-- **Link previews** for text pastes that are URLs, fetched from `link-preview.deno.dev`.
+- **Links** open in a new tab; a link pasted without `https://` gets it added.
 - **Filter by type.**
 - **Dark mode and a hue slider** to change the theme. The choice is saved in `localStorage`.
 

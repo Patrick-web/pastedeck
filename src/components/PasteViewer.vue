@@ -39,9 +39,6 @@ export default {
   props: {
     paste: Object,
   },
-  mounted() {
-    console.log(this.paste);
-  },
 };
 </script>
 
