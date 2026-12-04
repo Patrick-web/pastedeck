@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, parseClientMessage } from "./signaling";
+import { MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, parseClientMessage, parseServerMessage } from "./signaling";
 
 const parse = (value: unknown) => parseClientMessage(typeof value === "string" ? value : JSON.stringify(value));
 
@@ -63,5 +63,55 @@ describe("parseClientMessage", () => {
 		const result = parse({ type: "join", name: "a", admin: true });
 
 		expect(result).toEqual({ ok: true, message: { type: "join", name: "a" } });
+	});
+});
+
+describe("parseServerMessage", () => {
+	const ok = (value: unknown) => parseServerMessage(JSON.stringify(value));
+	const paste = { id: "p1", paste_type: "text", text_content: "hi", live_paste: true };
+
+	it("accepts each kind of message the room sends", () => {
+		const messages = [
+			{ type: "welcome", id: "me", peers: [{ id: "a", name: "Phone" }] },
+			{ type: "peer-joined", peer: { id: "b", name: "" } },
+			{ type: "peer-left", id: "b" },
+			{ type: "signal", from: "a", data: { sdp: "v=0" } },
+			{ type: "paste", from: "a", paste },
+			{ type: "error", error: "room-full" },
+		];
+		for (const message of messages) expect(ok(message)).toEqual(message);
+	});
+
+	it("copies only known fields", () => {
+		expect(ok({ type: "peer-left", id: "b", extra: 1 })).toEqual({ type: "peer-left", id: "b" });
+		expect(ok({ type: "paste", from: "a", paste: { ...paste, file_url: "https://evil.example" } })).toEqual({
+			type: "paste",
+			from: "a",
+			paste,
+		});
+	});
+
+	it("returns null for anything else", () => {
+		for (const bad of [
+			"nope",
+			"null",
+			{ type: "welcome", id: "me", peers: "x" },
+			{ type: "welcome", id: "me", peers: [{ id: 1, name: "" }] },
+			{ type: "peer-joined", peer: null },
+			{ type: "paste", from: "a", paste: { ...paste, paste_type: "file" } },
+			{ type: "error", error: "made-up" },
+			{ type: "unknown" },
+		]) {
+			expect(parseServerMessage(typeof bad === "string" ? bad : JSON.stringify(bad))).toBeNull();
+		}
+	});
+
+	it("shortens names the room sends, in case the room is not ours", () => {
+		const long = "n".repeat(500);
+
+		expect(ok({ type: "peer-joined", peer: { id: "b", name: long } })).toEqual({
+			type: "peer-joined",
+			peer: { id: "b", name: "n".repeat(MAX_NAME_LENGTH) },
+		});
 	});
 });

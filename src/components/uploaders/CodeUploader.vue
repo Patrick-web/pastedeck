@@ -18,11 +18,18 @@
   </button>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent, inject } from "vue";
 import { buildTextPaste } from "../../pastes/build";
 import { sendPaste } from "../../pastes/send";
+import type { SendResult } from "../../pastes/types";
+import { PASTE_CHANNEL } from "../../room/channel";
 
-export default {
+export default defineComponent({
+  setup() {
+    // A getter for the current room; returns undefined outside a room.
+    return { channel: inject(PASTE_CHANNEL, () => undefined) };
+  },
   data() {
     return {
       pasteCode: "",
@@ -36,19 +43,19 @@ export default {
         },
         (err) => {
           alert(err);
-        }
+        },
       );
     },
-    /** Sends the code. Returns "sent", "empty" or "not-connected". */
-    async emitCode() {
-      const { paste, error } = buildTextPaste("code", this.pasteCode);
-      if (error) return error;
-      const result = sendPaste(window.socket, paste);
+    /** Sends the code. Returns "sent", or why nothing was sent. */
+    async emitCode(): Promise<SendResult> {
+      const built = buildTextPaste("code", this.pasteCode);
+      if (!built.paste) return built.error;
+      const result = sendPaste(this.channel(), built.paste);
       if (result === "sent") this.pasteCode = "";
       return result;
     },
   },
-};
+});
 </script>
 
 <style lang="scss" scoped></style>

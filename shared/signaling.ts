@@ -85,6 +85,64 @@ export function parseClientMessage(raw: string): ParseResult {
 	}
 }
 
+const ERRORS: ReadonlySet<string> = new Set<SignalingError>([
+	"too-big",
+	"bad-message",
+	"not-joined",
+	"already-joined",
+	"unknown-peer",
+	"rate-limited",
+	"room-full",
+]);
+
+/**
+ * Check a raw WebSocket message from the room. Copies only known fields.
+ * Returns null for anything it doesn't recognise.
+ */
+export function parseServerMessage(raw: string): ServerMessage | null {
+	if (raw.length > MAX_MESSAGE_BYTES * 2) return null;
+	let value: unknown;
+	try {
+		value = JSON.parse(raw);
+	} catch {
+		return null;
+	}
+	if (!isObject(value)) return null;
+
+	switch (value.type) {
+		case "welcome": {
+			if (!isPeerId(value.id) || !Array.isArray(value.peers)) return null;
+			const peers = value.peers.map(readPeer);
+			if (peers.some((peer) => peer === null)) return null;
+			return { type: "welcome", id: value.id, peers: peers as PeerInfo[] };
+		}
+		case "peer-joined": {
+			const peer = readPeer(value.peer);
+			return peer && { type: "peer-joined", peer };
+		}
+		case "peer-left":
+			return isPeerId(value.id) ? { type: "peer-left", id: value.id } : null;
+		case "signal":
+			if (!isPeerId(value.from) || !isObject(value.data)) return null;
+			return { type: "signal", from: value.from, data: value.data };
+		case "paste": {
+			const paste = readTextPaste(value.paste);
+			if (!isPeerId(value.from) || !paste) return null;
+			return { type: "paste", from: value.from, paste };
+		}
+		case "error":
+			if (typeof value.error !== "string" || !ERRORS.has(value.error)) return null;
+			return { type: "error", error: value.error as SignalingError };
+		default:
+			return null;
+	}
+}
+
+function readPeer(value: unknown): PeerInfo | null {
+	if (!isObject(value) || !isPeerId(value.id) || typeof value.name !== "string") return null;
+	return { id: value.id, name: value.name.slice(0, MAX_NAME_LENGTH) };
+}
+
 function readTextPaste(value: unknown): RoomTextPaste | null {
 	if (!isObject(value)) return null;
 	const { id, paste_type, text_content } = value;

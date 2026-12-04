@@ -1,12 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ImageUploader from "./ImageUploader.vue";
 import { MAX_SEND_BYTES } from "../../pastes/limits";
-
-function fakeSocket(connected = true) {
-	const sent = [];
-	return { connected, sent, emit: (event, data) => sent.push(data) };
-}
+import { fakeChannel, withChannel } from "../../test/fakes";
 
 async function pickImages(wrapper, files) {
 	const input = wrapper.find('input[type="file"]');
@@ -28,14 +24,10 @@ beforeEach(() => {
 	URL.revokeObjectURL = (url) => liveUrls.delete(url);
 });
 
-afterEach(() => {
-	delete window.socket;
-});
-
 describe("ImageUploader", () => {
 	it("keeps earlier images when more are picked, and sends them all", async () => {
-		window.socket = fakeSocket();
-		const wrapper = mount(ImageUploader);
+		const channel = fakeChannel();
+		const wrapper = mount(ImageUploader, withChannel(channel));
 		await pickImages(wrapper, [image("A.png"), image("B.png")]);
 		await pickImages(wrapper, [image("C.png")]);
 
@@ -44,13 +36,13 @@ describe("ImageUploader", () => {
 		await wrapper.vm.emitImages();
 		await flushPromises();
 
-		expect(window.socket.sent.map((p) => p.file_name)).toEqual(["A.png", "B.png", "C.png"]);
-		expect(window.socket.sent.every((p) => p.paste_type === "image" && p.file_type === "image/png")).toBe(true);
+		expect(channel.sent.map((p) => p.file_name)).toEqual(["A.png", "B.png", "C.png"]);
+		expect(channel.sent.every((p) => p.paste_type === "image" && p.file_type === "image/png")).toBe(true);
 	});
 
 	it("removes the right image and frees its preview", async () => {
-		window.socket = fakeSocket();
-		const wrapper = mount(ImageUploader);
+		const channel = fakeChannel();
+		const wrapper = mount(ImageUploader, withChannel(channel));
 		await pickImages(wrapper, [image("A.png"), image("B.png"), image("C.png")]);
 
 		await wrapper.findAll("[data-test=remove-image]")[1].trigger("click");
@@ -60,12 +52,12 @@ describe("ImageUploader", () => {
 
 		await wrapper.vm.emitImages();
 		await flushPromises();
-		expect(window.socket.sent.map((p) => p.file_name)).toEqual(["A.png", "C.png"]);
+		expect(channel.sent.map((p) => p.file_name)).toEqual(["A.png", "C.png"]);
 	});
 
 	it("frees all previews after sending", async () => {
-		window.socket = fakeSocket();
-		const wrapper = mount(ImageUploader);
+		const channel = fakeChannel();
+		const wrapper = mount(ImageUploader, withChannel(channel));
 		await pickImages(wrapper, [image("A.png")]);
 
 		await wrapper.vm.emitImages();
@@ -76,8 +68,8 @@ describe("ImageUploader", () => {
 	});
 
 	it("does not send images over the size limit", async () => {
-		window.socket = fakeSocket();
-		const wrapper = mount(ImageUploader);
+		const channel = fakeChannel();
+		const wrapper = mount(ImageUploader, withChannel(channel));
 		const huge = image("huge.png");
 		Object.defineProperty(huge, "size", { value: MAX_SEND_BYTES + 1 });
 		await pickImages(wrapper, [image("ok.png"), huge]);
@@ -85,6 +77,6 @@ describe("ImageUploader", () => {
 		await wrapper.vm.emitImages();
 		await flushPromises();
 
-		expect(window.socket.sent.map((p) => p.file_name)).toEqual(["ok.png"]);
+		expect(channel.sent.map((p) => p.file_name)).toEqual(["ok.png"]);
 	});
 });
