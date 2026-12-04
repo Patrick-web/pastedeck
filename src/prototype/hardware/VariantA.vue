@@ -707,7 +707,6 @@ kbd {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  overflow: hidden auto;
   border-radius: 5px;
   --print: var(--panel-print);
   --lip: var(--panel-lip);
@@ -1091,10 +1090,25 @@ kbd {
 .module.raised,
 .deck.raised {
   --r-h: 0px;
-  box-shadow:
-    0 -1px 0 1px rgb(0 0 0 / 0.7),
-    0 0 0 1px rgb(0 0 0 / 0.6),
-    0 2px 0 1px rgb(255 255 255 / 0.09);
+  box-shadow: none;
+}
+/* The gap: a ring just outside the panel that changes along its way round. Along the top we
+   look into shadow; down the sides it fades; along the bottom we see the pocket's lower wall,
+   which faces the light, so it's lighter than the plate. */
+.module.raised::after,
+.deck.raised::after {
+  inset: -2px -1.5px -2px;
+  transform: none;
+  border-radius: 6px;
+  background: linear-gradient(
+    180deg,
+    rgb(0 0 0 / 0.8) 0,
+    rgb(0 0 0 / 0.5) 8px,
+    rgb(0 0 0 / 0.32) 40%,
+    rgb(0 0 0 / 0.22) calc(100% - 10px),
+    rgb(190 196 206 / 0.3) calc(100% - 2px),
+    rgb(225 230 238 / 0.42) 100%
+  );
 }
 .module.raised::before,
 .deck.raised::before {
