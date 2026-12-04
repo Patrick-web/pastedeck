@@ -40,6 +40,12 @@ export class EventRoom extends DurableObject<Env> {
 	override async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		if (request.method === "POST" && url.pathname === "/create") return this.create(request);
+		// Only reachable through the Worker's admin route, which checks ADMIN_TOKEN.
+		if (request.method === "POST" && url.pathname === "/takedown") {
+			if (!this.store().getMeta()) return new Response("Unknown event", { status: 404 });
+			await expireEvent(this.connections(), this.store(), Date.now());
+			return new Response("Deleted");
+		}
 		const files = FILES_PATH.exec(url.pathname);
 		if (files) return this.files(request, files);
 		// WebSockets only on the route the Worker checks for origin and rate limit.

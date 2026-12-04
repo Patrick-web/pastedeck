@@ -20,7 +20,7 @@
       </button>
       <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
         <EventBar v-if="event" :link="event.link" :origin="origin" :state="event.session.state" @leave="leaveRoom"
-          @end="event.session.end()" @delete="event.session.deleteEvent()" />
+          :reportEmail="reportEmail" @end="event.session.end()" @delete="event.session.deleteEvent()" />
         <EventFiles v-if="event" :files="event.session.files" @download="(id: string) => event?.session.download(id)" />
         <RoomBar v-else-if="session && roomCode" :code="roomCode" :room="session.state.room"
           :connected="session.state.connected" :name="deviceName" @leave="leaveRoom" />
@@ -54,6 +54,8 @@ import RoomBar from "./components/room/RoomBar.vue";
 import IncomingTransfers from "./components/room/IncomingTransfers.vue";
 import EventBar from "./components/event/EventBar.vue";
 import EventFiles from "./components/event/EventFiles.vue";
+import { loadPublicConfig } from "./events/config";
+import { turnstileToken } from "./events/turnstile";
 import { createEventSession, type EventSession } from "./events/session";
 import { createEvent } from "./events/create";
 import { eventFromHash, eventLink, eventSocketUrl, type EventLink } from "./events/links";
@@ -97,6 +99,8 @@ export default defineComponent({
       event: null as { link: EventLink; session: EventSession } | null,
       hosting: false,
       hostError: "",
+      /** Where event reports go (from the Worker's public config). */
+      reportEmail: null as string | null,
       origin: location.origin,
       /** Files on their way from other devices. */
       incoming: [] as Progress[],
@@ -135,7 +139,15 @@ export default defineComponent({
     async hostEvent() {
       this.hosting = true;
       this.hostError = "";
-      const link = await createEvent();
+      // The server asks for a bot check when it has a Turnstile site key.
+      const { turnstileSiteKey } = await loadPublicConfig();
+      const token = turnstileSiteKey ? await turnstileToken(turnstileSiteKey) : null;
+      if (turnstileSiteKey && !token) {
+        this.hosting = false;
+        this.hostError = "The bot check didn't pass. Try again.";
+        return;
+      }
+      const link = await createEvent(undefined, token ?? undefined);
       this.hosting = false;
       if (!link) {
         this.hostError = "Couldn't create the event. Try again in a minute.";
@@ -161,6 +173,7 @@ export default defineComponent({
         onPaste: (paste) => this.pasteList.add(paste),
       });
       this.event = { link, session: markRaw(session) };
+      if (this.reportEmail === null) void loadPublicConfig().then(({ reportEmail }) => (this.reportEmail = reportEmail));
       return true;
     },
     /** Open the room or event named in the link, or close the current one if there is none. */

@@ -27,9 +27,18 @@
 	// Event files, encrypted in the host's browser (event mode). Keys: events/<eventId>/<fileId>.
 	"r2_buckets": [{ "binding": "EVENT_FILES", "bucket_name": "pastedeck-events" }],
 	// At most 30 room connections per minute from one IP address (worker/http.ts).
-	"ratelimits": [{ "name": "ROOM_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
+	// At most 3 new events per minute from one IP address (the binding only counts per 10 or 60 s). Turnstile is the main gate.
+	"ratelimits": [
+		{ "name": "ROOM_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+		{ "name": "EVENT_LIMITER", "namespace_id": "1002", "simple": { "limit": 3, "period": 60 } }
+	],
 	"vars": {
 		// Other pages allowed to open a room, besides the ones this Worker serves itself.
-		"ALLOWED_ORIGINS": "http://localhost:5173"
+		"ALLOWED_ORIGINS": "http://localhost:5173",
+		// Turnstile site key (public). The secret is TURNSTILE_SECRET (wrangler secret put); without it,
+		// events can only be created on localhost. ADMIN_TOKEN (secret) enables the takedown endpoint.
+		"TURNSTILE_SITE_KEY": "",
+		// Where "Report this event" emails go. Empty hides the report link.
+		"REPORT_EMAIL": ""
 	}
 }

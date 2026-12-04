@@ -19,11 +19,44 @@ export interface RoomRouterEnv {
 	/** One EventRoom Durable Object per event id (event mode). */
 	EVENTS: DurableNamespace;
 	ASSETS: { fetch(request: Request): Promise<Response> };
+	/** Cloudflare rate limiter for creating events, keyed by IP address. Optional. */
+	EVENT_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+	/** Turnstile secret (wrangler secret). Without it, events can only be created on localhost. */
+	TURNSTILE_SECRET?: string;
+	/** Turnstile site key, public; the app needs it to show the check. */
+	TURNSTILE_SITE_KEY?: string;
+	/** Where "Report this event" emails go. */
+	REPORT_EMAIL?: string;
+	/** Bearer token for the takedown endpoint (wrangler secret). Without it, there is no takedown endpoint. */
+	ADMIN_TOKEN?: string;
 }
+
+export interface RouterDeps {
+	/** Ask Cloudflare whether a Turnstile token is real. */
+	verifyTurnstile(token: string, secret: string, ip: string): Promise<boolean>;
+}
+
+const defaultDeps: RouterDeps = {
+	async verifyTurnstile(token, secret, ip) {
+		const form = new FormData();
+		form.set("secret", secret);
+		form.set("response", token);
+		form.set("remoteip", ip);
+		try {
+			const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form });
+			const result = (await response.json()) as { success?: unknown };
+			return result.success === true;
+		} catch {
+			return false;
+		}
+	},
+};
 
 const ROOM_PATH = /^\/ws\/([^/]+)$/;
 const EVENT_PATH = /^\/ws\/event\/([^/]+)$/;
 const HOST_HASH = /^[0-9a-f]{64}$/;
+const TAKEDOWN_PATH = /^\/api\/admin\/events\/([^/]+)\/delete$/;
+const LOCALHOST = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Event file routes, handled by the event's Durable Object. Only these method/path pairs are forwarded. */
 const FILE_ID = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const EVENT_FILE_ROUTES: ReadonlyArray<[string, RegExp]> = [
@@ -41,7 +74,7 @@ const EVENT_FILE_ROUTES: ReadonlyArray<[string, RegExp]> = [
  * - `/ws/<room-code>` opens a WebSocket to that room's Durable Object;
  * - everything else is the app's static files.
  */
-export async function handleRequest(request: Request, env: RoomRouterEnv): Promise<Response> {
+export async function handleRequest(request: Request, env: RoomRouterEnv, deps: RouterDeps = defaultDeps): Promise<Response> {
 	const url = new URL(request.url);
 	const isApi = url.pathname.startsWith("/api/");
 	if (!isApi && !url.pathname.startsWith("/ws/")) return env.ASSETS.fetch(request);
@@ -52,9 +85,13 @@ export async function handleRequest(request: Request, env: RoomRouterEnv): Promi
 	const originOk = origin !== null && (origin === url.origin || allowedOrigins(env).has(origin));
 
 	if (isApi) {
+		if (url.pathname === "/api/config" && request.method === "GET") return publicConfig(env);
+		// Admins use this from a terminal, so it has no Origin; the token is the check.
+		const takedownId = TAKEDOWN_PATH.exec(url.pathname)?.[1];
+		if (takedownId !== undefined && request.method === "POST") return takedown(request, env, takedownId);
 		// Downloads are plain GETs, which pages don't send an Origin with; the files are encrypted anyway.
 		if (!originOk && request.method !== "GET") return new Response("Forbidden", { status: 403 });
-		if (url.pathname === "/api/events") return originOk ? createEvent(request, env) : new Response("Forbidden", { status: 403 });
+		if (url.pathname === "/api/events") return originOk ? createEvent(request, env, deps) : new Response("Forbidden", { status: 403 });
 		for (const [method, route] of EVENT_FILE_ROUTES) {
 			const eventId = request.method === method ? route.exec(url.pathname)?.[1] : undefined;
 			if (eventId === undefined) continue;
@@ -93,8 +130,15 @@ export async function handleRequest(request: Request, env: RoomRouterEnv): Promi
  * POST /api/events {hostHash}: make a new event and return its id. The
  * browser keeps the key and the host token; the event only gets the token's hash.
  */
-async function createEvent(request: Request, env: RoomRouterEnv): Promise<Response> {
+async function createEvent(request: Request, env: RoomRouterEnv, deps: RouterDeps): Promise<Response> {
 	if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+	// Without a Turnstile secret, refuse rather than let bots in, except when developing locally.
+	const local = LOCALHOST.has(new URL(request.url).hostname);
+	if (!env.TURNSTILE_SECRET && !local) return new Response("Creating events isn't set up here", { status: 503 });
+	const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+	if (env.EVENT_LIMITER && !(await env.EVENT_LIMITER.limit({ key: ip })).success) {
+		return new Response("Too many events. Try again in a minute.", { status: 429 });
+	}
 	let body: unknown;
 	try {
 		body = await request.json();
@@ -103,6 +147,11 @@ async function createEvent(request: Request, env: RoomRouterEnv): Promise<Respon
 	}
 	const hostHash = typeof body === "object" && body !== null ? (body as Record<string, unknown>).hostHash : undefined;
 	if (typeof hostHash !== "string" || !HOST_HASH.test(hostHash)) return new Response("Bad request", { status: 400 });
+	if (env.TURNSTILE_SECRET) {
+		const token = (body as Record<string, unknown>).turnstileToken;
+		if (typeof token !== "string" || !token || token.length > 2048) return new Response("Bot check failed", { status: 403 });
+		if (!(await deps.verifyTurnstile(token, env.TURNSTILE_SECRET, ip))) return new Response("Bot check failed", { status: 403 });
+	}
 
 	const eventId = newEventId();
 	const event = env.EVENTS.get(env.EVENTS.idFromName(eventId) as never);
@@ -111,6 +160,34 @@ async function createEvent(request: Request, env: RoomRouterEnv): Promise<Respon
 	);
 	if (created.status !== 201) return new Response("Could not create the event", { status: 500 });
 	return Response.json({ eventId }, { status: 201 });
+}
+
+/** GET /api/config: public settings the app needs. Never secrets. */
+function publicConfig(env: RoomRouterEnv): Response {
+	return Response.json(
+		{ reportEmail: env.REPORT_EMAIL || null, turnstileSiteKey: env.TURNSTILE_SITE_KEY || null },
+		{ headers: { "Cache-Control": "no-store" } },
+	);
+}
+
+/** POST /api/admin/events/<id>/delete with the admin token: delete an event now (abuse reports). */
+async function takedown(request: Request, env: RoomRouterEnv, eventId: string): Promise<Response> {
+	if (!env.ADMIN_TOKEN) return new Response("Not found", { status: 404 });
+	const given = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
+	if (!(await sameSecret(given, env.ADMIN_TOKEN))) return new Response("Forbidden", { status: 403 });
+	if (!isEventId(eventId)) return new Response("Unknown event", { status: 400 });
+	const event = env.EVENTS.get(env.EVENTS.idFromName(eventId) as never);
+	const done = await event.fetch(new Request("https://event.internal/takedown", { method: "POST" }));
+	return new Response(done.ok ? "Deleted" : "Unknown event", { status: done.ok ? 200 : 404 });
+}
+
+/** Compare secrets without leaking, through timing, how much of a guess was right. */
+async function sameSecret(a: string, b: string): Promise<boolean> {
+	const digest = async (text: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+	const [x, y] = await Promise.all([digest(a), digest(b)]);
+	let diff = 0;
+	for (let i = 0; i < x.length; i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+	return diff === 0;
 }
 
 function allowedOrigins(env: RoomRouterEnv): Set<string> {

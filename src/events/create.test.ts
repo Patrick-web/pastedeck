@@ -18,6 +18,14 @@ describe("createEvent", () => {
 		expect(String(init?.body)).not.toContain(link?.key);
 	});
 
+	it("sends the bot check's token when there is one", async () => {
+		const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => Response.json({ eventId: newEventId() }, { status: 201 }));
+
+		await createEvent(fetch, "turnstile-token");
+
+		expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({ turnstileToken: "turnstile-token" });
+	});
+
 	it("is null when the server refuses or answers nonsense", async () => {
 		expect(await createEvent(async () => new Response("no", { status: 429 }))).toBeNull();
 		expect(await createEvent(async () => Response.json({ eventId: "../etc" }, { status: 201 }))).toBeNull();

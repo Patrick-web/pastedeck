@@ -47,4 +47,9 @@ describe("RoomPicker", () => {
 		expect(joined(wrapper)).toEqual([]);
 		expect(wrapper.find("[data-test=room-code-error]").text()).toMatch(/four words/i);
 	});
+
+	it("links the acceptable-use rules next to hosting an event", () => {
+		const link = mount(RoomPicker).find("[data-test=acceptable-use]");
+		expect(link.attributes("href")).toBe("/acceptable-use.html");
+	});
 });

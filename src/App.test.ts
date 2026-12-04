@@ -172,6 +172,17 @@ describe("App", () => {
 			expect(wrapper.find("[data-test=room-code]").exists()).toBe(false);
 		});
 
+		it("shows attendees the report link when the server has a report address", async () => {
+			vi.stubGlobal("fetch", vi.fn(async () => Response.json({ reportEmail: "reports@pastedeck.example", turnstileSiteKey: null })));
+			history.replaceState(null, "", `/#event=${eventId}.${key}`);
+			const wrapper = mountApp();
+			await flushPromises();
+			lastSocket().emit("open");
+			lastSocket().receive({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+
+			await vi.waitFor(() => expect(wrapper.find("[data-test=report-event]").exists()).toBe(true));
+		});
+
 		it("creates an event and opens it as host", async () => {
 			const fetch = vi.fn(async () => Response.json({ eventId }, { status: 201 }));
 			vi.stubGlobal("fetch", fetch);
@@ -185,6 +196,26 @@ describe("App", () => {
 			lastSocket().emit("open");
 			const hostToken = location.hash.split(".")[2];
 			expect(lastSocket().sent).toEqual([{ type: "join", hostToken }]);
+		});
+
+		it("runs the bot check before creating an event, when the server asks for one", async () => {
+			const fetch = vi.fn(async (url: string) =>
+				url === "/api/config"
+					? Response.json({ reportEmail: null, turnstileSiteKey: "site-key" })
+					: Response.json({ eventId }, { status: 201 }),
+			);
+			vi.stubGlobal("fetch", fetch);
+			vi.stubGlobal("turnstile", {
+				render: (_: HTMLElement, o: { callback(t: string): void }) => (queueMicrotask(() => o.callback("human")), "w"),
+				remove: () => {},
+			});
+			const wrapper = mountApp();
+
+			await wrapper.find("[data-test=host-event]").trigger("click");
+			await vi.waitFor(() => expect(location.hash).toMatch(/^#event=/));
+
+			const create = fetch.mock.calls.find(([url]) => url === "/api/events") as unknown as [string, RequestInit];
+			expect(JSON.parse(String(create[1].body))).toMatchObject({ turnstileToken: "human" });
 		});
 
 		it("says so when the event can't be created", async () => {

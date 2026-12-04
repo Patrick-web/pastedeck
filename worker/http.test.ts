@@ -4,7 +4,8 @@ import { handleRequest, type RoomRouterEnv } from "./http";
 
 const CODE = "abandon-ability-able-about";
 
-function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173", limit = Infinity) {
+function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173", limit = Infinity, eventLimit = Infinity) {
+	const eventLimiterKeys: string[] = [];
 	const roomsAsked: string[] = [];
 	const limiterKeys: string[] = [];
 	const eventsAsked: { id: string; method: string; path: string; body: string; upgrade: string | null }[] = [];
@@ -41,8 +42,18 @@ function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173", li
 			}),
 		},
 		ASSETS: { fetch: async () => new Response("static asset") },
+		EVENT_LIMITER: {
+			limit: async ({ key }) => {
+				eventLimiterKeys.push(key);
+				return { success: eventLimiterKeys.filter((k) => k === key).length <= eventLimit };
+			},
+		},
+		TURNSTILE_SECRET: "turnstile-secret",
+		TURNSTILE_SITE_KEY: "site-key",
+		REPORT_EMAIL: "reports@pastedeck.example",
+		ADMIN_TOKEN: "admin-token-that-is-long-enough-123",
 	};
-	return { env, roomsAsked, limiterKeys, eventsAsked };
+	return { env, roomsAsked, limiterKeys, eventsAsked, eventLimiterKeys };
 }
 
 function wsRequest(path: string, headers: Record<string, string> = {}) {
@@ -151,12 +162,22 @@ describe("handleRequest", () => {
 });
 
 const HOST_HASH = "a".repeat(64);
+/** Turnstile check stand-in: only the token "human" passes. */
+const turnstile = {
+	asked: [] as { token: string; secret: string; ip: string }[],
+	async verify(token: string, secret: string, ip: string) {
+		turnstile.asked.push({ token, secret, ip });
+		return token === "human";
+	},
+};
+const deps = { verifyTurnstile: (token: string, secret: string, ip: string) => turnstile.verify(token, secret, ip) };
 
-function createRequest(body: unknown, headers: Record<string, string> = {}) {
-	return new Request("https://pastedeck.example/api/events", {
+function createRequest(body: unknown, headers: Record<string, string> = {}, base = "https://pastedeck.example") {
+	const withToken = typeof body === "object" && body !== null ? { turnstileToken: "human", ...body } : body;
+	return new Request(`${base}/api/events`, {
 		method: "POST",
 		headers: { Origin: "https://pastedeck.example", "Content-Type": "application/json", ...headers },
-		body: JSON.stringify(body),
+		body: JSON.stringify(withToken),
 	});
 }
 
@@ -164,7 +185,7 @@ describe("creating an event", () => {
 	it("makes a new event id and gives the event only the host token's hash", async () => {
 		const { env, eventsAsked } = fakeEnv();
 
-		const response = await handleRequest(createRequest({ hostHash: HOST_HASH }), env);
+		const response = await handleRequest(createRequest({ hostHash: HOST_HASH }), env, deps);
 
 		expect(response.status).toBe(201);
 		const { eventId } = (await response.json()) as { eventId: string };
@@ -177,11 +198,46 @@ describe("creating an event", () => {
 	it("refuses other sites, other methods and bad bodies", async () => {
 		const { env, eventsAsked } = fakeEnv();
 
-		expect((await handleRequest(createRequest({ hostHash: HOST_HASH }, { Origin: "https://evil.example" }), env)).status).toBe(403);
+		expect((await handleRequest(createRequest({ hostHash: HOST_HASH }, { Origin: "https://evil.example" }), env, deps)).status).toBe(403);
 		expect((await handleRequest(new Request("https://pastedeck.example/api/events", { headers: { Origin: "https://pastedeck.example" } }), env)).status).toBe(405);
-		expect((await handleRequest(createRequest({ hostHash: "short" }), env)).status).toBe(400);
-		expect((await handleRequest(createRequest("nope"), env)).status).toBe(400);
+		expect((await handleRequest(createRequest({ hostHash: "short" }), env, deps)).status).toBe(400);
+		expect((await handleRequest(createRequest("nope"), env, deps)).status).toBe(400);
 		expect(eventsAsked).toEqual([]);
+	});
+
+	it("needs a Turnstile token that Cloudflare confirms", async () => {
+		const { env, eventsAsked } = fakeEnv();
+		turnstile.asked = [];
+
+		const bot = await handleRequest(createRequest({ hostHash: HOST_HASH, turnstileToken: "bot" }, { "CF-Connecting-IP": "9.9.9.9" }), env, deps);
+		const missing = await handleRequest(createRequest({ hostHash: HOST_HASH, turnstileToken: undefined }), env, deps);
+
+		expect(bot.status).toBe(403);
+		expect(missing.status).toBe(403);
+		expect(turnstile.asked).toEqual([{ token: "bot", secret: "turnstile-secret", ip: "9.9.9.9" }]);
+		expect(eventsAsked).toEqual([]);
+	});
+
+	it("refuses to create events when Turnstile isn't set up, except on localhost", async () => {
+		const { env } = fakeEnv("http://localhost:8787");
+		delete env.TURNSTILE_SECRET;
+
+		expect((await handleRequest(createRequest({ hostHash: HOST_HASH }), env, deps)).status).toBe(503);
+		const local = createRequest({ hostHash: HOST_HASH, turnstileToken: "anything" }, { Origin: "http://localhost:8787" }, "http://localhost:8787");
+		expect((await handleRequest(local, env, deps)).status).toBe(201);
+	});
+
+	it("limits how many events one IP address can create, before asking Turnstile", async () => {
+		const { env, eventLimiterKeys } = fakeEnv(undefined, Infinity, 2);
+		turnstile.asked = [];
+		const from = (ip: string) => createRequest({ hostHash: HOST_HASH }, { "CF-Connecting-IP": ip });
+
+		const statuses = [];
+		for (const ip of ["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]) statuses.push((await handleRequest(from(ip), env, deps)).status);
+
+		expect(statuses).toEqual([201, 201, 429, 201]);
+		expect(eventLimiterKeys).toEqual(["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]);
+		expect(turnstile.asked).toHaveLength(3);
 	});
 
 	it("answers 404 for API paths it doesn't know", async () => {
@@ -265,6 +321,58 @@ describe("event files", () => {
 
 		expect((await handleRequest(upload(`/api/events/${id}/files/${fileId}/parts/1`), env)).status).toBe(403);
 		expect((await handleRequest(upload(`/api/events/nope/files/${fileId}/parts/1`, "https://pastedeck.example"), env)).status).toBe(400);
+		expect(eventsAsked).toEqual([]);
+	});
+});
+
+describe("public config", () => {
+	it("gives the app the report address and the Turnstile site key, no secrets", async () => {
+		const { env } = fakeEnv();
+
+		const response = await handleRequest(new Request("https://pastedeck.example/api/config"), env);
+
+		expect(await response.json()).toEqual({ reportEmail: "reports@pastedeck.example", turnstileSiteKey: "site-key" });
+		// Not cached: a changed setting (say, a new Turnstile key) must apply at once.
+		expect(response.headers.get("Cache-Control")).toBe("no-store");
+	});
+
+	it("gives nulls for what isn't configured", async () => {
+		const { env } = fakeEnv();
+		delete env.REPORT_EMAIL;
+		delete env.TURNSTILE_SITE_KEY;
+
+		expect(await (await handleRequest(new Request("https://pastedeck.example/api/config"), env)).json()).toEqual({
+			reportEmail: null,
+			turnstileSiteKey: null,
+		});
+	});
+});
+
+describe("admin takedown", () => {
+	const id = newEventId();
+	const takedown = (token: string | null, eventId = id) =>
+		new Request(`https://pastedeck.example/api/admin/events/${eventId}/delete`, {
+			method: "POST",
+			headers: token ? { Authorization: `Bearer ${token}` } : {},
+		});
+
+	it("deletes the event with the admin token, from anywhere (no Origin needed)", async () => {
+		const { env, eventsAsked } = fakeEnv();
+
+		const response = await handleRequest(takedown("admin-token-that-is-long-enough-123"), env);
+
+		expect(response.status).toBe(200);
+		expect(eventsAsked).toEqual([{ id, method: "POST", path: "/takedown", body: "", upgrade: null }]);
+	});
+
+	it("refuses a wrong or missing token and bad ids, and doesn't exist without ADMIN_TOKEN", async () => {
+		const { env, eventsAsked } = fakeEnv();
+
+		expect((await handleRequest(takedown("wrong"), env)).status).toBe(403);
+		expect((await handleRequest(takedown(null), env)).status).toBe(403);
+		expect((await handleRequest(takedown("admin-token-that-is-long-enough-123", "nope"), env)).status).toBe(400);
+		delete env.ADMIN_TOKEN;
+		expect((await handleRequest(takedown("admin-token-that-is-long-enough-123"), env)).status).toBe(404);
 		expect(eventsAsked).toEqual([]);
 	});
 });
