@@ -10,7 +10,7 @@ Paste Deck is a Vue 3 + Vite single-page app for sending text, code, images and 
 
 **Event mode** (roadmap step 9, §7) is the one deliberate exception: one host, many attendees, and the server keeps only data **encrypted in the host's browser**, deleted on a timer. It is built but not deployed yet (§7.7 lists what's needed).
 
-**Hosting:** the Worker `pastedeck` at https://pastedeck.justpatrick.workers.dev, deployed with `bun run deploy`. The old Cloudflare Pages project still builds `main`, but `scripts/pagesRedirect.ts` (only when `CF_PAGES` is set) turns that build into a redirect from `pastedeck.pages.dev` to the Worker. The old Deno relay and Supabase project no longer exist.
+**Hosting:** the main address is https://pastedeck.pages.dev. The Cloudflare Pages project `pastedeck` builds `main` (`npm run build`, `dist/`) and serves the app; its Functions (`functions/ws`, `functions/api`, `scripts/pagesForward.ts`) pass `/ws/*` and `/api/*` unchanged to the Worker through the service binding `PASTEDECK` (set on the Pages project), so the Worker's origin and rate-limit checks work as for its own pages. The Worker `pastedeck` (rooms, events, API) is deployed with `bun run deploy` and also serves the app at https://pastedeck.justpatrick.workers.dev. Deploy the Worker before merging changes that both sides need, since merging rebuilds Pages. The Turnstile widget lists both hosts. The old Deno relay and Supabase project no longer exist.
 
 ## Commands
 

@@ -57,7 +57,7 @@ bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
 
 ### Deploying
 
-`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). Event mode also needs the secrets `TURNSTILE_SECRET`, `ADMIN_TOKEN` and `REPORT_EMAIL`, and the var `TURNSTILE_SITE_KEY`. Stored event files also need R2 (the bucket `pastedeck-events` and the `r2_buckets` binding in `wrangler.jsonc`); without it, files are shared live only. The checklist is in [docs/code-review.md §7.7](docs/code-review.md). The Cloudflare Pages project `pastedeck` still builds `main`, but only to redirect `pastedeck.pages.dev` to the Worker (`scripts/pagesRedirect.ts`, active when `CF_PAGES` is set).
+`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). Event mode also needs the secrets `TURNSTILE_SECRET`, `ADMIN_TOKEN` and `REPORT_EMAIL`, and the var `TURNSTILE_SITE_KEY`. Stored event files also need R2 (the bucket `pastedeck-events` and the `r2_buckets` binding in `wrangler.jsonc`); without it, files are shared live only. The checklist is in [docs/code-review.md §7.7](docs/code-review.md). The main address is `pastedeck.pages.dev`: the Cloudflare Pages project `pastedeck` builds `main` and serves the app, and its Functions (`functions/`) pass `/ws/*` and `/api/*` to the Worker through the service binding `PASTEDECK` set on the Pages project. The Worker also serves the app at its `workers.dev` address.
 
 ### Rooms in development
 
