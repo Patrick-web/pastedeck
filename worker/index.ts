@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import type { ServerMessage } from "../shared/signaling";
+import { deviceIdFor } from "../shared/deviceId";
+import { parseClientMessage, type ServerMessage } from "../shared/signaling";
 import { handleRequest } from "./http";
 
 export { EventRoom } from "./event";
@@ -48,12 +49,13 @@ export class Room extends DurableObject<Env> {
 		const room = this.connections();
 		const sender = room.find((conn) => conn.ws === ws);
 		if (!sender) return;
+		const deviceId = await joiningDeviceId(message, this.ctx.id.toString());
 		// Only fetch (or read cached) TURN credentials for a join the room will accept.
-		const iceServers = acceptsJoin(sender, message, room, Date.now()) ? await this.iceServers() : null;
+		const iceServers = acceptsJoin(sender, message, room, Date.now(), deviceId) ? await this.iceServers() : null;
 		// Read the room again: others may have joined or left while we waited.
 		const current = this.connections();
 		const self = current.find((conn) => conn.ws === ws);
-		if (self) onMessage(self, message, current, Date.now(), iceServers);
+		if (self) onMessage(self, message, current, Date.now(), { iceServers, deviceId });
 	}
 
 	/** STUN/TURN servers for this room, with TURN credentials cached in the room's storage. */
@@ -92,16 +94,28 @@ export class Room extends DurableObject<Env> {
 	}
 }
 
+/** For a join with a device key: the device's id in this room. */
+async function joiningDeviceId(raw: string, room: string): Promise<string | undefined> {
+	const parsed = parseClientMessage(raw);
+	if (!parsed.ok || parsed.message.type !== "join" || parsed.message.device === undefined) return undefined;
+	return deviceIdFor(parsed.message.device, room);
+}
+
 function toConnection(ws: WebSocket): SocketConnection {
-	const attachment = ws.deserializeAttachment() as Attachment;
+	const read = () => ws.deserializeAttachment() as Attachment;
 	return {
 		ws,
-		peerId: attachment.peerId,
+		get peerId() {
+			return read().peerId;
+		},
+		set peerId(peerId: string) {
+			ws.serializeAttachment({ ...read(), peerId } satisfies Attachment);
+		},
 		get state() {
-			return (ws.deserializeAttachment() as Attachment).state;
+			return read().state;
 		},
 		set state(state: ConnectionState) {
-			ws.serializeAttachment({ peerId: attachment.peerId, state } satisfies Attachment);
+			ws.serializeAttachment({ ...read(), state } satisfies Attachment);
 		},
 		send(message: ServerMessage) {
 			try {

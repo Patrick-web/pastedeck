@@ -1,17 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoomConnection } from "./connection";
 import { FakeSocket } from "../test/roomSocket";
-import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
+import { CLOSE_NOT_ALLOWED, CLOSE_REPLACED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
 
 const URL_ = "ws://localhost/ws/abandon-ability-able-about";
 
+const KEY_1 = "1".repeat(43);
+const KEY_2 = "2".repeat(43);
+
 function setup() {
 	const sockets: FakeSocket[] = [];
+	const keys = [KEY_1, KEY_2];
+	const device = { key: () => keys[0] ?? "", renew: () => void keys.shift() };
 	const signals: Array<{ from: string; data: unknown }> = [];
 	const peerUpdates: Array<{ selfId: string | null; peers: string[] }> = [];
 	const room = createRoomConnection({
 		url: URL_,
 		name: "Laptop",
+		device,
 		openSocket: (url) => {
 			const socket = new FakeSocket(url);
 			sockets.push(socket);
@@ -52,7 +58,31 @@ describe("joining", () => {
 
 		current().open();
 
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop" }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
+	});
+
+	it("when another tab takes over its identity, comes back at once as a new device", () => {
+		const { room, sockets, current } = joined();
+
+		current().drop(CLOSE_REPLACED);
+
+		expect(room.state.status).toBe("connecting");
+		expect(sockets).toHaveLength(2);
+		current().open();
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_2 }]);
+	});
+
+	it("starts over with a device that comes back on a new connection", () => {
+		const { current, peerUpdates } = joined([{ id: "a", name: "Phone" }]);
+		peerUpdates.length = 0;
+
+		current().receive({ type: "peer-joined", peer: { id: "a", name: "Phone" } });
+
+		// Gone, then back: so this device drops its old direct link to it and makes a new one.
+		expect(peerUpdates).toEqual([
+			{ selfId: "me", peers: [] },
+			{ selfId: "me", peers: ["a"] },
+		]);
 	});
 
 	it("is connected once the room welcomes it, and lists the peers", () => {
@@ -96,7 +126,7 @@ describe("signals", () => {
 
 		room.sendSignal("a", {});
 
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop" }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
 	});
 
 	it("hands on signals from other devices", () => {
@@ -138,7 +168,7 @@ describe("reconnecting", () => {
 		expect(sockets).toHaveLength(2);
 
 		current().open();
-		expect(current().sent).toEqual([{ type: "join", name: "Laptop" }]);
+		expect(current().sent).toEqual([{ type: "join", name: "Laptop", device: KEY_1 }]);
 	});
 
 	it("waits longer after each failed attempt", () => {

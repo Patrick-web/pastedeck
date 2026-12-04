@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CLOSE_REPLACED } from "../shared/closeCodes";
 import type { ServerMessage } from "../shared/signaling";
 import {
 	acceptsJoin,
@@ -117,6 +118,70 @@ describe("joining", () => {
 	});
 });
 
+describe("device identity", () => {
+	/** Join `conn` as the device whose key gives `deviceId`. */
+	function joinAs(conn: TestConnection, room: TestConnection[], deviceId: string) {
+		onMessage(conn, JSON.stringify({ type: "join", name: "phone", device: "k".repeat(43) }), room, 0, { deviceId });
+	}
+
+	it("joins under the id worked out from the device's key", () => {
+		const room = roomWith("a");
+		const phone = connection("temporary");
+		room.push(phone);
+
+		joinAs(phone, room, "phone-id");
+
+		expect(phone.peerId).toBe("phone-id");
+		expect(phone.inbox).toEqual([{ type: "welcome", id: "phone-id", peers: [{ id: "a", name: "a" }] }]);
+		expect(peer(room, "a").inbox).toEqual([{ type: "peer-joined", peer: { id: "phone-id", name: "phone" } }]);
+	});
+
+	it("replaces the device's old connection when it comes back, without telling the others it left", () => {
+		const room = roomWith("a");
+		const before = connection("t1");
+		room.push(before);
+		joinAs(before, room, "phone-id");
+		peer(room, "a").inbox.length = 0;
+
+		const after = connection("t2");
+		room.push(after);
+		joinAs(after, room, "phone-id");
+
+		expect(before.closed?.code).toBe(CLOSE_REPLACED);
+		expect(after.inbox).toEqual([{ type: "welcome", id: "phone-id", peers: [{ id: "a", name: "a" }] }]);
+		expect(peer(room, "a").inbox).toEqual([{ type: "peer-joined", peer: { id: "phone-id", name: "phone" } }]);
+
+		// The old socket closing later says nothing: the device is still here.
+		onClose(before, room.filter((c) => c !== before));
+		expect(peer(room, "a").inbox).toHaveLength(1);
+	});
+
+	it("lets a device back into a full room in place of its old connection", () => {
+		const room = roomWith(...Array.from({ length: MAX_PEERS - 1 }, (_, i) => `p${i}`));
+		const before = connection("t1");
+		room.push(before);
+		joinAs(before, room, "phone-id");
+
+		const after = connection("t2");
+		room.push(after);
+		const raw = JSON.stringify({ type: "join", name: "phone", device: "k".repeat(43) });
+		expect(acceptsJoin(after, raw, room, 0, "phone-id")).toBe(true);
+		joinAs(after, room, "phone-id");
+
+		expect(after.inbox[0]).toMatchObject({ type: "welcome", id: "phone-id" });
+	});
+
+	it("keeps the random id for a device that sends no key", () => {
+		const room: TestConnection[] = [];
+		const old = connection("random-id");
+		room.push(old);
+
+		send(old, room, { type: "join", name: "old app" });
+
+		expect(old.inbox).toEqual([{ type: "welcome", id: "random-id", peers: [] }]);
+	});
+});
+
 describe("ICE servers", () => {
 	it("gives a joining device the room's STUN and TURN servers", () => {
 		const room: TestConnection[] = [];
@@ -124,7 +189,7 @@ describe("ICE servers", () => {
 		room.push(a);
 		const iceServers = [{ urls: ["turn:turn.cloudflare.com:3478"], username: "u", credential: "p" }];
 
-		onMessage(a, JSON.stringify({ type: "join", name: "a" }), room, 0, iceServers);
+		onMessage(a, JSON.stringify({ type: "join", name: "a" }), room, 0, { iceServers });
 
 		expect(a.inbox).toEqual([{ type: "welcome", id: "a", peers: [], iceServers }]);
 	});
@@ -134,7 +199,7 @@ describe("ICE servers", () => {
 		const a = connection("a");
 		room.push(a);
 
-		onMessage(a, JSON.stringify({ type: "join", name: "a" }), room, 0, null);
+		onMessage(a, JSON.stringify({ type: "join", name: "a" }), room, 0, { iceServers: null });
 
 		expect(a.inbox).toEqual([{ type: "welcome", id: "a", peers: [] }]);
 	});

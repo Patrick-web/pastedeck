@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_startWorker } from "wrangler";
 import type { ServerMessage } from "../shared/signaling";
-import { CLOSE_NOT_ALLOWED } from "../shared/closeCodes";
+import { CLOSE_NOT_ALLOWED, CLOSE_REPLACED } from "../shared/closeCodes";
+import { newDeviceKey } from "../shared/deviceId";
 import { phraseId } from "../shared/phrase";
 
 // Runs the real Worker and Room Durable Object in workerd, the Cloudflare
@@ -37,6 +38,8 @@ interface Client {
 	inbox: ServerMessage[];
 	send(message: unknown): void;
 	next(type: ServerMessage["type"]): Promise<ServerMessage>;
+	/** Resolves with the close code once the socket closes. */
+	closed: Promise<number>;
 	close(): void;
 }
 
@@ -55,10 +58,13 @@ function connect(room: string, origin = ORIGIN): Promise<Client> {
 		if (i >= 0) waiting.splice(i, 1)[0]?.resolve(message);
 	});
 
+	const closed = new Promise<number>((resolve) => ws.addEventListener("close", (event) => resolve(event.code)));
+
 	return new Promise((resolve, reject) => {
 		ws.addEventListener("open", () =>
 			resolve({
 				inbox,
+				closed,
 				send: (message) => ws.send(JSON.stringify(message)),
 				next: (type) =>
 					new Promise((res, rej) => {
@@ -113,6 +119,41 @@ describe("Room over real WebSockets", () => {
 		laptop.close();
 		expect(await phone.next("peer-left")).toMatchObject({ type: "peer-left" });
 		phone.close();
+	});
+
+	it("keeps a device's id when it comes back, replacing its old connection", async () => {
+		const room = await phraseId("room", "maple-river-tiger-cloud");
+		const key = newDeviceKey();
+		const other = await connect(room);
+		other.send({ type: "join", name: "laptop" });
+		await other.next("welcome");
+
+		const first = await connect(room);
+		first.send({ type: "join", name: "phone", device: key });
+		const { id } = (await first.next("welcome")) as { id: string };
+		expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+
+		const second = await connect(room);
+		second.send({ type: "join", name: "phone", device: key });
+
+		expect(await second.next("welcome")).toMatchObject({ id, peers: [{ name: "laptop" }] });
+		expect(await first.closed).toBe(CLOSE_REPLACED);
+		await settle();
+		expect(other.inbox.filter((m) => m.type === "peer-left")).toEqual([]);
+		expect(other.inbox.filter((m) => m.type === "peer-joined")).toHaveLength(2);
+		for (const client of [other, second]) client.close();
+	});
+
+	it("gives the same device a different id in another room", async () => {
+		const key = newDeviceKey();
+		const ids: string[] = [];
+		for (const room of [ROOM_A, ROOM_B]) {
+			const client = await connect(room);
+			client.send({ type: "join", name: "phone", device: key });
+			ids.push(((await client.next("welcome")) as { id: string }).id);
+			client.close();
+		}
+		expect(ids[0]).not.toBe(ids[1]);
 	});
 
 	it("keeps rooms apart: a device in another room hears nothing", async () => {

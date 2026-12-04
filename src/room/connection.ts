@@ -1,6 +1,7 @@
 import { reactive } from "vue";
 import { type IceServer, parseServerMessage, type PeerInfo, type SignalingError } from "../../shared/signaling";
-import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
+import { CLOSE_NOT_ALLOWED, CLOSE_REPLACED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
+import type { DeviceIdentity } from "./deviceKey";
 
 /** The part of the browser's WebSocket that the room connection uses. */
 export interface RoomSocket {
@@ -54,6 +55,8 @@ export interface RoomConnectionOptions {
 	url: string;
 	/** This device's name, shown to the others. */
 	name: string;
+	/** This device's key, so the room gives it the same id each time it joins. */
+	device?: DeviceIdentity;
 	/** Connection details another device sent. Check them before use. */
 	onSignal: (from: string, data: Record<string, unknown>) => void;
 	/** Called whenever this device's id or the list of other devices changes. */
@@ -72,6 +75,7 @@ const RETRY_DELAYS = [1000, 2000, 5000, 10_000];
 export function createRoomConnection({
 	url,
 	name,
+	device,
 	onSignal,
 	onPeers = () => {},
 	openSocket = (u) => new WebSocket(u),
@@ -92,7 +96,7 @@ export function createRoomConnection({
 		const current = openSocket(url);
 		socket = current;
 		current.addEventListener("open", () => {
-			current.send(JSON.stringify({ type: "join", name }));
+			current.send(JSON.stringify({ type: "join", name, ...(device ? { device: device.key() } : {}) }));
 		});
 		current.addEventListener("message", (event) => {
 			if (typeof event.data === "string") handle(event.data);
@@ -103,6 +107,13 @@ export function createRoomConnection({
 			state.peers = [];
 			onPeers(null, []);
 			if (state.status === "closed" || state.status === "full") return;
+			// Another tab with the same key (a duplicated tab) took this identity: carry on as a new device.
+			if (event.code === CLOSE_REPLACED && device) {
+				device.renew();
+				state.status = "connecting";
+				connect();
+				return;
+			}
 			// A refusal won't go away by retrying on a timer; wait for retryNow().
 			const refusal = REFUSALS.get(event.code ?? 0);
 			if (refusal) {
@@ -129,9 +140,14 @@ export function createRoomConnection({
 				state.peers = message.peers;
 				state.iceServers = message.iceServers ?? null;
 				break;
-			case "peer-joined":
-				state.peers = [...state.peers.filter((peer) => peer.id !== message.peer.id), message.peer];
+			case "peer-joined": {
+				const others = state.peers.filter((peer) => peer.id !== message.peer.id);
+				// A device we already had came back on a new connection: let go of it first,
+				// so the direct link to it starts over.
+				if (others.length !== state.peers.length) onPeers(state.selfId, [...others]);
+				state.peers = [...others, message.peer];
 				break;
+			}
 			case "peer-left":
 				state.peers = state.peers.filter((peer) => peer.id !== message.id);
 				break;

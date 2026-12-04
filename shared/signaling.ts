@@ -7,6 +7,8 @@
  * travels device to device over WebRTC data channels (src/transfer/).
  */
 
+import { isDeviceKey } from "./deviceId";
+
 /** No message may be bigger than this, in bytes. */
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_NAME_LENGTH = 40;
@@ -14,7 +16,8 @@ export const MAX_PEER_ID_LENGTH = 64;
 
 /** Browser → room. */
 export type ClientMessage =
-	| { type: "join"; name: string }
+	/** `device`: the device's secret key (shared/deviceId.ts); the room works out its id from it. */
+	| { type: "join"; name: string; device?: string }
 	| { type: "signal"; to: string; data: Record<string, unknown> };
 
 /** A STUN or TURN server for WebRTC, as RTCPeerConnection takes it. */
@@ -87,8 +90,9 @@ export function parseClientMessage(raw: string): ParseResult {
 	switch (value.type) {
 		case "join": {
 			if (value.name !== undefined && typeof value.name !== "string") return bad();
+			if (value.device !== undefined && !isDeviceKey(value.device)) return bad();
 			const name = (value.name ?? "").trim().slice(0, MAX_NAME_LENGTH);
-			return { ok: true, message: { type: "join", name } };
+			return { ok: true, message: { type: "join", name, ...(value.device !== undefined ? { device: value.device } : {}) } };
 		}
 		case "signal": {
 			if (!isPeerId(value.to) || !isObject(value.data)) return bad();

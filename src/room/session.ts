@@ -2,6 +2,7 @@ import { reactive } from "vue";
 import type { Paste, PasteChannel } from "../pastes/types";
 import type { IncomingProgress } from "../transfer/receive";
 import { createRoomConnection, type RoomSocket, type RoomState } from "./connection";
+import { type DeviceIdentity, storedDevice } from "./deviceKey";
 import { createPeerMesh, type PeerConnectionLike } from "./mesh";
 
 export interface RoomSessionState {
@@ -23,6 +24,8 @@ export interface RoomSession extends PasteChannel {
 export interface RoomSessionOptions {
 	url: string;
 	name: string;
+	/** This device's key; by default one kept for this browser tab. */
+	device?: DeviceIdentity;
 	/** Largest incoming file accepted, in bytes. */
 	maxBytes: number;
 	/** `from` is the sending device's id. Check the paste with readIncomingPaste before use. */
@@ -49,6 +52,7 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 	const room = createRoomConnection({
 		url: options.url,
 		name: options.name,
+		device: options.device ?? storedDevice(),
 		openSocket: options.openSocket,
 		onSignal: (from, data) => mesh.handleSignal(from, data),
 		onPeers: (selfId, peers) => mesh.update(selfId, peers),

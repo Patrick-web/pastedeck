@@ -4,6 +4,13 @@ import { MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, parseClientMessage, parseServerMess
 const parse = (value: unknown) => parseClientMessage(typeof value === "string" ? value : JSON.stringify(value));
 
 describe("parseClientMessage", () => {
+	it("accepts a join with the device's secret key, and refuses a malformed key", () => {
+		const device = "k".repeat(43);
+		expect(parse({ type: "join", name: "a", device })).toEqual({ ok: true, message: { type: "join", name: "a", device } });
+		expect(parse({ type: "join", name: "a", device: "short" })).toEqual({ ok: false, error: "bad-message" });
+		expect(parse({ type: "join", name: "a", device: 5 })).toEqual({ ok: false, error: "bad-message" });
+	});
+
 	it("accepts a join with a device name", () => {
 		expect(parse({ type: "join", name: "Pixel 9" })).toEqual({ ok: true, message: { type: "join", name: "Pixel 9" } });
 	});
