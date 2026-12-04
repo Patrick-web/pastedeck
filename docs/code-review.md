@@ -371,7 +371,7 @@ Notes on what matters for this design:
 1. *Optional, for stored files:* enable R2 in the Cloudflare dashboard, create the `pastedeck-events` bucket, add a lifecycle rule deleting objects under `events/` after 8 days (the backstop of §7.2), and uncomment `r2_buckets` in `wrangler.jsonc`. Without it, files are shared live only.
 2. Create a Turnstile widget for the Worker's hostname; put its site key in `TURNSTILE_SITE_KEY` (`wrangler.jsonc`) and its secret with `wrangler secret put TURNSTILE_SECRET`. Without the secret, events can only be created on localhost.
 3. `wrangler secret put ADMIN_TOKEN` (a long random string) for takedowns.
-4. Set `REPORT_EMAIL` in `wrangler.jsonc`.
+4. `wrangler secret put REPORT_EMAIL` (a secret rather than a var, so the address isn't in the repo).
 5. `bun run deploy`, then repeat the by-hand checks on the live Worker.
 
 ---

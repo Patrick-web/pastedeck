@@ -39,8 +39,9 @@
 		"ALLOWED_ORIGINS": "http://localhost:5173",
 		// Turnstile site key (public). The secret is TURNSTILE_SECRET (wrangler secret put); without it,
 		// events can only be created on localhost. ADMIN_TOKEN (secret) enables the takedown endpoint.
-		"TURNSTILE_SITE_KEY": "",
-		// Where "Report this event" emails go. Empty hides the report link.
-		"REPORT_EMAIL": ""
+		// Widget "pastedeck-events" (domains: the workers.dev host and localhost).
+		"TURNSTILE_SITE_KEY": "0x4AAAAAAGfj17IdO9Y7EbDr"
+		// REPORT_EMAIL (where "Report this event" emails go) is a secret, to keep the address out of the repo.
+		// Without it there is no report link.
 	}
 }
