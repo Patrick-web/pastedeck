@@ -1,6 +1,6 @@
 # Paste Deck UI rework: product framing
 
-**Status:** draft for review (December 2026). Nothing here is decided until it's ticked in [§9](#9-questions-to-answer-before-phase-0).
+**Status:** reviewed (December 2026). Decisions are in [§9](#9-decisions-december-2026); statements marked [A] are still unverified.
 **Purpose:** the base the rest of the rework builds on: the research (Phase 0), the guidelines (Phase 1) and the prototypes (Phase 2). Every component, state and visual choice in later docs should trace back to a workflow here.
 
 **How to read it:** statements marked **[F]** are facts taken from the code or `docs/code-review.md`. Statements marked **[A]** are assumptions. They need you to confirm them, watch someone use the app, or measure them before anything is built on them.
@@ -23,7 +23,7 @@ What makes Paste Deck different, and so what the design has to communicate:
 
 ## 2. Who it's for (situations, not personas)
 
-Ranked by how much the design should be shaped around them. The ranking is **[A]**.
+Listed in reading order. U1, U2 and U5/U6 get equal design weight (§9, Q2).
 
 | # | Situation | Devices | What they care about | Frequency **[A]** |
 |---|---|---|---|---|
@@ -53,7 +53,7 @@ All **[F]**, from CLAUDE.md and the code.
 
 ## 4. Workflows
 
-Ranked by importance. The ranking is **[A]**; correct it.
+W1–W3, W7 and W8 get equal design weight (§9, Q2).
 
 Each workflow lists its **trigger**, the **ideal steps**, how often it happens, and what failure costs. "Ideal" means what the rework should aim for, not what the app does today.
 
@@ -67,7 +67,7 @@ Each workflow lists its **trigger**, the **ideal steps**, how often it happens, 
   5. Copy or save it with one action.
 - **Target:** under 10 s from opening the app. **[A]**
 - **Failure cost:** low per attempt, but high overall: if it's slower than emailing yourself, people stop using it.
-- **Tension:** "rooms vanish when empty" **[F]** works against "already together". See [§9](#9-questions-to-answer-before-phase-0), Q1.
+- **Resolved:** "rooms vanish when empty" **[F]** works against "already together". Each device remembers its last room and offers Rejoin (§9, Q1).
 
 ### W2: First-time pairing of two devices (U1, U2)
 - **Trigger:** first use, or any time after a room has emptied.
@@ -105,9 +105,9 @@ Each workflow lists its **trigger**, the **ideal steps**, how often it happens, 
   3. A full-size preview is available for each type.
 - **Failure cost:** medium. If people don't notice something arrived, they think the send failed.
 
-### W6: Small group, send to everyone (U4)
-- **Trigger:** "I'll put it in the room."
-- **Ideal:** see everyone in the room and their connection state (direct, relayed, connecting), send once, and see who received it.
+### W6: Small group, send to everyone or one device (U4)
+- **Trigger:** "I'll put it in the room", or "just for you."
+- **Ideal:** see everyone in the room and their connection state (direct, relayed, connecting). Send to everyone by default, or pick one device (§9, Q3). See who received it.
 - **Failure cost:** low to medium.
 
 ### W7: Host an event (U5)
@@ -165,7 +165,7 @@ Targets are **[A]**. They'll be measured with real users and real devices in Pha
 These follow from the above, are still **[A]**, and are for discussion.
 
 1. **Pairing is the flagship screen, not the paste grid.** A room QR code, a code readable aloud, nearby-looking presence, and "they've joined" feedback deserve the most design and motion work.
-2. **The repeat case may need a product change, not just UI.** Something like a remembered last room, rejoined automatically, would fit the no-storage rule, since only the code is kept, on the device. That's a decision for you (Q1).
+2. **The repeat case may need a product change, not just UI.** Something like a remembered last room, rejoined automatically, would fit the no-storage rule, since only the code is kept, on the device. Decided: offer Rejoin (§9, Q1).
 3. **Composer by intent, not by tabs.** Paste anywhere, drop anywhere, and a share target on Android. The app suggests a type (text, code, link, image, file) instead of asking first. The four tabs become a fallback.
 4. **The received list is a timeline with senders** ("from Pixel 8, 2 min ago"). Actions differ per type, and each type has its own preview.
 5. **Delivery is visible:** per-peer state (connecting, direct, relayed) and per-paste "arrived on …".
@@ -182,12 +182,12 @@ These follow from the above, are still **[A]**, and are for discussion.
 - Paid plans and billing UI. Plan limits are displayed but not sold.
 - Native apps. PWA only.
 
-## 9. Questions to answer before Phase 0
+## 9. Decisions (December 2026)
 
-- [ ] **Q1: Repeat pairing.** Should a device remember its last room code locally and offer to rejoin it? Should two of your own devices be able to stay paired (both keep the code) until you forget it? This changes the "rooms vanish when empty" experience, though not the server rule.
-- [ ] **Q2: Ranking.** Is W1 (your own devices) really the main use, ahead of W2 (two people) and W7 (events)? Or is event mode the thing you want to grow?
-- [ ] **Q3: Targeting.** Should a sender pick a recipient device, or is it always "everyone in the room"? Today it's everyone.
-- [ ] **Q4: Platforms.** Which real devices do you have for testing? Ideally an iPhone, a budget Android phone, a Mac or Windows laptop, and a tablet.
-- [ ] **Q5: Who to watch.** Can you get 3–5 people to try the current app for W2 and W3 while you watch (15 minutes each)? That's the evidence that turns the [A]s into [F]s.
-- [ ] **Q6: Signature skin.** Is the custom look an *alternative* skin the user picks, the *default* with native skins opt-in, or the default only on desktop?
-- [ ] **Q7: Styled text.** Should text support markdown-style formatting for the sender (bold, lists, headings, links), or only render it on the receiving side?
+- **Q1 Repeat pairing:** each device remembers its last room code locally and offers a **Rejoin** button when the app opens. It doesn't rejoin automatically. The server still forgets rooms when they empty. This resolves the W1 tension.
+- **Q2 Main use:** **all equally.** W1 (own devices), W2 (two people) and W7/W8 (events) get the same design weight. The ranking in §2 and §4 is a reading order, not a priority order.
+- **Q3 Recipients:** a send goes to **everyone in the room by default**, and the sender can pick one device instead. Needs per-peer sending in `send.ts` and per-peer delivery state in the UI.
+- **Q4 Test devices:** iPhone, Android phone, Mac. Windows/Linux and tablets are checked by emulation only.
+- **Q5 User tests:** **not before Phase 0.** We'll start from research and test the Phase 2 prototypes with people later. The [A]s in §2, §4 and §6 stay assumptions until then.
+- **Q6 Signature skin:** the app looks **native by default** (iOS, Android or desktop). The custom "Signature" look is an **option in settings**.
+- **Q7 Styled text:** **the sender can format text** (a small toolbar and markdown shortcuts), and the receiver sees it formatted. Rendering stays an allow-listed subset; no peer HTML (§7.6).
