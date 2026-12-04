@@ -30,6 +30,8 @@ export interface EventMeta {
 	endedAt: number | null;
 	expiresAt: number;
 	state: EventState;
+	/** Deleted by an admin (abuse). Its id stays taken for good; attendees just see "expired". */
+	takenDown?: true;
 }
 
 export interface EventStore {
@@ -79,10 +81,22 @@ export function newEvent(hostHash: string, now: number, plan: PlanName = "free")
 /**
  * Whether a new event may take this id. A named event's id comes from its name,
  * so the name is free again once the old event has expired (its content is
- * deleted then; only the small "expired" record is left).
+ * deleted then; only the small "expired" record is left), unless an admin
+ * took it down.
  */
 export function idFree(meta: EventMeta | undefined): boolean {
-	return !meta || meta.state === "expired";
+	return !meta || (meta.state === "expired" && !meta.takenDown);
+}
+
+/**
+ * An admin's takedown: marked first (before anything waits, so no create can
+ * slip in and reuse the id), then deleted like an expiry.
+ */
+export async function takeDownEvent(everyone: EventConnection[], store: EventStore, now: number): Promise<void> {
+	const meta = store.getMeta();
+	if (!meta) return;
+	store.putMeta({ ...meta, takenDown: true });
+	await expireEvent(everyone, store, now);
 }
 
 export function newEventConnectionState(now: number): EventConnectionState {

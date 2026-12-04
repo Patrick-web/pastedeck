@@ -7,6 +7,7 @@ import type { PlanLimits } from "../../../shared/plans";
 import type { ListedPaste } from "../../pastes/types";
 import type { IconName } from "../../ui/icons";
 import { isLink } from "../../utils/index";
+import { phraseWords } from "../../../shared/phrase";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -15,6 +16,9 @@ const DAY = 24 * HOUR;
 export type EventView = "host" | "attendee";
 type StatusState = Pick<EventConnectionState, "status" | "event" | "attendees" | "refusal" | "attempt">;
 type ExpiryState = Pick<EventConnectionState, "status" | "event" | "expiresAt">;
+
+/** The event's heading: a named event's name as words, or "Event". */
+export const eventTitle = ({ name }: { name?: string }) => (name ? phraseWords(name).join(" ") : "Event");
 
 /** Gone for good: deleted by the host or past its expiry. */
 export const isDeleted = (state: Pick<EventConnectionState, "status" | "event">) => state.status === "expired" || state.event === "expired";

@@ -7,7 +7,7 @@ export function fakeFileServer() {
 	const fetcher = async (path: string, init: RequestInit = {}): Promise<Response> => {
 		const method = init.method ?? "GET";
 		calls.push(`${method} ${path}`);
-		const match = /^\/api\/events\/[^/]+\/files(?:\/([^/]+)(?:\/(?:parts\/(\d+)|(complete)))?)?$/.exec(path);
+		const match = /^\/api\/events\/(?:n\/)?[^/]+\/files(?:\/([^/]+)(?:\/(?:parts\/(\d+)|(complete)))?)?$/.exec(path);
 		if (!match) return new Response(null, { status: 404 });
 		const [, fileId, part, complete] = match;
 		if (method !== "GET" && refuseWith) return new Response(null, { status: refuseWith });

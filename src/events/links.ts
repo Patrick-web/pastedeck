@@ -29,6 +29,19 @@ export function eventLink(origin: string, { eventId, key, hostToken, name }: Eve
 	return `${origin}/#event=${parts}${name ? `&n=${encodeURIComponent(name)}` : ""}`;
 }
 
+/**
+ * How the server's paths name the event: its id, or "n/<id>" for a named
+ * event, whose id the browser chose (worker/http.ts keeps those apart).
+ */
+export function eventRoute({ eventId, name }: EventLink): string {
+	return name ? `n/${eventId}` : eventId;
+}
+
+/** The link to give attendees: no host token, and just the name for a named event. */
+export function attendeeLink(origin: string, { eventId, key, name }: EventLink): string {
+	return eventLink(origin, { eventId, key, ...(name ? { name } : {}) });
+}
+
 /** A normalized name from its percent-encoded form in a link, or null. */
 function decodeName(text: string): string | null {
 	try {
@@ -52,6 +65,15 @@ export function eventFromHash(hash: string): EventLink | null {
 	const named = name ? { name } : {};
 	if (hostToken === undefined) return { eventId, key, ...named };
 	return isSecret(hostToken) ? { eventId, key, hostToken, ...named } : null;
+}
+
+/**
+ * Whether the #fragment is an event link (`#e=` or `#event=`), even a broken
+ * one, so it is never read as a room's name (a room named "e=…" would lose
+ * to the event link; nobody types that).
+ */
+export function isEventHash(hash: string): boolean {
+	return /^#?(e|event)=/.test(hash);
 }
 
 /** The event from any event link: `#e=<name>` (worked out from the name) or `#event=…`. */

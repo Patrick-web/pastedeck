@@ -212,7 +212,7 @@ describe("creating an event", () => {
 		]);
 	});
 
-	it("creates a named event under the id the browser asks for (the hash of its name)", async () => {
+	it("creates a named event under the id the browser asks for, kept apart from random events", async () => {
 		const { env, eventsAsked } = fakeEnv();
 		const eventId = newEventId();
 
@@ -220,8 +220,9 @@ describe("creating an event", () => {
 
 		expect(response.status).toBe(201);
 		expect(await response.json()).toEqual({ eventId });
+		// A chosen id never reaches a random event's Durable Object, so nobody can take over one's id.
 		expect(eventsAsked).toEqual([
-			{ id: eventId, method: "POST", path: "/create", body: JSON.stringify({ eventId, hostHash: HOST_HASH }), upgrade: null },
+			{ id: `named:${eventId}`, method: "POST", path: "/create", body: JSON.stringify({ eventId, hostHash: HOST_HASH, named: true }), upgrade: null },
 		]);
 	});
 
@@ -307,6 +308,18 @@ describe("event WebSockets", () => {
 		expect(roomsAsked).toEqual([]);
 	});
 
+	it("sends a named event's sockets to the named event's Durable Object", async () => {
+		const { env, eventsAsked } = fakeEnv();
+		const id = newEventId();
+
+		const response = await handleRequest(wsRequest(`/ws/event/n/${id}`), env);
+
+		expect(await response.text()).toBe(`event named:${id}`);
+		expect(eventsAsked).toMatchObject([{ id: `named:${id}`, path: `/ws/event/n/${id}` }]);
+		expect((await handleRequest(wsRequest("/ws/event/n/not-an-id"), env)).status).toBe(400);
+		expect((await handleRequest(wsRequest(`/ws/event/x/${id}`), env)).status).toBe(400);
+	});
+
 	it("checks the id, the origin and the connection limit", async () => {
 		const { env, eventsAsked } = fakeEnv(undefined, 1);
 		const id = newEventId();
@@ -334,6 +347,14 @@ describe("event files", () => {
 		await handleRequest(request, env);
 
 		expect(eventsAsked).toMatchObject([{ id, method: "POST", path: `/api/events/${id}/files` }]);
+	});
+
+	it("sends a named event's files to the named event's Durable Object", async () => {
+		const { env, eventsAsked } = fakeEnv();
+
+		await handleRequest(new Request(`https://pastedeck.example/api/events/n/${id}/files/${fileId}`), env);
+
+		expect(eventsAsked).toMatchObject([{ id: `named:${id}`, method: "GET", path: `/api/events/n/${id}/files/${fileId}` }]);
 	});
 
 	it("lets anyone with the link download, without an Origin header", async () => {
@@ -410,6 +431,15 @@ describe("admin takedown", () => {
 
 		expect(response.status).toBe(200);
 		expect(eventsAsked).toEqual([{ id, method: "POST", path: "/takedown", body: "", upgrade: null }]);
+	});
+
+	it("takes down a named event in the named events' Durable Objects", async () => {
+		const { env, eventsAsked } = fakeEnv();
+
+		const response = await handleRequest(takedown("admin-token-that-is-long-enough-123", `n/${id}`), env);
+
+		expect(response.status).toBe(200);
+		expect(eventsAsked).toMatchObject([{ id: `named:${id}`, path: "/takedown" }]);
 	});
 
 	it("refuses a wrong or missing token and bad ids, and doesn't exist without ADMIN_TOKEN", async () => {

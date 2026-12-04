@@ -8,7 +8,8 @@ describe("createEvent", () => {
 		const eventId = newEventId();
 		const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => Response.json({ eventId }, { status: 201 }));
 
-		const link = await createEvent(fetch);
+		const created = await createEvent(fetch);
+		const link = typeof created === "object" ? created : null;
 
 		expect(link?.eventId).toBe(eventId);
 		expect(isSecret(link?.key ?? "")).toBe(true);
@@ -41,7 +42,7 @@ describe("createEvent", () => {
 		const link = await createEvent(fetch, undefined, name);
 
 		expect(link).toEqual({ ...named, hostToken: expect.any(String), name });
-		expect(link !== null && typeof link === "object" && isSecret(link.hostToken ?? "")).toBe(true);
+		expect(typeof link === "object" && isSecret(link?.hostToken ?? "")).toBe(true);
 		const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
 		expect(body).toEqual({ hostHash: expect.any(String), eventId: named.eventId });
 		expect(JSON.stringify(body)).not.toContain(named.key);

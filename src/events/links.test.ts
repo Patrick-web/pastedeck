@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newEventId, newSecret } from "../../shared/eventIds";
 import { phraseId } from "../../shared/phrase";
-import { eventFromHash, eventLink, eventSocketUrl, resolveEventLink } from "./links";
+import { attendeeLink, eventFromHash, eventRoute, eventLink, eventSocketUrl, isEventHash, resolveEventLink } from "./links";
 import { namedEvent } from "./nameKey";
 
 const id = newEventId();
@@ -79,6 +79,30 @@ describe("named event links", () => {
 		expect(await resolveEventLink("#e=%E0%A4%A")).toBeNull();
 		expect(await resolveEventLink("#maple-river-tiger-cloud")).toBeNull();
 		expect(eventFromHash("#e=gdg")).toBeNull();
+	});
+});
+
+describe("attendeeLink", () => {
+	it("never carries the host token, and is just the name for a named event", () => {
+		expect(attendeeLink("https://p.example", { eventId: id, key, hostToken })).toBe(`https://p.example/#event=${id}.${key}`);
+		expect(attendeeLink("https://p.example", { eventId: id, key, hostToken, name: "gdg-ke" })).toBe("https://p.example/#e=gdg-ke");
+	});
+});
+
+describe("eventRoute", () => {
+	it("marks a named event's paths with n/", () => {
+		expect(eventRoute({ eventId: id, key })).toBe(id);
+		expect(eventRoute({ eventId: id, key, name: "gdg-ke" })).toBe(`n/${id}`);
+	});
+});
+
+describe("isEventHash", () => {
+	it("tells event links from room links before any work", () => {
+		expect(isEventHash("#e=gdg-ke")).toBe(true);
+		expect(isEventHash(`#event=${id}.${key}`)).toBe(true);
+		expect(isEventHash("#maple-river-tiger-cloud")).toBe(false);
+		expect(isEventHash("#events-team")).toBe(false);
+		expect(isEventHash("")).toBe(false);
 	});
 });
 

@@ -14,12 +14,13 @@ import {
 	newEvent,
 	newEventConnectionState,
 	onEventClose,
+	takeDownEvent,
 	onEventFrame,
 	onEventMessage,
 } from "./eventLogic";
 
 const META_KEY = "meta";
-/** This event's id, for its R2 folder (events/<eventId>/). */
+/** This event's R2 folder under events/: its id, or "n/<id>" for a named event. */
 const EVENT_ID_KEY = "eventId";
 /** Live file bytes this event has relayed (rounded up to the next MiB). */
 const LIVE_BYTES_KEY = "liveBytes";
@@ -29,8 +30,9 @@ const ITEM_PREFIX = "item:";
 const FILE_PREFIX = "file:";
 const PART_PREFIX = "part:";
 /** /api/events/<id>/files[/<fileId>[/parts/<n> | /complete]] */
-const EVENT_SOCKET_PATH = /^\/ws\/event\/[^/]+$/;
-const FILES_PATH = /^\/api\/events\/([^/]+)\/files(?:\/([^/]+)(?:\/(parts\/(\d+)|complete))?)?$/;
+/** "n/" before the id: a named event (worker/http.ts keeps them in their own Durable Objects). */
+const EVENT_SOCKET_PATH = /^\/ws\/event\/(?:n\/)?[^/]+$/;
+const FILES_PATH = /^\/api\/events\/(?:n\/)?[^/]+\/files(?:\/([^/]+)(?:\/(parts\/(\d+)|complete))?)?$/;
 const HOST_HASH = /^[0-9a-f]{64}$/;
 
 interface SocketEventConnection extends EventConnection {
@@ -52,7 +54,7 @@ export class EventRoom extends DurableObject<EventEnv> {
 		// Only reachable through the Worker's admin route, which checks ADMIN_TOKEN.
 		if (request.method === "POST" && url.pathname === "/takedown") {
 			if (!this.store().getMeta()) return new Response("Unknown event", { status: 404 });
-			await expireEvent(this.connections(), this.store(), Date.now());
+			await takeDownEvent(this.connections(), this.store(), Date.now());
 			return new Response("Deleted");
 		}
 		const files = FILES_PATH.exec(url.pathname);
@@ -78,32 +80,39 @@ export class EventRoom extends DurableObject<EventEnv> {
 	 * record is then cleared and the new event starts from nothing.
 	 */
 	private async create(request: Request): Promise<Response> {
-		const { eventId, hostHash } = (await request.json()) as { eventId?: unknown; hostHash?: unknown };
+		const { eventId, hostHash, named } = (await request.json()) as { eventId?: unknown; hostHash?: unknown; named?: unknown };
 		if (typeof hostHash !== "string" || !HOST_HASH.test(hostHash)) return new Response("Bad request", { status: 400 });
 		if (typeof eventId !== "string" || !isEventId(eventId)) return new Response("Bad request", { status: 400 });
-		const old = this.store().getMeta();
-		if (!idFree(old)) return new Response("Event exists", { status: 409 });
-		if (old) {
-			await this.clearContent();
-			await this.ctx.storage.deleteAll();
-			this.liveRate = undefined;
-			this.liveBytes = undefined;
-		}
-		const meta = newEvent(hostHash, Date.now());
-		this.ctx.storage.kv.put(EVENT_ID_KEY, eventId);
-		this.store().putMeta(meta);
-		// Everything is deleted at expiresAt, even if the host never ends the event.
-		this.store().setAlarm(meta.expiresAt);
-		return new Response(null, { status: 201 });
+		// Nothing else runs here until the check, the clean-up and the new event are done,
+		// so two creates of the same name can't both pass the check.
+		return this.ctx.blockConcurrencyWhile(async () => {
+			const old = this.store().getMeta();
+			if (!idFree(old)) return new Response("Event exists", { status: 409 });
+			if (old) {
+				await this.clearContent();
+				await this.ctx.storage.deleteAll();
+				this.liveRate = undefined;
+				this.liveBytes = undefined;
+			}
+			const meta = newEvent(hostHash, Date.now());
+			this.ctx.storage.kv.put(EVENT_ID_KEY, named === true ? `n/${eventId}` : eventId);
+			this.store().putMeta(meta);
+			// Everything is deleted at expiresAt, even if the host never ends the event.
+			this.store().setAlarm(meta.expiresAt);
+			return new Response(null, { status: 201 });
+		});
 	}
 
 	/** Encrypted file uploads (host only) and downloads (anyone with the link). */
 	private async files(request: Request, match: RegExpExecArray, bucket: R2Bucket): Promise<Response> {
-		const [, eventId, fileId, action, partText] = match;
+		const [, fileId, action, partText] = match;
 		const now = Date.now();
 		const store = this.fileStore();
 		const hostToken = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
-		const objectKey = `events/${eventId}/${fileId}`;
+		// The folder this event was created with, never one from the path.
+		const folder = this.ctx.storage.kv.get<string>(EVENT_ID_KEY);
+		if (!folder) return new Response(null, { status: 404 });
+		const objectKey = `events/${folder}/${fileId}`;
 		const refused = (status: number) => new Response(null, { status });
 
 		if (request.method === "POST" && !fileId) {
@@ -112,7 +121,7 @@ export class EventRoom extends DurableObject<EventEnv> {
 			const size = typeof body?.size === "number" ? body.size : 0;
 			const check = await startFile(store, { hostToken, fileId: id, size }, now);
 			if (!check.ok) return refused(check.status);
-			const upload = await bucket.createMultipartUpload(`events/${eventId}/${id}`);
+			const upload = await bucket.createMultipartUpload(`events/${folder}/${id}`);
 			store.putFile(id, { size, uploadId: upload.uploadId, done: false });
 			return refused(201);
 		}
@@ -186,9 +195,11 @@ export class EventRoom extends DurableObject<EventEnv> {
 		const meta = this.store().getMeta();
 		if (!meta) return;
 		if (meta.state === "expired") {
-			// Clean R2 once more in case anything slipped in, then forget the event.
+			// Clean R2 once more in case anything slipped in, then forget the event,
+			// except that a taken-down one keeps its small record for good (its id stays taken).
 			await this.clearContent();
 			await this.ctx.storage.deleteAll();
+			if (meta.takenDown) this.store().putMeta(meta);
 			return;
 		}
 		await expireEvent(this.connections(), this.store(), Date.now());

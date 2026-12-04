@@ -11,6 +11,7 @@ import {
 	MAX_HISTORY_CHUNK,
 	idFree,
 	newEvent,
+	takeDownEvent,
 	newEventConnectionState,
 	onEventClose,
 	onEventFrame,
@@ -102,6 +103,24 @@ describe("idFree", () => {
 		expect(idFree(live)).toBe(false);
 		expect(idFree({ ...live, state: "ended", endedAt: 2000 })).toBe(false);
 		expect(idFree({ ...live, state: "expired" })).toBe(true);
+		// An admin's takedown is for good: the id (or name) is never free again.
+		expect(idFree({ ...live, state: "expired", takenDown: true })).toBe(false);
+	});
+});
+
+describe("takeDownEvent", () => {
+	it("marks the event taken down before anything waits, then deletes it like an expiry", async () => {
+		const { store, everyone, join, meta } = await setup();
+		const attendee = await join();
+		let duringClear: EventMeta | undefined;
+		store.clearContent = async () => void (duringClear = store.getMeta());
+
+		await takeDownEvent(everyone, store, 9000);
+
+		expect(duringClear).toMatchObject({ state: "expired", takenDown: true });
+		expect(meta()).toMatchObject({ state: "expired", takenDown: true });
+		expect(idFree(meta())).toBe(false);
+		expect(attendee.closed?.code).toBe(4410);
 	});
 });
 

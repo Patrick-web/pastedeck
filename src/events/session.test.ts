@@ -15,10 +15,10 @@ let server: ReturnType<typeof fakeFileServer>;
 const socket = () => sockets.at(-1) as FakeSocket;
 const say = (message: object) => socket().receive(JSON.stringify(message));
 
-function open(host = true, files: "stored" | "live" = "stored") {
+function open(host = true, files: "stored" | "live" = "stored", name?: string) {
 	const session = createEventSession({
 		url: "ws://x/ws/event/abc",
-		link: host ? link : { eventId: link.eventId, key: link.key },
+		link: { ...(host ? link : { eventId: link.eventId, key: link.key }), ...(name ? { name } : {}) },
 		maxBytes: 1_000_000,
 		onPaste: (paste) => received.push(paste),
 		fetcher: server.fetcher,
@@ -173,6 +173,14 @@ describe("event session", () => {
 			const meta = await decryptJson(await importEventKey(link.key), posted.item.data);
 			expect(meta).toMatchObject({ paste_type: "file", file_name: "talk.pdf", file_type: "application/pdf", file_size: 3000 });
 			expect(posted.item.data).not.toContain("talk.pdf");
+		});
+
+		it("uploads a named event's files under its named route", async () => {
+			const host = open(true, "stored", "gdg-ke");
+
+			expect(await host.send(filePaste(10))).toBe("sent");
+
+			expect(server.calls[0]).toBe(`POST /api/events/n/${link.eventId}/files`);
 		});
 
 		it("says too-big for a file over the plan's limit, without uploading anything", async () => {

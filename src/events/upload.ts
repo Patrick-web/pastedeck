@@ -10,6 +10,7 @@ export interface UploadedFile extends FileSecrets {
 }
 
 export interface UploadOptions {
+	/** The event's route: its id, or "n/<id>" for a named event (eventRoute in links.ts). */
 	eventId: string;
 	hostToken: string;
 	key: CryptoKey;

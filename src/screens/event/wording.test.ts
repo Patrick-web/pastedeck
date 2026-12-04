@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EventConnectionState } from "../../events/connection";
 import { planLimits } from "../../../shared/plans";
 import type { ListedPaste } from "../../pastes/types";
-import { ago, endDeletesAt, expiryLine, formatDuration, meterCells, pasteIcon, postTitle, reportHref, statusLine, usageRows } from "./wording";
+import { ago, endDeletesAt, eventTitle, expiryLine, formatDuration, meterCells, pasteIcon, postTitle, reportHref, statusLine, usageRows } from "./wording";
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 11, 4, 12, 0);
@@ -166,5 +166,12 @@ describe("reportHref", () => {
 
 	it("is empty without an address", () => {
 		expect(reportHref(null, "abc123")).toBe("");
+	});
+});
+
+describe("eventTitle", () => {
+	it("is a named event's name as words, or just Event", () => {
+		expect(eventTitle({ name: "gdg-ke-2027-speaker1" })).toBe("gdg ke 2027 speaker1");
+		expect(eventTitle({})).toBe("Event");
 	});
 });
