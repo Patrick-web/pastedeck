@@ -173,7 +173,9 @@ describe("EventScreen host", () => {
 		await flushPromises();
 
 		expect(screen.find("[data-test=attendee-link]").exists()).toBe(false);
-		expect(screen.find("[data-test=copy-attendee-link]").attributes("aria-label")).toBe("Copy attendee link");
+		// The QR fills the panel; under it, labelled buttons share the row.
+		expect(screen.find("[data-test=copy-attendee-link]").text()).toBe("Copy link");
+		expect(screen.find("[data-test=qr] + .link-btns [data-test=copy-attendee-link]").exists()).toBe(true);
 		expect(screen.find("[data-test=qr] svg").exists()).toBe(true);
 		expect(screen.html()).not.toContain(hostLink.hostToken);
 		// The host link's warning sits where the host link is: in Manage, which still never draws the link.
@@ -370,9 +372,22 @@ describe("EventScreen host", () => {
 		expect(screen.emitted("leave")).toHaveLength(1);
 	});
 
-	it("emits settings", async () => {
+	it("opens settings from a labelled button at the bottom of the panel, not the header", async () => {
 		const { screen } = await ready();
-		await screen.find("[data-test=settings]").trigger("click");
+		expect(screen.find("header [data-test=settings]").exists()).toBe(false);
+		const btn = screen.find("aside.panel [data-test=settings]");
+		expect(btn.text()).toBe("Settings");
+		await btn.trigger("click");
+		expect(screen.emitted("settings")).toHaveLength(1);
+	});
+
+	it("opens settings from the phone's Event sheet", async () => {
+		stubResize(400, 800);
+		const { screen } = await ready();
+		await flushPromises();
+		expect(screen.find("[data-test=settings]").exists()).toBe(false);
+		await screen.find("[data-test=open-panel]").trigger("click");
+		await screen.find("[data-test=panel-sheet] [data-test=settings]").trigger("click");
 		expect(screen.emitted("settings")).toHaveLength(1);
 	});
 

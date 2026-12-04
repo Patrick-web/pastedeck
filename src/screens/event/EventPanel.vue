@@ -5,23 +5,25 @@
     </button>
 
     <section class="part" aria-label="Attendee link">
-      <div class="link-row">
-        <div class="qr-small" data-test="qr"><PQr :value="attendeeLink" label="QR code for the attendee link" /></div>
-        <div class="keys">
-          <button type="button" class="icon-btn" aria-label="Copy attendee link" title="Copy attendee link" data-test="copy-attendee-link"
-            @click="copy">
-            <PIcon :name="copied ? 'check' : 'copy'" :size="18" />
-          </button>
-          <button v-if="canShare" type="button" class="icon-btn" aria-label="Share attendee link" title="Share attendee link" data-test="share-attendee-link"
-            @click="share(attendeeLink, 'Join my event')">
-            <PIcon name="open" :size="18" />
-          </button>
-        </div>
+      <div class="qr" data-test="qr"><PQr :value="attendeeLink" label="QR code for the attendee link" /></div>
+      <div class="link-btns">
+        <button type="button" class="btn link-btn" title="Copy attendee link" data-test="copy-attendee-link" @click="copy">
+          <PIcon :name="copied ? 'check' : 'copy'" :size="16" />{{ copied ? "Copied" : "Copy link" }}
+        </button>
+        <button v-if="canShare" type="button" class="btn link-btn" title="Share attendee link" data-test="share-attendee-link"
+          @click="share(attendeeLink, 'Join my event')">
+          <PIcon name="open" :size="16" />Share
+        </button>
       </div>
     </section>
 
     <button type="button" class="manage-btn" data-test="manage" aria-haspopup="dialog" @click="$emit('manage')">
       <PIcon name="more" :size="18" />Manage event
+    </button>
+
+    <!-- App settings, apart from the event: at the bottom of the panel -->
+    <button type="button" class="settings-btn" data-test="settings" @click="$emit('settings')">
+      <PIcon name="settings" :size="18" />Settings
     </button>
   </div>
 </template>
@@ -41,7 +43,7 @@ export default defineComponent({
     attendeeLink: { type: String, required: true },
     ended: { type: Boolean, default: false },
   },
-  emits: ["present", "manage", "notify"],
+  emits: ["present", "manage", "settings", "notify"],
   data: () => ({
     copied: false,
     canShare: typeof navigator !== "undefined" && typeof navigator.share === "function",
@@ -75,6 +77,8 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: 16px;
+  /* Fills the side panel so Settings can sit at its bottom. */
+  flex: 1 0 auto;
 }
 .part {
   padding-top: 4px;
@@ -97,26 +101,24 @@ kbd {
   padding: 3px 5px;
   border: 1px solid currentColor;
 }
-.link-row {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
+/* The QR fills the panel's width; its buttons share one row under it. */
+.qr {
+  width: 100%;
 }
-.qr-small {
-  width: 156px; /* the attendee code (65 modules with its margin) gets whole 2px modules */
-  flex: none;
-}
-.keys {
+.link-btns {
   display: flex;
-  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.link-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
-}
-.icon-btn {
-  width: var(--pd-size-target, 44px);
-  height: var(--pd-size-target, 44px);
-  display: grid;
-  place-items: center;
-  padding: 0;
+  min-height: var(--pd-size-target, 44px);
+  padding: 0 10px;
+  font-weight: 650;
   cursor: pointer;
 }
 /* Quiet: the rare actions are one tap away, not competing with sharing. */
@@ -133,7 +135,22 @@ kbd {
   font-weight: 600;
   cursor: pointer;
 }
-.manage-btn:hover {
+.manage-btn:hover,
+.settings-btn:hover {
   color: var(--pd-color-text);
+}
+.settings-btn {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--pd-size-target, 44px);
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--pd-color-border-subtle);
+  background: none;
+  color: var(--pd-color-text-secondary);
+  font-weight: 600;
+  cursor: pointer;
 }
 </style>

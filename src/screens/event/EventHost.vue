@@ -39,7 +39,7 @@
       <div class="main">
       <!-- Expanded: the event panel on the left -->
       <aside v-if="expanded && state.host" class="panel" aria-label="Event">
-        <EventPanel v-bind="panelProps" @present="present" @manage="openManage" @notify="notify" />
+        <EventPanel v-bind="panelProps" @present="present" @manage="openManage" @settings="openSettings" @notify="notify" />
       </aside>
 
       <!-- Feed first: header, a thin board strip, then the posts in a centred column with the composer under them -->
@@ -51,7 +51,8 @@
           <button v-if="!expanded && state.host" ref="panelBtn" type="button" class="event-btn pd-caps" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
             <PIcon name="qr" :size="18" /> Event
           </button>
-          <button type="button" class="icon-btn" aria-label="Settings" data-test="settings" @click="$emit('settings')"><PIcon name="settings" :size="20" /></button>
+          <!-- Settings live in the panel; without host rights there is no panel, so they stay here -->
+          <button v-if="!state.host" type="button" class="icon-btn" aria-label="Settings" data-test="settings" @click="$emit('settings')"><PIcon name="settings" :size="20" /></button>
           <button v-if="!state.host" type="button" class="event-btn pd-caps" data-test="leave-event" @click="leave">Leave</button>
         </header>
 
@@ -100,7 +101,7 @@
       <div v-trap-focus class="sheet pd-cut pd-cut-open-bottom" role="dialog" aria-label="Event" aria-modal="true" data-test="panel-sheet">
         <MountHoles />
         <div class="sheet-head pd-pads"><b class="pd-caps">Event</b><button type="button" class="icon-btn" aria-label="Close" @click="closeSheet"><PIcon name="x" :size="20" /></button></div>
-        <EventPanel v-bind="panelProps" @present="present" @manage="openManage" @notify="notify" />
+        <EventPanel v-bind="panelProps" @present="present" @manage="openManage" @settings="openSettings" @notify="notify" />
       </div>
     </div>
 
@@ -461,6 +462,10 @@ export default defineComponent({
       this.sheet = false;
       this.$nextTick(() => (this.$refs.panelBtn as HTMLElement | undefined)?.focus());
     },
+    openSettings() {
+      this.sheet = false;
+      this.$emit("settings");
+    },
     openManage() {
       this.sheet = false;
       this.manage = true;
@@ -649,6 +654,8 @@ h1 {
 .panel {
   width: 296px;
   flex: none;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   padding: 24px 20px 24px 24px;
   border-right: 1px solid var(--pd-color-border-strong);
