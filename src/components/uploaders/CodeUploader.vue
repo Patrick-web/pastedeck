@@ -1,6 +1,5 @@
 <template>
   <div class="paste-box code-paste flex flex-col items-center gap-2">
-    <loader v-if="uploading" />
     <textarea
       v-model="pasteCode"
       placeholder="paste or write code..."
@@ -19,14 +18,21 @@
   </button>
 </template>
 
-<script>
-import Loader from "../reusables/Loader.vue";
-import { uploadTextBasedPaste } from "../../supabase/index.js";
-export default {
+<script lang="ts">
+import { defineComponent, inject } from "vue";
+import { buildTextPaste } from "../../pastes/build";
+import { sendPaste } from "../../pastes/send";
+import type { SendResult } from "../../pastes/types";
+import { PASTE_CHANNEL } from "../../room/channel";
+
+export default defineComponent({
+  setup() {
+    // A getter for the current room; returns undefined outside a room.
+    return { channel: inject(PASTE_CHANNEL, () => undefined) };
+  },
   data() {
     return {
       pasteCode: "",
-      uploading: false,
     };
   },
   methods: {
@@ -37,41 +43,19 @@ export default {
         },
         (err) => {
           alert(err);
-        }
+        },
       );
     },
-    async uploadCode() {
-      const paste = {
-        type: "code",
-        textContent: this.pasteCode,
-      };
-      this.uploading = true;
-      const { data, error } = await uploadTextBasedPaste(paste);
-      this.pasteCode = "";
-      this.uploading = false;
-      if (error) {
-        alert(error.message);
-        return;
-      }
+    /** Sends the code. Returns "sent", or why nothing was sent. */
+    async emitCode(): Promise<SendResult> {
+      const built = buildTextPaste("code", this.pasteCode);
+      if (!built.paste) return built.error;
+      const result = await sendPaste(this.channel(), built.paste);
+      if (result === "sent") this.pasteCode = "";
+      return result;
     },
-    emitCode(){
-      const paste = {
-        id: Math.random() * 1000,
-        paste_type: "code",
-        text_content: this.pasteCode,
-        live_paste: true,
-      };
-      this.uploading = true;
-      window.socket.emit("new-paste", paste)
-      this.pasteCode = "";
-      this.uploading = false;
-
-    }
   },
-  components: {
-    Loader,
-  },
-};
+});
 </script>
 
 <style lang="scss" scoped></style>

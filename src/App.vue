@@ -1,271 +1,163 @@
 <template>
   <div class="app bg-app-bg w-screen h-screen flex items-start justify-center">
-    <auth-manager v-if="showAuthContainer" @getPastes="fetchPages" />
-    <div v-if="showUploadContainer" :class="[
-      showUploadContainer
-        ? 'bg-[#00000033] sm:bg-transparent z-[60]'
-        : 'bg-none h-0 w-0',
-      'shade h-screen  sm:bg-none flex justify-center items-start sm:min-w-[300px] w-full z-30 fixed sm:relative sm:w-[25%] sm:p-0 p-5',
-    ]" @click.self="showUploadContainer = false">
-      <UploadContainer :showContainer="showUploadContainer"
-        @toggleContainer="showUploadContainer = !showUploadContainer" />
+    <div v-if="!roomCode" class="w-full h-full grid place-items-center p-5">
+      <RoomPicker @join="joinRoom" />
     </div>
-    <button v-if="!showUploadContainer" @click="showUploadContainer = !showUploadContainer" :class="[
-      'sm:hidden center-x-abs z-40 bottom-[80px] rounded-full p-9 fixed bg-standout-bg drop-shadow-2xl',
-    ]">
-      <img class="w-[20px]" src="./assets/plus-icon.svg" alt="plus icon" />
-    </button>
-    <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
-      <LiveIndicator v-if="socketConnected" :peers="peers" />
-      <transition enter-active-class="animate__animated animate__faster animate__slideInDown">
-        <paste-type-switcher v-if="pastes.length > 0" @showPastesOfType="(type) => (activePasteType = type)" />
-      </transition>
-      <SearchBox v-if="!showAuthContainer" @openPaste="(paste) => setPasteToView(paste)"
-        @pasteToEdit="(paste) => setPasteToEdit(paste)" @pasteToDelete="(paste) => setPasteToDelete(paste)" />
-      <div ref="pastesWrapper" @scroll="debounce(wrapperScrolled($event), 10000)"
-        class="pastesWrapper w-full gap-4 grid justify-center items-stretch xl:grid-cols-3 sm:grid-cols-2 pt-16 sm:pt-2 pb-40 sm:pb-10 px-5 overflow-y-auto">
-        <!-- skeleton-loaders -->
-        <div class="skeleton-loaders gap-4 sm:w-[65vw] w-[100vw] grid xl:grid-cols-3 sm:grid-cols-3 h-full"
-          v-if="fetchingPastes && currentPageIndex === 0">
-          <div v-for="i in 60" :key="i" class="skeleton-box w-full h-[100px] rounded-xl"></div>
-        </div>
-        <!-- skeleton-loaders -->
-
-        <!-- Uploaded Pastes -->
-        <transition-group enter-active-class="animate__animated animate__fadeInUp">
-          <paste-card v-for="paste in filteredPastes" :key="paste.id" :paste="paste" @openPaste="setPasteToView(paste)"
-            @pasteToEdit="setPasteToEdit(paste)" @pasteToDelete="setPasteToDelete(paste)" />
-        </transition-group>
-        <!-- Uploaded Pastes -->
-        <div v-if="paginating" id="paginator" ref="paginator"
-          class="w-full bg-base-color p-4 grid place-items-center rounded-xl">
-          <div class="scale-125">
-            <Loader />
-          </div>
-        </div>
+    <template v-else>
+      <div v-if="showUploadContainer" :class="[
+        showUploadContainer
+          ? 'bg-[#00000033] sm:bg-transparent z-[60]'
+          : 'bg-none h-0 w-0',
+        'shade h-screen  sm:bg-none flex justify-center items-start sm:min-w-[300px] w-full z-30 fixed sm:relative sm:w-[25%] sm:p-0 p-5',
+      ]" @click.self="showUploadContainer = false">
+        <UploadContainer :showContainer="showUploadContainer"
+          @toggleContainer="showUploadContainer = !showUploadContainer" />
       </div>
-      <PasteUpdater v-if="pasteToEdit" :pasteToEdit="pasteToEdit" @closeUpdater="pasteToEdit = null" />
-      <PasteDeleter v-if="pasteToDelete" :pasteToDelete="pasteToDelete" @closeDeleter="pasteToDelete = null" />
-      <PasteViewer v-if="pasteToView" :paste="pasteToView" @closeViewer="pasteToView = null" />
-      <div
-        class="hidden sm:flex items-center gap-4 translate-y-[-170%] sm:translate-y-0 justify-center bottom-0  w-screen fixed sm:fixed sm:w-[96%] overflow-x-auto py-2 bg-app-bg shadow-2xl ">
-        <button v-for="(page, index) in pages" :key="page.start" @click="
-          currentPageIndex = index;
-        getPastes();
-        " :class="[
-  currentPageIndex === index
-    ? 'bg-active-color rounded-3xl'
-    : 'rounded-xl bg-base-color',
-  'px-4 py-1 text-sm sm:hover:bg-active-color',
-]">
-          {{ index + 1 }}
-        </button>
+      <button v-if="!showUploadContainer" @click="showUploadContainer = !showUploadContainer" :class="[
+        'sm:hidden center-x-abs z-40 bottom-[80px] rounded-full p-9 fixed bg-standout-bg drop-shadow-2xl',
+      ]">
+        <img class="w-[20px]" src="./assets/plus-icon.svg" alt="plus icon" />
+      </button>
+      <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
+        <RoomBar v-if="session" :code="roomCode" :room="session.state.room" :connected="session.state.connected"
+          :name="deviceName" @leave="leaveRoom" />
+        <IncomingTransfers :transfers="incoming" />
+        <transition enter-active-class="animate__animated animate__faster animate__slideInDown">
+          <paste-type-switcher v-if="pasteList.items.length > 0" @showPastesOfType="(type: string) => (activePasteType = type)" />
+        </transition>
+        <div ref="pastesWrapper"
+          class="pastesWrapper w-full gap-4 grid justify-center items-stretch xl:grid-cols-3 sm:grid-cols-2 pt-16 sm:pt-2 pb-40 sm:pb-10 px-5 overflow-y-auto">
+          <transition-group enter-active-class="animate__animated animate__fadeInUp">
+            <paste-card v-for="paste in filteredPastes" :key="paste.id" :paste="paste" @openPaste="pasteToView = paste" />
+          </transition-group>
+        </div>
+        <PasteViewer v-if="pasteToView" :paste="pasteToView" @closeViewer="pasteToView = null" />
       </div>
-    </div>
+    </template>
     <settings :showSettings="showSettings" v-on:closeSettings="showSettings = false"
-      v-on:openSettings="showSettings = true" v-on:showAuthContainer="
-        showAuthContainer = true;
-      showSettings = false;
-      " />
+      v-on:openSettings="showSettings = true" />
   </div>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent, markRaw } from "vue";
 import UploadContainer from "./components/UploadContainer.vue";
 import PasteTypeSwitcher from "./components/PasteTypeSwitcher.vue";
 import PasteCard from "./components/PasteCard.vue";
 import Settings from "./components/Settings.vue";
-import AuthManager from "./components/AuthManager.vue";
 import PasteViewer from "./components/PasteViewer.vue";
-import PasteUpdater from "./components/PasteUpdater.vue";
-import PasteDeleter from "./components/PasteDeleter.vue";
-import LiveIndicator from "./components/LiveIndicator.vue";
-import SearchBox from "./components/SearchBox.vue";
-import Loader from "./components/reusables/Loader.vue";
+import RoomPicker from "./components/room/RoomPicker.vue";
+import RoomBar from "./components/room/RoomBar.vue";
+import IncomingTransfers from "./components/room/IncomingTransfers.vue";
+import { readIncomingPaste } from "./pastes/incoming";
+import { createPasteList } from "./pastes/list";
+import { MAX_KEPT_PASTES, MAX_SEND_BYTES } from "./pastes/limits";
+import type { ListedPaste } from "./pastes/types";
+import { createRoomSession, type RoomSession } from "./room/session";
+import type { Progress } from "./transfer/receive";
+import { PASTE_CHANNEL } from "./room/channel";
+import { guessDeviceName } from "./room/device";
+import { roomFromHash, roomSocketUrl } from "./room/location";
 
-import { debounce } from "./utils/index"
-
-import { supabase, getPaginatedPastes, getPages } from "./supabase/index.js";
-
-import { io } from "https://cdn.socket.io/4.4.1/socket.io.esm.min.js";
-
-export default {
-  data() {
-    return {
-      showUploadContainer: false,
-      showSettings: false,
-      pastes: [],
-      activePasteType: "all",
-      fetchingPastes: false,
-      showAuthContainer: true,
-      passwordObj: null,
-      pages: [],
-      currentPageIndex: 0,
-      pasteToView: null,
-      pasteToEdit: null,
-      pasteToDelete: null,
-      socketConnected: false,
-      peers: [],
-      paginating: false,
-    };
-  },
-  computed: {
-    filteredPastes() {
-      if (this.activePasteType == "all") return this.pastes;
-      return this.pastes.filter(
-        (paste) => paste.paste_type == this.activePasteType,
-      );
-    },
-  },
-  methods: {
-    async wrapperScrolled(e) {
-      const element = e.srcElement
-      const scrollTop = element.scrollTop;
-      const scrollHeight = element.scrollHeight - element.clientHeight;
-      const remaining = scrollHeight - scrollTop
-      if (remaining <= 400 && this.currentPageIndex < this.pages.length && this.fetchingPastes === false) {
-        this.paginating = true
-        this.currentPageIndex = this.currentPageIndex + 1;
-        await this.getPastes()
-        this.paginating = false
-      }
-    },
-    listenOnPastes() {
-      supabase
-        .from("pastes")
-        .on("INSERT", async (payload) => {
-          this.pastes.unshift(payload.new);
-          this.$refs.pastesWrapper.scrollTop = 0;
-        })
-        .on("UPDATE", async (payload) => {
-          console.log("Update detected");
-          console.log(payload);
-          const indexOfUpdatedPaste = this.pastes.findIndex(
-            (paste) => paste.id === payload.new.id,
-          );
-          if (indexOfUpdatedPaste === -1) return;
-          this.pastes[indexOfUpdatedPaste].text_content =
-            payload.new.text_content;
-        })
-        .on("DELETE", async (payload) => {
-          console.log("Delete detected");
-          console.log(payload);
-          this.pastes = this.pastes.filter(
-            (paste) => paste.id !== payload.old.id,
-          );
-        })
-        .subscribe();
-    },
-    async fetchPages() {
-      this.pages = await getPages();
-      this.getPastes();
-    },
-    async getPastes() {
-      this.showAuthContainer = false;
-      try {
-        this.fetchingPastes = true;
-        const { error, pastes } = await getPaginatedPastes(
-          this.pages[this.currentPageIndex],
-        );
-
-        if (error) {
-          alert(error.message);
-        } else {
-          pastes.forEach(paste => {
-            this.pastes.push(paste)
-          })
-          this.listenOnPastes();
-          this.$refs.pastesWrapper.scrollTo = 0;
-        }
-      } catch (e) {
-        alert(e);
-      }
-      this.fetchingPastes = false;
-    },
-    setPasteToView(paste) {
-      this.pasteToView = paste;
-      console.log(this.pasteToView);
-    },
-    setPasteToEdit(paste) {
-      this.pasteToEdit = paste;
-    },
-    setPasteToDelete(paste) {
-      this.pasteToDelete = paste;
-    },
-  },
+export default defineComponent({
   components: {
     UploadContainer,
     PasteTypeSwitcher,
     PasteCard,
     Settings,
-    AuthManager,
     PasteViewer,
-    PasteUpdater,
-    PasteDeleter,
-    LiveIndicator,
-    SearchBox,
+    RoomPicker,
+    RoomBar,
+    IncomingTransfers,
   },
-  async mounted() {
-    const socket = io("wss://pastedeck.deno.dev");
-    window.socket = socket;
-
-    socket.on("connection-success", (data) => {
-      console.log(data);
-      this.socketConnected = true;
-      this.peers = data.clients;
-    });
-
-    socket.on("new-client-connected", (data) => {
-      console.log(data);
-      this.peers.push(data.id);
-    });
-
-    socket.on("client-disconneted", (data) => {
-      console.log(data);
-      this.peers = this.peers.filter((peer) => peer != data.id);
-    });
-
-    socket.on("disconnect", () => {
-      console.log("Disconnected from server");
-      this.socketConnected = false;
-    });
-
-    socket.on("new-paste", (paste) => {
-      console.log("New Paste");
-      console.log(paste);
-      if (paste.paste_type === "file" || paste.paste_type === "image") {
-        // Create a file object from the buffer or string
-        const file = new File([paste.file_buffer], paste.file_name, {
-          type: paste.file_type,
-        });
-        paste["file_url"] = URL.createObjectURL(file);
+  provide() {
+    // Uploaders send through whichever room is open now.
+    return { [PASTE_CHANNEL]: () => this.session ?? undefined };
+  },
+  data() {
+    return {
+      showUploadContainer: false,
+      showSettings: false,
+      pasteList: createPasteList({ max: MAX_KEPT_PASTES }),
+      activePasteType: "all",
+      pasteToView: null as ListedPaste | null,
+      roomCode: null as string | null,
+      session: null as RoomSession | null,
+      /** Files on their way from other devices. */
+      incoming: [] as Progress[],
+      deviceName: guessDeviceName(navigator.userAgent),
+    };
+  },
+  computed: {
+    filteredPastes(): ListedPaste[] {
+      const pastes = this.pasteList.items;
+      if (this.activePasteType == "all") return pastes;
+      return pastes.filter((paste) => paste.paste_type == this.activePasteType);
+    },
+  },
+  methods: {
+    /** Join a room picked in the app. The room goes in the link, so it can be shared or reloaded. */
+    joinRoom(code: string) {
+      history.pushState(null, "", `#${code}`);
+      this.openRoomFromLink();
+    },
+    leaveRoom() {
+      history.pushState(null, "", location.pathname + location.search);
+      this.openRoomFromLink();
+    },
+    /** Open the room named in the link, or close the current one if there is none. */
+    openRoomFromLink() {
+      const code = roomFromHash(location.hash);
+      if (code === this.roomCode) return;
+      this.session?.close();
+      this.session = null;
+      this.incoming = [];
+      this.roomCode = code;
+      if (!code) return;
+      this.session = markRaw(
+        createRoomSession({
+          url: roomSocketUrl(location, code),
+          name: this.deviceName,
+          maxBytes: MAX_SEND_BYTES,
+          onPaste: (raw) => {
+            // Never render what another device sent without checking it first.
+            const paste = readIncomingPaste(raw, { maxBytes: MAX_SEND_BYTES });
+            if (paste) this.pasteList.add(paste);
+          },
+          onProgress: (progress) => this.trackIncoming(progress),
+        }),
+      );
+    },
+    /** Show a file while it arrives; drop it from the list once it is in (or a few seconds after it fails). */
+    trackIncoming(progress: Progress) {
+      const others = this.incoming.filter((t) => t.id !== progress.id);
+      if (progress.done) {
+        this.incoming = others;
+        return;
       }
-      console.log(paste);
-      this.pastes.unshift(paste);
-    });
-
-    const screenWidth = window.screen.width;
-    if (screenWidth > 768) {
-      this.showUploadContainer = true
-    }
-
-
-    // const paginator = document.querySelector("#paginator")
-
-    // const observer = new window.IntersectionObserver(([entry]) => {
-    //   if (entry.isIntersecting) {
-    //     console.log('ENTER')
-    //     return
-    //   }
-    //   console.log('LEAVE')
-    // }, {
-    //   root: null,
-    //   threshold: 0.1, // set offset 0.1 means trigger if atleast 10% of element in viewport
-    // })
-
-    // console.log(object);
+      const known = this.incoming.some((t) => t.id === progress.id);
+      this.incoming = known ? this.incoming.map((t) => (t.id === progress.id ? progress : t)) : [...others, progress];
+      if (progress.failed) {
+        setTimeout(() => (this.incoming = this.incoming.filter((t) => t.id !== progress.id)), 5000);
+      }
+    },
   },
-};
+  mounted() {
+    window.addEventListener("hashchange", this.openRoomFromLink);
+    window.addEventListener("popstate", this.openRoomFromLink);
+    this.openRoomFromLink();
+    // From Tailwind's sm breakpoint up, the + button is hidden, so show the panel.
+    if (window.innerWidth >= 640) {
+      this.showUploadContainer = true;
+    }
+  },
+  beforeUnmount() {
+    window.removeEventListener("hashchange", this.openRoomFromLink);
+    window.removeEventListener("popstate", this.openRoomFromLink);
+    this.session?.close();
+    this.pasteList.clear();
+  },
+});
 </script>
 
 <style lang="scss">
@@ -357,33 +249,6 @@ img {
   /* Handle on hover */
   ::-webkit-scrollbar-thumb:hover {
     background: #555;
-  }
-}
-
-.skeleton-box {
-  position: relative;
-  overflow: hidden;
-  background-color: var(--base-color);
-
-  &::after {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    transform: translateX(-100%);
-    background-image: linear-gradient(90deg,
-        rgba(255, 255, 255, 0) 0,
-        var(--active-color) 20%,
-        rgba(255, 255, 255, 0));
-    animation: shimmer 2s infinite;
-    content: "";
-  }
-}
-
-@keyframes shimmer {
-  100% {
-    transform: translateX(100%);
   }
 }
 </style>

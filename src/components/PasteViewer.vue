@@ -14,7 +14,7 @@
       </p>
 
       <p
-        v-highlightjs="sourcecode"
+        v-highlightjs
         v-if="paste.paste_type == 'code'"
         class="font-light w-full whitespace-pre-wrap"
       >
@@ -38,9 +38,6 @@ export default {
   name: "PasteViewer",
   props: {
     paste: Object,
-  },
-  mounted() {
-    console.log(this.paste);
   },
 };
 </script>

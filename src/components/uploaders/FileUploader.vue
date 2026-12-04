@@ -1,6 +1,6 @@
 <template>
-  <div class="w-full px-3 pb-2" v-if="uploading">
-    <progress-bar :current="uploadedCount" :total="selectedFilesCopy.length" />
+  <div class="w-full px-3 pb-2" v-if="sending">
+    <progress-bar :current="progress.filesSent" :total="progress.files" :fraction="progress.bytes ? progress.bytesSent / progress.bytes : 0" />
   </div>
   <div
     class="paste-box image-paste pr-5 gap-3 flex flex-col max-h-full overflow-y-auto overflow-x-hidden"
@@ -23,15 +23,16 @@
         <p
           class="absolute left-[50%] -translate-x-[50%] w-[85%] pointer-events-none text-sm font-light px-4 py-2 rounded-full bg-primary-light -bottom-[30%]"
         >
-          Max {{ formatBytes(MAXUPLOADSIZE) }}        </p>
+          Max {{ formatBytes(maxBytes) }}
+        </p>
       </button>
     </div>
     <div
-      v-if="selectedFiles.length !== 0"
+      v-if="selection.items.length !== 0"
       class="bg-red-200 p-2 rounded-xl w-full flex"
     >
       <div
-        v-if="exceededMaxUpload"
+        v-if="selection.exceeded"
         class="h-full flex flex-col p-2 items-center justify-items-center"
       >
         <svg
@@ -50,9 +51,9 @@
         </svg>
       </div>
       <div>
-        <p v-if="exceededMaxUpload" class="text-sm">
-          You have exceeded the upload limit of
-          {{ formatBytes(MAXUPLOADSIZE) }}. Some file(s) will been
+        <p v-if="selection.exceeded" class="text-sm">
+          You have exceeded the limit of
+          {{ formatBytes(maxBytes) }}. Some file(s) will be
           <span
             class="text-sm w-[70px] font-bold text-red-900 bg-red-300 px-2 py-1 rounded-full"
           >
@@ -61,11 +62,11 @@
         </p>
         <p class="text-sm font-light">
           <span class="font-bold">
-            {{ selectedFiles.length }}
+            {{ selection.filesToSend().length }}
           </span>
-          files totaling to
+          files totaling
           <span class="font-bold">
-            {{ formatBytes(totalFileSize) }}
+            {{ formatBytes(selection.bytesToSend) }}
           </span>
         </p>
       </div>
@@ -74,19 +75,19 @@
       leave-active-class="animate__animated animate__lightSpeedOutRight"
     >
       <div
-        v-for="(file, index) in selectedFiles"
-        :key="index"
-        @click="expandedImage = preview"
+        v-for="item in selection.items"
+        :key="item.id"
+        data-test="selected-file"
         class="group relative py-2 w-full bg-primary-light rounded-2xl pl-1 pr-4 flex items-center gap-1"
       >
-        <img :src="fileicon(file)" class="h-[40px]" />
+        <img :src="fileIcon(item.file.name, item.file.type)" class="h-[40px]" />
         <div>
-          <p class="text-sm break-all">{{ file.name }}</p>
+          <p class="text-sm break-all">{{ item.file.name }}</p>
           <p class="text-sm font-light break-all">
-            {{ formatBytes(file.size) }}
+            {{ formatBytes(item.file.size) }}
           </p>
           <p
-            v-if="file.skipped"
+            v-if="item.skipped"
             class="text-sm w-[70px] font-bold text-red-900 bg-red-300 px-2 py-1 rounded-full"
           >
             Skipped
@@ -94,7 +95,8 @@
         </div>
         <button
           class="z-5 rounded-xl hover:rounded-3xl bg-red-300 absolute center-y-abs -right-4 p-2 drop-shadow"
-          @click.stop="removeFile(index)"
+          @click.stop="selection.remove(item.id)"
+          data-test="remove-file"
           title="Remove file"
           aria-label="remove file"
         >
@@ -107,176 +109,60 @@
       </div>
     </transition-group>
   </div>
-  <div
-    v-if="expandedImage"
-    @click.self="expandedImage = null"
-    class="fixed w-screen h-screen inset-0 z-40 flex justify-center items-center bg-[rgba(0,0,0,0.25)]"
-  >
-    <img class="w-[60%]" :src="expandedImage" />
-  </div>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent, inject } from "vue";
 import ProgressBar from "../reusables/ProgressBar.vue";
+import { formatBytes } from "../../utils/index";
+import { fileIcon } from "../../utils/fileIcon";
+import { createSelection } from "../../pastes/selection";
+import { sendFiles, type FilesProgress } from "../../pastes/send";
+import { MAX_SEND_BYTES } from "../../pastes/limits";
+import type { SendResult } from "../../pastes/types";
+import { PASTE_CHANNEL } from "../../room/channel";
 
-import { uploadFilePaste } from "../../supabase/index.js";
-import { formatBytes } from "../../utils/index.js";
-
-import zipicon from "../../assets/zip-icon.png";
-import pdficon from "../../assets/pdf-icon.png";
-import spreadsheeticon from "../../assets/spreadsheet-icon.png";
-import unknownfileicon from "../../assets/unknownfile-icon.png";
-import docfileicon from "../../assets/doc-icon.png";
-import audiofileicon from "../../assets/audio-icon.png";
-import videofileicon from "../../assets/video-icon.png";
-import imagefileicon from "../../assets/imagefile-icon.png";
-import apkfileicon from "../../assets/apk-icon.png";
-import textfileicon from "../../assets/textfile-icon.png";
-
-export default {
+export default defineComponent({
   components: {
     ProgressBar,
   },
+  setup() {
+    // A getter for the current room; returns undefined outside a room.
+    return { channel: inject(PASTE_CHANNEL, () => undefined) };
+  },
   data() {
     return {
-      selectedFiles: [],
-      selectedFilesCopy: [],
-      expandedImage: null,
-      uploadedCount: 0,
-      uploading: false,
-      MAXUPLOADSIZE: 1e8,
-      exceededMaxUpload: false,
+      selection: createSelection({ maxBytes: MAX_SEND_BYTES }),
+      maxBytes: MAX_SEND_BYTES,
+      sending: false,
+      progress: { filesSent: 0, files: 0, bytesSent: 0, bytes: 0 } as FilesProgress,
     };
   },
-  computed: {
-    totalFileSize() {
-      return this.selectedFiles.reduce(
-        (previous, file) => previous + file.size,
-        0
-      );
-    },
-  },
   methods: {
-    fileicon(file) {
-      if (file.name.includes("xls") || file.name.includes("xlsx")) {
-        return spreadsheeticon;
-      }
-      if (file.name.includes("doc") || file.name.includes("docx")) {
-        return docfileicon;
-      }
-      if (file.type.includes("audio")) {
-        return audiofileicon;
-      }
-      if (file.type.includes("video")) {
-        return videofileicon;
-      }
-      if (file.type.includes("zip")) {
-        return zipicon;
-      }
-      if (file.type.includes("pdf")) {
-        return pdficon;
-      }
-      if (file.type.includes("image")) {
-        return imagefileicon;
-      }
-      if (file.name.includes("apk")) {
-        return apkfileicon;
-      }
-      if (file.type.includes("text")) {
-        return textfileicon;
-      }
-
-      return unknownfileicon;
-    },
+    formatBytes,
+    fileIcon,
     addFiles() {
-      const files = this.$refs.fileInput.files;
-      if (!files[0]) return;
-      this.selectedFiles = [...Array.from(files), ...this.selectedFiles];
-      console.log(this.selectedFiles[0]);
-      let index = this.selectedFiles.length - 1;
-      let size = 0;
-      while (index >= 0) {
-        size += this.selectedFiles[index].size;
-        console.log("Looping " + index);
-        if (size > this.MAXUPLOADSIZE) {
-          console.log("Exceeded");
-          this.selectedFiles[index]["skipped"] = true;
-          this.exceededMaxUpload = true;
-        }
-        index--;
-      }
-      this.selectedFilesCopy = [
-        ...this.selectedFiles.filter((file) => !file.skipped),
-      ];
+      const input = this.$refs.fileInput as HTMLInputElement;
+      if (input.files) this.selection.add(input.files);
+      // Let the same file be picked again after it is removed.
+      input.value = "";
     },
-    showFilePreview() {
-      console.log("previewing");
-    },
-    removeFile(index) {
-      this.selectedFiles.splice(index, 1);
-    },
-    async uploadFiles() {
-      this.uploading = true;
-      console.log(this.selectedFilesCopy.length);
-      for (const file of this.selectedFilesCopy) {
-        console.log("called");
-        await uploadFilePaste(file);
-        this.selectedFiles.forEach((file, index) => {
-          if (!file.skipped) {
-            this.selectedFiles.splice(index, 1);
-          }
-        });
-        console.log("uploaded " + file.name);
-        this.uploadedCount += 1;
-      }
-      console.log("Upload complete");
-      setTimeout(() => {
-        this.uploading = false;
-        this.selectedFilesCopy = [];
-        this.uploadedCount = 0;
-      }, 2000);
-    },
-    emitFiles() {
-      let emittedCount = 0;
-      this.selectedFilesCopy.forEach((file) => {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const buffer = event.target.result;
-          const paste = {        
-            paste_type: "file",
-            text_content: file.name,
-            file_name: file.name,
-            file_type: file.type,
-            file_buffer: buffer,
-            file_size: formatBytes(file.size),
-            live_paste: true,
-          }
-          window.socket.emit("new-paste", paste)
-          this.uploadedCount += 1;
-          emittedCount += 1;
-          if (emittedCount === this.selectedFilesCopy.length) {
-            this.uploading = false;
-            this.selectedFilesCopy = [];
-            this.selectedFiles= [];
-            this.uploadedCount = 0;
-          }
-        };
-        reader.readAsArrayBuffer(file);
+    /** Sends the selected files. Returns "sent", or why nothing was sent. */
+    async emitFiles(): Promise<SendResult> {
+      const files = this.selection.filesToSend();
+      this.sending = true;
+
+      const result = await sendFiles(this.channel(), "file", files, (progress) => {
+        this.progress = progress;
       });
-    },
-    formatBytes(bytes, decimals = 2) {
-      if (bytes === 0) return "0 Bytes";
-
-      const k = 1024;
-      const dm = decimals < 0 ? 0 : decimals;
-      const sizes = ["Bytes", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
-
-      const i = Math.floor(Math.log(bytes) / Math.log(k));
-
-      return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + " " + sizes[i];
+      this.sending = false;
+      if (result === "sent") {
+        this.selection.clear();
+      }
+      return result;
     },
   },
-};
+});
 </script>
 
 <style></style>

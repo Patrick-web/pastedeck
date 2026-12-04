@@ -1,0 +1,9 @@
+// One project per environment. Run all checks with `bun run typecheck`.
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" },
+    { "path": "./tsconfig.worker.json" }
+  ]
+}

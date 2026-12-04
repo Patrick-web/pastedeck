@@ -1,6 +1,9 @@
 {
-  "name": "",
-  "short_name": "",
+  "name": "Paste Deck",
+  "short_name": "Paste Deck",
+  "description": "Send text, code, images and files straight between your devices.",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",
@@ -13,7 +16,7 @@
       "type": "image/png"
     }
   ],
-  "theme_color": "#ffffff",
-  "background_color": "#ffffff",
+  "theme_color": "#F2E1E1",
+  "background_color": "#F2E1E1",
   "display": "standalone"
 }

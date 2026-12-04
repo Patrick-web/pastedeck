@@ -82,13 +82,15 @@
         <code-uploader v-if="activePasteBox == 'code'" ref="codeUploader" />
         <file-uploader v-if="activePasteBox == 'files'" ref="fileUploader" />
         <image-uploader v-if="activePasteBox == 'images'" ref="imageUploader" />
-        <div class="flex gap-2">
-          <button @click="upload"
-            class="bg-btn-color px-10 py-2 rounded-[40px] font-medium hover:rounded-xl sm:hover:saturate-150">
-            Upload
+        <div class="flex flex-col items-center gap-2">
+          <button @click="emit" :disabled="sending" data-test="emit"
+            class="bg-btn-color px-10 py-2 rounded-[40px] font-medium hover:rounded-xl sm:hover:saturate-150 disabled:opacity-50">
+            {{ sending ? "Sending…" : "Emit" }}
           </button>
-          <button @click="emit"
-            class="bg-btn-color px-10 py-2 rounded-[40px] font-medium hover:rounded-xl sm:hover:saturate-150">Emit</button>
+          <p v-if="status" data-test="send-status" role="status"
+            :class="[status === 'sent' ? 'bg-green-200' : 'bg-red-200', 'text-sm px-3 py-1 rounded-full']">
+            {{ statusMessages[status] }}
+          </p>
         </div>
       </div>
     </div>
@@ -102,64 +104,74 @@
   </button>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent } from "vue";
 import ImageUploader from "./uploaders/ImageUploader.vue";
 import FileUploader from "./uploaders/FileUploader.vue";
 import TextUploader from "./uploaders/TextUploader.vue";
 import CodeUploader from "./uploaders/CodeUploader.vue";
-import Loader from "../components/reusables/Loader.vue";
-export default {
+import type { SendResult } from "../pastes/types";
+
+type PasteBox = "text" | "code" | "images" | "files";
+
+const STATUS_MESSAGES: Record<SendResult, string> = {
+  sent: "Sent",
+  empty: "Nothing to send",
+  "not-connected": "Not connected. Nothing was sent",
+  "no-peers": "No other devices are connected yet. Nothing was sent",
+  "too-big": "Too big to send. Nothing was sent",
+  failed: "The connection dropped. Not everything was sent",
+};
+
+export default defineComponent({
   components: {
     ImageUploader,
     FileUploader,
     TextUploader,
     CodeUploader,
-    Loader,
-  },
-  data() {
-    return {
-      activePasteBox: "text",
-      pasteText: "",
-      pasteCode: "",
-      uploading: false,
-      maximized: false
-    };
-  },
-  methods: {
-    upload() {
-      if (this.activePasteBox == "text") {
-        this.$refs.textUploader.uploadText()
-      }
-      if (this.activePasteBox == "code") {
-        this.$refs.codeUploader.uploadCode()
-      }
-      if (this.activePasteBox == "images") {
-        this.$refs.imageUploader.uploadImages()
-      }
-      if (this.activePasteBox == "files") {
-        this.$refs.fileUploader.uploadFiles()
-      }
-    },
-    emit() {
-      if (this.activePasteBox == "text") {
-        this.$refs.textUploader.emitText()
-      }
-      if (this.activePasteBox == "code") {
-        this.$refs.codeUploader.emitCode()
-      }
-      if (this.activePasteBox == "images") {
-        this.$refs.imageUploader.emitImages()
-      }
-      if (this.activePasteBox == "files") {
-        this.$refs.fileUploader.emitFiles()
-      }
-    },
   },
   props: {
     showContainer: Boolean,
   },
   emits: ["toggleContainer"],
-};
+  data() {
+    return {
+      activePasteBox: "text" as PasteBox,
+      maximized: false,
+      sending: false,
+      status: null as SendResult | null,
+      statusMessages: STATUS_MESSAGES,
+    };
+  },
+  watch: {
+    activePasteBox() {
+      this.status = null;
+    },
+  },
+  methods: {
+    async emit() {
+      const refs = this.$refs as {
+        textUploader?: InstanceType<typeof TextUploader>;
+        codeUploader?: InstanceType<typeof CodeUploader>;
+        imageUploader?: InstanceType<typeof ImageUploader>;
+        fileUploader?: InstanceType<typeof FileUploader>;
+      };
+      const senders: Record<PasteBox, () => Promise<SendResult> | undefined> = {
+        text: () => refs.textUploader?.emitText(),
+        code: () => refs.codeUploader?.emitCode(),
+        images: () => refs.imageUploader?.emitImages(),
+        files: () => refs.fileUploader?.emitFiles(),
+      };
+      this.sending = true;
+      this.status = null;
+      try {
+        this.status = (await senders[this.activePasteBox]()) ?? null;
+      } finally {
+        this.sending = false;
+      }
+    },
+  },
+});
 </script>
 
 <style></style>

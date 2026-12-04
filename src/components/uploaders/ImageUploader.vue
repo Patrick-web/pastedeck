@@ -1,6 +1,6 @@
 <template>
-  <div class="w-full px-3 pb-2" v-if="uploading">
-    <progress-bar :current="uploadedCount" :total="selectedImages.length" />
+  <div class="w-full px-3 pb-2" v-if="sending">
+    <progress-bar :current="progress.filesSent" :total="progress.files" :fraction="progress.bytes ? progress.bytesSent / progress.bytes : 0" />
   </div>
   <div
     class="paste-box image-paste p-3 gap-3 grid grid-cols-2 max-h-full overflow-y-auto overflow-x-hidden"
@@ -14,7 +14,7 @@
         multiple
         accept="image/*"
         class="absolute inset-0 opacity-0 z-5 cursor-pointer"
-        @change="showImagePreviews"
+        @change="addImages"
       />
       <img
         class="w-[20px] group-hover:rotate-180 icon"
@@ -23,28 +23,39 @@
       <p
         class="absolute left-[50%] -translate-x-[50%] w-[80%] text-sm font-light px-4 py-2 rounded-full bg-primary-light -bottom-[20%]"
       >
-        Max 5mb
+        Max {{ formatBytes(maxBytes) }}
       </p>
     </button>
     <transition-group leave-active-class="animate__animated animate__zoomOut">
       <div
-        v-for="(preview, index) in imagePreviews"
-        :key="index"
-        @click="expandedImage = preview"
+        v-for="item in selection.items"
+        :key="item.id"
+        data-test="image-preview"
+        @click="expandedImage = item.previewUrl"
         class="group relative w-full h-[120px] overflow-hidden bg-primary-light rounded-2xl px-2 grid place-items-center"
       >
         <img
-          :src="preview"
-          class="w-full rounded-xl cursor-pointer group-hover:scale-105"
+          :src="item.previewUrl ?? undefined"
+          data-test="preview-img"
+          :class="[item.skipped ? 'opacity-40' : '', 'w-full rounded-xl cursor-pointer group-hover:scale-105']"
         />
+        <p
+          v-if="item.skipped"
+          class="absolute bottom-2 left-2 text-sm font-bold text-red-900 bg-red-300 px-2 py-1 rounded-full"
+        >
+          Skipped
+        </p>
         <button
           class="z-5 rounded-xl hover:rounded-full bg-red-300 absolute top-2 right-2 p-2 drop-shadow"
-          @click.stop="removeImage(index)"
+          @click.stop="selection.remove(item.id)"
+          data-test="remove-image"
+          title="Remove image"
+          aria-label="remove image"
         >
           <img
             class="w-[15px]"
             src="../../assets/x-icon.svg"
-            alt="paste icon"
+            alt="remove icon"
           />
         </button>
       </div>
@@ -59,82 +70,68 @@
   </div>
 </template>
 
-<script>
+<script lang="ts">
+import { defineComponent, inject } from "vue";
 import ProgressBar from "../reusables/ProgressBar.vue";
-import { uploadImagePaste } from "../../supabase/index.js";
-import { formatBytes } from "../../utils/index.js";
+import { formatBytes } from "../../utils/index";
+import { createSelection } from "../../pastes/selection";
+import { sendFiles, type FilesProgress } from "../../pastes/send";
+import { MAX_SEND_BYTES } from "../../pastes/limits";
+import type { SendResult } from "../../pastes/types";
+import { PASTE_CHANNEL } from "../../room/channel";
 
-export default {
+export default defineComponent({
   components: {
     ProgressBar,
   },
+  setup() {
+    // A getter for the current room; returns undefined outside a room.
+    return { channel: inject(PASTE_CHANNEL, () => undefined) };
+  },
   data() {
     return {
-      imagePreviews: [],
-      selectedImages: [],
-      expandedImage: null,
-      uploadedCount: 0,
-      uploading: false,
+      selection: createSelection({
+        maxBytes: MAX_SEND_BYTES,
+        previews: {
+          create: (file) => URL.createObjectURL(file),
+          revoke: (url) => URL.revokeObjectURL(url),
+        },
+      }),
+      maxBytes: MAX_SEND_BYTES,
+      expandedImage: null as string | null,
+      sending: false,
+      progress: { filesSent: 0, files: 0, bytesSent: 0, bytes: 0 } as FilesProgress,
     };
   },
   methods: {
-    showImagePreviews() {
-      const files = this.$refs.imageInput.files;
-      console.log(files[0]);
-      if (!files[0]) return;
-      this.selectedImages = Array.from(files);
-      Array.from(files).forEach((file) => {
-        this.imagePreviews.unshift(URL.createObjectURL(file));
+    formatBytes,
+    addImages() {
+      const input = this.$refs.imageInput as HTMLInputElement;
+      if (input.files) this.selection.add(input.files);
+      // Let the same image be picked again after it is removed.
+      input.value = "";
+    },
+    /** Sends the selected images. Returns "sent", or why nothing was sent. */
+    async emitImages(): Promise<SendResult> {
+      const files = this.selection.filesToSend();
+      this.sending = true;
+
+      const result = await sendFiles(this.channel(), "image", files, (progress) => {
+        this.progress = progress;
       });
-      this.imagePreviews = [...this.imagePreviews];
-    },
-    removeImage(index) {
-      this.imagePreviews.splice(index, 1);
-      this.selectedImages.splice(index, 1);
-    },
-    async uploadImages() {
-      this.uploading = true;
-      for (const imagefile of this.selectedImages) {
-        await uploadImagePaste(imagefile);
-        this.imagePreviews.shift();
-        this.uploadedCount += 1;
+      this.sending = false;
+      if (result === "sent") {
+        this.expandedImage = null;
+        this.selection.clear();
       }
-      setTimeout(() => {
-        this.uploading = false;
-        this.selectedImages = [];
-        this.uploadedCount = 0;
-      }, 2000);
-    },
-    emitImages() {
-      let emittedCount = 0;
-      this.selectedImages.forEach((file) => {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const buffer = event.target.result;
-          const paste = {        
-            paste_type: "image",
-            text_content: file.name,
-            file_name: file.name,
-            file_type: "image",
-            file_buffer: buffer,
-            file_size: formatBytes(file.size),
-            live_paste: true,
-          }
-          window.socket.emit("new-paste", paste)
-          this.uploadedCount += 1;
-          emittedCount += 1;
-          if (emittedCount === this.selectedImages.length) {
-            this.uploading = false;
-            this.selectedImages = [];
-            this.imagePreviews= [];
-            this.uploadedCount = 0;
-          }
-        };
-        reader.readAsArrayBuffer(file);
-      });
+      return result;
     },
   },
-};
+  beforeUnmount() {
+    // Switching to another paste type unmounts this component.
+    this.selection.clear();
+  },
+});
 </script>
 
 <style></style>

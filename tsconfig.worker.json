@@ -1,0 +1,14 @@
+// The Cloudflare Worker and Room Durable Object (worker/), plus code shared
+// with the app (shared/). Runtime and binding types come from
+// worker/worker-configuration.d.ts: run `bun run cf-types` after changing wrangler.jsonc.
+{
+  "extends": "@vue/tsconfig/tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.worker.tsbuildinfo",
+    "lib": ["ES2024"],
+    "types": ["./worker/worker-configuration.d.ts"],
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["worker/**/*.ts", "shared/**/*.ts", "scripts/**/*.ts"]
+}
