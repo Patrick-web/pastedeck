@@ -1,8 +1,9 @@
 <template>
   <div class="stage" :class="{ framed: frameSize }">
-    <div class="frame" :class="[frameSize ? `frame-${frameSize}` : '']" :data-skin="tokenSkin" :data-scheme="scheme" data-look="circuit"
+    <div class="frame" :class="[frameSize ? `frame-${frameSize}` : '']" :data-skin="tokenSkin" :data-scheme="scheme" data-look="circuit" :data-details="detailsAttr()"
       :style="vars">
       <OrbitRoom v-if="mode === 'room'" :room="room" />
+      <SettingsScreen v-else-if="mode === 'settings'" />
       <OrbitEvent v-else :event="event" :view="mode" />
     </div>
   </div>
@@ -16,6 +17,14 @@
           <option v-for="(label, key) in MODES" :key="key" :value="key">{{ label }}</option>
         </select>
       </label>
+      <fieldset class="details">
+        <legend>Board details <small>(D toggles all)</small></legend>
+        <span class="all">
+          <button type="button" @click="setAll(true)">All on</button>
+          <button type="button" @click="setAll(false)">All off</button>
+        </span>
+        <label v-for="(label, key) in DETAIL_GROUPS" :key="key" class="check"><input v-model="details[key]" type="checkbox" /> {{ label }}</label>
+      </fieldset>
       <label>Platform
         <select v-model="skinChoice">
           <option value="auto">Match this device ({{ detected }})</option>
@@ -52,7 +61,7 @@
             :style="{ background: `oklch(0.62 0.17 ${h})` }" :aria-label="`Hue ${h}`" @click="hue = h"></button>
         </span>
       </label>
-      <label v-if="mode === 'room'">Situation
+      <label v-if="mode === 'room' || mode === 'settings'">Situation
         <select v-model="scenario">
           <option v-for="(label, key) in SCENARIOS" :key="key" :value="key">{{ label }}</option>
         </select>
@@ -70,7 +79,7 @@
         <button v-if="mode === 'attendee'" type="button" @click="reloadHistory(event)">Open the link again</button>
         <button type="button" :disabled="event.phase !== 'live'" @click="endEvent(event)">Host ends the event</button>
       </div>
-      <div v-else class="sim">
+      <div v-else-if="mode === 'room'" class="sim">
         <span>Simulate</span>
         <button type="button" @click="joinDevice(room)">A device joins</button>
         <button type="button" @click="receive(room)">Something arrives</button>
@@ -96,8 +105,10 @@ import { createRoom, dropConnection, joinDevice, leaveDevice, loadScenario, rece
 import { createEvent, endEvent, EVENT_SCENARIOS, hostPosts, loadEventScenario, peopleJoin, peopleLeave, reloadHistory, type EventScenario } from "./mock-event";
 import OrbitRoom from "./concepts/OrbitRoom.vue";
 import OrbitEvent from "./concepts/OrbitEvent.vue";
+import SettingsScreen from "./concepts/orbit/SettingsScreen.vue";
+import { DETAIL_GROUPS, DETAIL_ORDER, details, detailsAttr, readDetails, writeDetails } from "./details";
 
-const MODES = { room: "Room", host: "Event: host", presenter: "Event: projector", attendee: "Event: attendee" } as const;
+const MODES = { room: "Room", host: "Event: host", presenter: "Event: projector", attendee: "Event: attendee", settings: "Settings" } as const;
 type Mode = keyof typeof MODES;
 const MODE_ORDER = Object.keys(MODES) as Mode[];
 const HUES = [0, 30, 60, 100, 150, 190, 220, 260, 290, 330];
@@ -132,11 +143,12 @@ const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T)
 };
 
 export default defineComponent({
-  components: { OrbitRoom, OrbitEvent },
-  setup: () => ({ THEMES, themeState, SCENARIOS, EVENT_SCENARIOS, MODES, HUES, joinDevice, receive, dropConnection, peopleJoin, peopleLeave, hostPosts, reloadHistory, endEvent }),
+  components: { OrbitRoom, OrbitEvent, SettingsScreen },
+  setup: () => ({ DETAIL_GROUPS, details, detailsAttr, THEMES, themeState, SCENARIOS, EVENT_SCENARIOS, MODES, HUES, joinDevice, receive, dropConnection, peopleJoin, peopleLeave, hostPosts, reloadHistory, endEvent }),
   data() {
     // Orbit's default is black and white; other themes are opt-in.
     themeState.theme = pick<ThemeId>("theme", THEME_ORDER, "mono");
+    readDetails(params.get("details"));
     const room = createRoom();
     const scenario = pick<Scenario>("scenario", Object.keys(SCENARIOS) as Scenario[], "busy");
     loadScenario(room, scenario);
@@ -212,6 +224,7 @@ export default defineComponent({
     frameChoice: "sync",
     hue: "sync",
     "themeState.theme": "sync",
+    details: { handler: "sync", deep: true },
   },
   mounted() {
     addEventListener("resize", () => {
@@ -224,6 +237,8 @@ export default defineComponent({
       const target = e.target as HTMLElement;
       if (target.closest("input, textarea, select, [contenteditable]")) return;
       if (e.key === "ArrowLeft") this.step(-1);
+      // D: flip every board detail at once, for a quick before/after.
+      if (e.key === "d" || e.key === "D") this.setAll(!DETAIL_ORDER.every((g) => details[g]));
       if (e.key === "ArrowRight") this.step(1);
     });
   },
@@ -262,6 +277,9 @@ export default defineComponent({
       this.pos = null;
       localStorage.removeItem(POS_KEY);
     },
+    setAll(on: boolean) {
+      for (const g of DETAIL_ORDER) details[g] = on;
+    },
     step(by: number) {
       const i = MODE_ORDER.indexOf(this.mode);
       this.mode = MODE_ORDER[(i + by + MODE_ORDER.length) % MODE_ORDER.length]!;
@@ -277,6 +295,7 @@ export default defineComponent({
         frame: this.frameChoice,
         hue: String(this.hue),
         theme: themeState.theme,
+        details: writeDetails(),
         scenario: this.scenario,
         mode: this.mode,
         event: this.eventScenario,
@@ -450,6 +469,28 @@ body {
   flex-direction: column;
   gap: 4px;
   color: #bbb;
+}
+.proto-panel .details {
+  border: 1px solid #444;
+  padding: 6px 8px 8px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #bbb;
+}
+.proto-panel .details legend {
+  padding: 0 4px;
+}
+.proto-panel .details .all {
+  display: flex;
+  gap: 6px;
+}
+.proto-panel label.check {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
 }
 .proto-panel select {
   font: inherit;
