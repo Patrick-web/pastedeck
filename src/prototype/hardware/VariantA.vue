@@ -5,8 +5,15 @@
     a skirt (its side wall), a dished top, and drops into the socket when pressed, then springs back.
   -->
   <div class="wall" :data-finish="finish">
+    <!-- The unit hangs on two rack rails; its thick faceplate shows its bottom face and casts a shadow on the wall. -->
+    <span class="rail l" aria-hidden="true"></span>
+    <span class="rail r" aria-hidden="true"></span>
+    <span class="rack-edge" aria-hidden="true"></span>
     <div class="rack">
-      <span v-for="s in SCREWS" :key="s.at" class="screw" :class="s.at" :style="{ '--turn': `${s.turn}deg` }"></span>
+      <!-- Rack ears: oval mounting slots, each with a screw into the rail behind -->
+      <span v-for="s in SCREWS" :key="s.at" class="ear-slot" :class="s.at" aria-hidden="true">
+        <span class="screw" :style="{ '--turn': `${s.turn}deg` }"></span>
+      </span>
 
       <!-- Faceplate header: screen-printed maker mark, the event's name on the LCD, setup -->
       <header class="face-head">
@@ -170,8 +177,12 @@ export default defineComponent({
   --pd-code-type: #c7a6ff;
   --pd-code-attr: #ffcf8a;
   --pd-code-meta: #8d939c;
+  --rail-x: 10px;
+  --thick: 6px;
+  position: relative;
+  isolation: isolate;
   height: 100%;
-  padding: 18px;
+  padding: 18px var(--rail-x) calc(18px + var(--thick));
   background: radial-gradient(ellipse at 50% 0%, #2a2d33 0%, #0b0c0e 70%), #0b0c0e;
   font-family: "Space Grotesk Variable", system-ui, sans-serif;
   color: #d9dde3;
@@ -255,12 +266,62 @@ export default defineComponent({
     var(--brushed),
     linear-gradient(180deg, var(--face-hi), var(--face) 35%, var(--face-lo));
   background-blend-mode: normal, overlay, normal;
+  position: relative;
+  z-index: 1;
+  /* Chamfered edges: the top bevel faces the light, the bottom bevel turns away from it. */
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.2),
-    inset 1px 0 0 rgb(255 255 255 / 0.06),
-    inset 0 -2px 0 rgb(0 0 0 / 0.55),
-    0 14px 40px rgb(0 0 0 / 0.75);
+    inset 0 1px 0 rgb(255 255 255 / 0.34),
+    inset 0 2px 1px rgb(255 255 255 / 0.1),
+    inset 1px 0 0 rgb(255 255 255 / 0.1),
+    inset -1px 0 0 rgb(0 0 0 / 0.3),
+    inset 0 -1px 0 rgb(0 0 0 / 0.75),
+    inset 0 -3px 2px rgb(0 0 0 / 0.3);
 }
+/* The plate's bottom face: shows under it (it's 6mm thick), darker where the rounded corners
+   turn away; and the plate's shadow on the wall behind, tight at the contact, soft further out. */
+.rack-edge {
+  position: absolute;
+  inset: 18px var(--rail-x) calc(18px + var(--thick));
+  z-index: 0;
+  border-radius: 6px;
+  transform: translateY(var(--thick));
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.05), transparent 50%),
+    linear-gradient(to right, #070809, #191b1f 4%, #1d1f23 50%, #191b1f 96%, #070809);
+  box-shadow:
+    0 2px 1px rgb(0 0 0 / 0.85),
+    0 18px 40px rgb(0 0 0 / 0.8);
+}
+/* Rack rails: steel uprights with square cage-nut holes, seen above and below the unit. */
+.rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 34px;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, #050506 0 10px, transparent 10px 22px) center 6px / 10px 22px repeat-y,
+    linear-gradient(90deg, #121316, #2a2c31 30%, #34373c 50%, #24262a 75%, #0f1012);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.6);
+}
+.rail.l { left: var(--rail-x); }
+.rail.r { right: var(--rail-x); }
+/* Oval mounting slots in the rack ears, cut through the plate (lit in reverse) */
+.ear-slot {
+  position: absolute;
+  width: 30px;
+  height: 12px;
+  border-radius: 6px;
+  background: #060708;
+  box-shadow:
+    inset 0 2px 2px rgb(0 0 0 / 0.9),
+    0 -1px 0 rgb(0 0 0 / 0.4),
+    0 1px 0 rgb(255 255 255 / 0.12);
+}
+.ear-slot.tl { left: 7px; top: 18px; }
+.ear-slot.tr { right: 7px; top: 18px; }
+.ear-slot.bl { left: 7px; bottom: 18px; }
+.ear-slot.br { right: 7px; bottom: 18px; }
 
 /*
  * Raised parts (panels, post plates) are built like the keys: ::before is the top face,
@@ -313,11 +374,11 @@ export default defineComponent({
   height: 16px;
   border-radius: 50%;
   background: radial-gradient(circle at var(--spec), #dfe3e9, #868b94 45%, #3c3f45 85%);
+  top: -2px;
   box-shadow:
     inset 0 -1px 1px rgb(0 0 0 / 0.45),
-    0 0 0 2px #0f1012,
-    0 1px 0 2.5px rgb(255 255 255 / 0.1),
-    0 -1px 0 2.5px rgb(0 0 0 / 0.5);
+    0 1px 1px rgb(0 0 0 / 0.85),
+    0 2px 5px rgb(0 0 0 / 0.45);
 }
 .screw::before,
 .screw::after {
@@ -335,10 +396,11 @@ export default defineComponent({
 .screw::after {
   transform: rotate(calc(var(--turn) + 90deg));
 }
-.screw.tl { left: 14px; top: 14px; }
-.screw.tr { right: 14px; top: 14px; }
-.screw.bl { left: 14px; bottom: 14px; }
-.screw.br { right: 14px; bottom: 14px; }
+/* where along its slot each screw ended up */
+.ear-slot.tl .screw { left: 8px; }
+.ear-slot.tr .screw { left: 5px; }
+.ear-slot.bl .screw { left: 6px; }
+.ear-slot.br .screw { left: 9px; }
 
 /* Faceplate legends, cut by an engraving machine: Gorton (Routed Gothic), wide. Monoline,
    so a hairline stroke gives it the width of a real cutter. */
@@ -391,9 +453,12 @@ export default defineComponent({
     repeating-linear-gradient(90deg, rgb(0 0 0 / 0.12) 0 1px, transparent 1px 3px),
     var(--lcd-bg);
   box-shadow:
-    inset 0 2px 7px rgb(0 0 0 / 0.95),
+    inset 0 -2px 0 #3a3e45,
+    inset 0 -3px 0 #24272c,
+    inset 0 3px 7px rgb(0 0 0 / 0.95),
     inset 0 0 0 1px rgb(0 0 0 / 0.85),
-    0 1px 0 rgb(255 255 255 / 0.12);
+    0 -1px 0 rgb(0 0 0 / 0.5),
+    0 1px 0 rgb(255 255 255 / 0.14);
 }
 .lcd-text {
   position: relative;
@@ -630,8 +695,9 @@ kbd {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px;
+  gap: 10px;
+  padding: 12px 14px;
+  overflow: hidden auto;
   border-radius: 5px;
   --print: var(--panel-print);
   --lip: var(--panel-lip);
@@ -649,10 +715,15 @@ kbd {
 /* The QR window: a recessed bezel held by two small screws */
 .bezel {
   position: relative;
-  padding: 12px 22px;
+  padding: 10px 26px;
   border-radius: 5px;
   background: #141619;
-  box-shadow: inset 0 3px 9px rgb(0 0 0 / 0.95), 0 1px 0 rgb(255 255 255 / 0.08);
+  box-shadow:
+    inset 0 -3px 0 #3a3e45,
+    inset 0 -4px 0 #24272c,
+    inset 0 4px 9px rgb(0 0 0 / 0.95),
+    0 -1px 0 rgb(0 0 0 / 0.5),
+    0 1px 0 rgb(255 255 255 / 0.12);
 }
 .bezel-screw {
   position: absolute;
@@ -777,7 +848,11 @@ kbd {
   padding: 0 8px;
   border-radius: 2px;
   background: var(--lcd-bg);
-  box-shadow: inset 0 1px 4px rgb(0 0 0 / 0.95), 0 1px 0 rgb(255 255 255 / 0.08);
+  box-shadow:
+    inset 0 -2px 0 #3a3e45,
+    inset 0 2px 4px rgb(0 0 0 / 0.95),
+    0 -1px 0 rgb(0 0 0 / 0.5),
+    0 1px 0 rgb(255 255 255 / 0.12);
   font-size: 18px;
   line-height: 20px;
 }
@@ -793,10 +868,16 @@ kbd {
   padding: 10px;
   border-radius: 7px;
   background: linear-gradient(180deg, #0e0f11, #17191c);
+  /* a window machined through the 6mm plate: its bottom inner wall is metal facing the light,
+     its top inner wall throws a shadow down onto the frame */
   box-shadow:
-    inset 0 5px 14px rgb(0 0 0 / 0.95),
-    inset 0 -1px 0 rgb(255 255 255 / 0.06),
-    0 1px 0 rgb(255 255 255 / 0.1);
+    inset 0 -5px 0 #3a3e45,
+    inset 0 -6px 0 #23262b,
+    inset 2px 0 0 #1c1e22,
+    inset -2px 0 0 #1c1e22,
+    inset 0 7px 14px rgb(0 0 0 / 0.95),
+    0 -1px 0 rgb(0 0 0 / 0.6),
+    0 1px 0 rgb(255 255 255 / 0.14);
 }
 .glare {
   position: absolute;
@@ -984,6 +1065,15 @@ kbd {
     radial-gradient(circle at var(--spec), rgb(255 255 255 / 0.9) 0 1.5px, transparent 2.5px),
     radial-gradient(circle at 50% 55%, #ff8a8a, #d42020 60%, #5a0d0d);
   box-shadow: 0 0 10px #ff3b3b, 0 0 0 2px #0c0d0f;
+}
+
+.module.raised,
+.deck.raised {
+  --r-h: 0px;
+  box-shadow:
+    0 -2px 0 2px #08090a,
+    0 0 0 3px #0d0e10,
+    0 1px 0 3.5px rgb(255 255 255 / 0.11);
 }
 
 @media (forced-colors: active) {
