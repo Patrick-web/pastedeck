@@ -1097,26 +1097,29 @@ kbd {
    which faces the light, so it's lighter than the plate. */
 .module.raised::after,
 .deck.raised::after {
-  inset: -2px -1.5px -2px;
+  /* 2px out from a 5px corner: the ring's corners are 7px so it runs evenly round the curve */
+  inset: -2px;
   transform: none;
-  border-radius: 6px;
+  border-radius: 7px;
+  /* Shadow is the plate's own colour darkened, never black: a deep gunmetal that lets the metal
+     show through, strongest along the top, gone to a faint tint by the bottom, then the lit wall. */
   background: linear-gradient(
     180deg,
-    rgb(0 0 0 / 0.8) 0,
-    rgb(0 0 0 / 0.5) 8px,
-    rgb(0 0 0 / 0.32) 40%,
-    rgb(0 0 0 / 0.22) calc(100% - 10px),
-    rgb(190 196 206 / 0.3) calc(100% - 2px),
-    rgb(225 230 238 / 0.42) 100%
+    rgb(16 18 22 / 0.62) 0,
+    rgb(18 20 24 / 0.42) 10px,
+    rgb(20 22 26 / 0.26) 45%,
+    rgb(22 24 28 / 0.16) calc(100% - 10px),
+    rgb(180 186 196 / 0.22) calc(100% - 2px),
+    rgb(215 220 228 / 0.34) 100%
   );
 }
 .module.raised::before,
 .deck.raised::before {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.1),
-    inset 0 6px 6px -4px rgb(0 0 0 / 0.55),
-    inset 1px 0 2px -1px rgb(0 0 0 / 0.35),
-    inset -1px 0 2px -1px rgb(0 0 0 / 0.35);
+    inset 0 7px 8px -5px rgb(14 16 20 / 0.45),
+    inset 1px 0 2px -1px rgb(14 16 20 / 0.25),
+    inset -1px 0 2px -1px rgb(14 16 20 / 0.25);
 }
 
 @media (forced-colors: active) {
