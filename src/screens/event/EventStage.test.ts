@@ -69,8 +69,9 @@ describe("EventStage", () => {
 		const stage = await mountStage({ variant: "line" });
 		expect(stage.findAll(".led")).toHaveLength(3);
 		expect(stage.findAll(".led.on")).toHaveLength(3);
+		// No one yet: no LEDs and no wire out to them, rather than a lone empty square.
 		const empty = await mountStage({ variant: "line", attendees: 0 });
-		expect(empty.findAll(".led")).toHaveLength(1);
-		expect(empty.findAll(".led.on")).toHaveLength(0);
+		expect(empty.findAll(".led")).toHaveLength(0);
+		expect(empty.find(".bus").exists()).toBe(false);
 	});
 });
