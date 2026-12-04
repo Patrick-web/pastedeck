@@ -1,6 +1,6 @@
 /**
  * What the event screens say, computed from the event's real state (never printed raw).
- * Ported from the prototype's mock-event.ts wording.
+ * One place for the event screens' words, so they stay consistent.
  */
 import type { EventConnectionState } from "../../events/connection";
 import type { EndReason } from "../../../shared/eventMessages";

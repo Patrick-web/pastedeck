@@ -7,5 +7,5 @@
     "checkJs": false,
     "types": ["node"]
   },
-  "include": ["vite.config.*", "eslint.config.*", "postcss.config.*", "tailwind.config.*"]
+  "include": ["vite.config.*", "eslint.config.*"]
 }

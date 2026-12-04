@@ -1,6 +1,6 @@
 # Building the circuit board UI
 
-The prototype in `src/prototype/` (Orbit, circuit board drawing, terminal themes) becomes the real app. Decided 2026-12-04: one look everywhere, no platform-native skins. The design rules are in `docs/design/guidelines/`.
+The prototype in `src/prototype/` (Orbit, circuit board drawing, terminal themes; deleted once built, see commit `394d64c`) became the real app. Decided 2026-12-04: one look everywhere, no platform-native skins. The design rules are in `docs/design/guidelines/`.
 
 ## What the real app lacks today
 
@@ -29,4 +29,4 @@ The prototype in `src/prototype/` (Orbit, circuit board drawing, terminal themes
 3. Room screen: header, circuit board, timeline (sheet on compact, column from 840 px), composer, pairing / empty room, start screen with Rejoin.
 4. Event screens: host (panel, posts, projector), attendee, projector.
 5. Settings: theme picker (Mono default, Phosphor, Amber, Paper, Signature colour), device name.
-6. Remove the old components, Tailwind, animate.css; delete the prototype once nothing points at it.
+6. Remove the old components, Tailwind, animate.css; delete the prototype once nothing points at it. Done 2026-12-04: the prototype's decisions live in the real screens and in `docs/design/guidelines/`.

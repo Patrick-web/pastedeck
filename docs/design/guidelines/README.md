@@ -2,7 +2,7 @@
 
 How the reworked Paste Deck looks, behaves and reads. They build on [the framing](../00-framing.md) and [the research](../research/README.md).
 
-**Direction (locked 2026-12-04):** one look everywhere, the **circuit board** drawn like a terminal: square, straight lines at 0°/45°/90°, progress in lit steps, nothing moving while idle, black and white by default with opt-in themes, labels instead of explanations. Platform changes layout and input only. The working reference is the prototype in `src/prototype/` (`bun run dev`, then `/prototype.html`).
+**Direction (locked 2026-12-04):** one look everywhere, the **circuit board** drawn like a terminal: square, straight lines at 0°/45°/90°, progress in lit steps, nothing moving while idle, black and white by default with opt-in themes, labels instead of explanations. Platform changes layout and input only. The prototype that led here (`src/prototype/`) was deleted on 2026-12-04; paths to it in these docs refer to commit `394d64c`. The working reference is now the app itself: `src/screens/` and `src/ui/`.
 
 | Doc | What it decides |
 |---|---|

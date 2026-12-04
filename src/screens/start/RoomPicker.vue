@@ -44,8 +44,7 @@
         <p v-if="error" id="room-code-error" data-test="room-code-error" role="alert" class="error">{{ error }}</p>
       </form>
 
-      <section class="event" aria-labelledby="event-title">
-        <h2 id="event-title" class="pd-label eyebrow">Event</h2>
+      <section class="event" aria-label="Event">
         <form class="join" data-test="join-event-form" @submit.prevent="joinEvent">
           <WordInput v-model="eventWords" data-test="event-name-input" label="Join an event" placeholder="Event name"
             :invalid="!!eventError" @submit="joinEvent" />
@@ -201,15 +200,6 @@ export default defineComponent({
 .actions :deep(.p-title) {
   font-weight: 600;
 }
-.eyebrow {
-  display: block;
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--pd-color-text-secondary);
-}
 .row {
   display: flex;
   gap: 8px;
@@ -250,9 +240,6 @@ export default defineComponent({
   gap: 10px;
   padding-top: 20px;
   border-top: 1px solid var(--pd-color-border-subtle);
-}
-.event h2 {
-  margin: 0;
 }
 /* Join first, hosting under it, with a gap between the two. */
 .event .join {
