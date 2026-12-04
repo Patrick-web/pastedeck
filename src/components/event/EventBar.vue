@@ -40,7 +40,7 @@
             class="flex-1 min-w-0 bg-primary-color rounded-xl px-3 py-2 text-xs font-mono" @focus="selectAll" />
           <button data-test="copy-attendee-link" type="button" class="bg-btn-color rounded-xl px-3 text-sm"
             @click="copyLink">
-            {{ copied ? "Copied" : "Copy" }}
+            {{ copied ? "Copied" : copyFailed ? "Couldn't copy. Select the link and copy it" : "Copy" }}
           </button>
         </div>
         <p v-if="state.files === 'live'" data-test="live-files" class="text-xs opacity-70">
@@ -81,7 +81,7 @@ export default defineComponent({
   },
   emits: ["leave", "end", "delete"],
   data() {
-    return { qrSvg: "", copied: false };
+    return { qrSvg: "", copied: false, copyFailed: false };
   },
   computed: {
     /** A report names the event by id only: the key stays in the reporter's link. */
@@ -128,9 +128,14 @@ export default defineComponent({
       if (window.confirm("Delete every post and file in this event now? This can't be undone.")) this.$emit("delete");
     },
     async copyLink() {
-      await navigator.clipboard.writeText(this.attendeeLink);
-      this.copied = true;
-      setTimeout(() => (this.copied = false), 1500);
+      try {
+        await navigator.clipboard.writeText(this.attendeeLink);
+        this.copied = true;
+        setTimeout(() => (this.copied = false), 1500);
+      } catch {
+        this.copyFailed = true;
+        setTimeout(() => (this.copyFailed = false), 4000);
+      }
     },
     selectAll(event: Event) {
       (event.target as HTMLInputElement).select();

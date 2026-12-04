@@ -18,6 +18,7 @@
     >
       <p class="text-center sm:text-3xl text-2xl font-bold mb-5">Settings</p>
       <button
+        data-test="dark-mode"
         @click="toggleDarkMode(!darkOn)"
         :class="[
           darkOn ? 'bg-active-color' : 'bg-primary-color',
@@ -50,8 +51,8 @@
         </div>
         <div class="flex flex-col items-start text-d">
           <p class="font-normal">Dark Mode</p>
-          <p class="font-light text-sm">
-            {{ darkOn == "light" ? "Off" : "On" }}
+          <p class="font-light text-sm" data-test="dark-mode-state">
+            {{ darkOn ? "On" : "Off" }}
           </p>
         </div>
       </button>

@@ -136,9 +136,41 @@ describe("App", () => {
 		vi.stubGlobal("innerWidth", 700);
 		history.replaceState(null, "", "/#maple-river-tiger-cloud");
 		const wrapper = mountApp();
+		lastSocket().emit("open");
+		lastSocket().receive({ type: "welcome", id: "me", peers: [] });
 		await flushPromises();
 
 		expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(true);
+	});
+
+	it("shows the upload panel only once in the room, and keeps it (and its drafts) through a reconnect", async () => {
+		vi.stubGlobal("innerWidth", 700);
+		history.replaceState(null, "", "/#maple-river-tiger-cloud");
+		const wrapper = mountApp();
+		const composer = () => wrapper.findComponent({ name: "UploadContainer" }).exists();
+		await flushPromises();
+		expect(composer()).toBe(false);
+
+		lastSocket().emit("open");
+		lastSocket().receive({ type: "welcome", id: "me", peers: [] });
+		await flushPromises();
+		expect(composer()).toBe(true);
+
+		lastSocket().emit("close");
+		await flushPromises();
+		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/reconnecting/i);
+		expect(composer()).toBe(true);
+	});
+
+	it("hides the upload panel when the room is full", async () => {
+		vi.stubGlobal("innerWidth", 700);
+		history.replaceState(null, "", "/#maple-river-tiger-cloud");
+		const wrapper = mountApp();
+		lastSocket().emit("open");
+		lastSocket().receive({ type: "error", error: "room-full" });
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: "UploadContainer" }).exists()).toBe(false);
 	});
 
 	it("leaves the room", async () => {

@@ -105,13 +105,17 @@ export default defineComponent({
       /** Files on their way from other devices. */
       incoming: [] as Progress[],
       deviceName: guessDeviceName(navigator.userAgent),
+      /** This room's server has welcomed us at least once. */
+      roomJoined: false,
     };
   },
   computed: {
     /** Rooms: every device posts. Events: only the host. */
     canPost(): boolean {
       if (this.event) return this.event.session.state.host && this.event.session.state.event === "live";
-      return this.roomCode !== null;
+      // Rooms: once joined, and through a reconnect (so drafts survive); not while first connecting or when full.
+      const status = this.session?.state.room.status;
+      return this.roomCode !== null && this.roomJoined && (status === "connected" || status === "reconnecting");
     },
     filteredPastes(): ListedPaste[] {
       const pastes = this.pasteList.items;
@@ -120,6 +124,12 @@ export default defineComponent({
     },
   },
   watch: {
+    session() {
+      this.roomJoined = false;
+    },
+    "session.state.room.status"(status: string | undefined) {
+      if (status === "connected") this.roomJoined = true;
+    },
     /** An expired event's posts are gone from the server; drop them here too. */
     "event.session.state.event"(state: string | null) {
       if (state === "expired") this.pasteList.clear();
