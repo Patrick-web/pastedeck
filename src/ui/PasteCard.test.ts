@@ -26,7 +26,7 @@ const file = (paste_type: "image" | "file", file_name: string): ListedPaste => (
 	file_buffer: new ArrayBuffer(0),
 	file_url: "blob:local#1",
 });
-const mountCard = (e: TimelineEntry, names: Record<string, string> = {}, more: { number?: number; devices?: string[] } = {}) =>
+const mountCard = (e: TimelineEntry, names: Record<string, string> = {}, more: { number?: number; devices?: string[]; hideSender?: boolean; quietSent?: boolean } = {}) =>
 	mount(PasteCard, { props: { entry: e, now: NOW, names, ...more }, global: { directives: { highlightjs: {} } } });
 
 afterEach(() => {
@@ -139,6 +139,9 @@ describe("PasteCard: board marks", () => {
 		const card = mountCard(entry(text("hi")), {}, { number: 3 });
 		expect(card.find("[data-test=chip]").text()).toBe("TXT");
 		expect(card.find("[data-test=silk]").exists()).toBe(false);
+		// The type tag shares the header row; no decoration around the card.
+		expect(card.find("header [data-test=chip]").exists()).toBe(true);
+		for (const deco of [".pins", ".pin1", ".trace", ".via"]) expect(card.find(deco).exists(), deco).toBe(false);
 	});
 
 	it("shows code in a terminal with line numbers", () => {
@@ -146,6 +149,23 @@ describe("PasteCard: board marks", () => {
 		expect(card.find("[data-test=gutter]").text()).toBe("1\n2\n3");
 		expect(card.find("[data-test=gutter]").attributes("aria-hidden")).toBe("true");
 		expect(card.find("[data-test=chip]").text()).toBe("CODE");
+		// The chip already says CODE: the terminal doesn't repeat it.
+		expect(card.find("[data-test=paste-code]").text()).not.toMatch(/code|lines/i);
+	});
+
+	it("can leave out the sender when every post is from the same person", () => {
+		const card = mountCard(entry(text("hi")), {}, { hideSender: true });
+		expect(card.find("[data-test=sender]").exists()).toBe(false);
+		expect(card.find("[data-test=time]").exists()).toBe(true);
+		const own = mountCard(entry(text("hi"), { from: "me", delivery: { e: { state: "sent", bytes: 1, total: 1 } } }), {}, { hideSender: true });
+		expect(own.text()).not.toMatch(/everyone/i);
+	});
+
+	it("can show delivery only while it needs attention: not once sent", () => {
+		const sent = mountCard(entry(text("hi"), { from: "me", delivery: { e: { state: "sent", bytes: 1, total: 1 } } }), {}, { quietSent: true });
+		expect(sent.find("[data-test=delivery]").exists()).toBe(false);
+		const failed = mountCard(entry(text("hi"), { from: "me", delivery: { e: { state: "failed", bytes: 0, total: 1 } } }), {}, { quietSent: true });
+		expect(failed.find("[data-test=delivery]").exists()).toBe(true);
 	});
 });
 

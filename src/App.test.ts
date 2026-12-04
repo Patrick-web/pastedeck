@@ -454,8 +454,9 @@ describe("App", () => {
 			lastSocket().receive({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0 });
 			await flushPromises();
 
-			// Narrow screen: the event panel opens in a sheet.
+			// Narrow screen: the event panel opens in a sheet, and End is in Manage.
 			await wrapper.find("[data-test=open-panel]").trigger("click");
+			await wrapper.find("[data-test=manage]").trigger("click");
 			await wrapper.find("[data-test=end-event]").trigger("click");
 			expect(lastSocket().sent.at(-1)).not.toEqual({ type: "end" });
 			await wrapper.find("[data-test=confirm-end]").trigger("click");

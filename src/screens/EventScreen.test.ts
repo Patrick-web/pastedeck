@@ -49,6 +49,12 @@ async function ready(...args: Parameters<typeof mountScreen>) {
 
 const status = (screen: ReturnType<typeof mountScreen>["screen"]) => screen.find("[data-test=event-status]").text();
 
+/** Opens the host's Manage sheet, where the rare actions live. */
+async function openManage(screen: ReturnType<typeof mountScreen>["screen"]) {
+	await screen.find("[data-test=manage]").trigger("click");
+	return screen.find("[data-test=manage-sheet]");
+}
+
 describe("EventScreen status", () => {
 	it("says the event is live and how many are connected", async () => {
 		const { screen } = await ready();
@@ -99,10 +105,12 @@ describe("EventScreen status", () => {
 		expect(status((await ready({ status: "refused", refusal: "not-allowed" })).screen)).toMatch(/can't open events/i);
 	});
 
-	it("shows which reconnect attempt it is on", async () => {
-		const { screen } = await ready({ status: "reconnecting", attempt: 2 });
+	it("shows which reconnect attempt it is on, in one place only", async () => {
+		const { screen } = await ready({ status: "reconnecting", attempt: 2 }, { connected: false });
 		expect(status(screen)).toMatch(/attempt 2/i);
 		expect(screen.find("[data-test=retry-now]").exists()).toBe(true);
+		expect(screen.find("[data-test=composer-status]").exists()).toBe(false);
+		expect(screen.text().match(/attempt 2/gi)).toHaveLength(1);
 	});
 
 	it("says when the event has ended, and replaces the composer", async () => {
@@ -122,8 +130,12 @@ describe("EventScreen status", () => {
 		expect(attendee.find("[data-test=event-expired]").text()).toMatch(/saved are still on this device/i);
 	});
 
-	it("shows when everything will be deleted", async () => {
-		expect((await ready()).screen.find("[data-test=expires]").text()).toMatch(/deleted 24 hours after it ends/i);
+	it("shows when everything will be deleted: in Manage for the host, unless it's soon", async () => {
+		const { screen } = await ready();
+		expect(screen.find("[data-test=expires]").exists()).toBe(false);
+		expect((await openManage(screen)).find("[data-test=manage-expires]").text()).toMatch(/deleted 24 hours after it ends/i);
+		const soon = (await ready({ event: "ended", expiresAt: Date.now() + 10 * 60_000 })).screen;
+		expect(soon.find("[data-test=expires]").text()).toMatch(/deleted in 10 min/i);
 		expect((await ready({}, { host: false })).screen.find("[data-test=expires]").text()).toMatch(/deleted/i);
 	});
 
@@ -164,7 +176,10 @@ describe("EventScreen host", () => {
 		expect(screen.find("[data-test=copy-attendee-link]").attributes("aria-label")).toBe("Copy attendee link");
 		expect(screen.find("[data-test=qr] svg").exists()).toBe(true);
 		expect(screen.html()).not.toContain(hostLink.hostToken);
-		expect(screen.find("[data-test=host-warning]").text()).toMatch(/post as you/i);
+		// The host link's warning sits where the host link is: in Manage, which still never draws the link.
+		expect(screen.find("[data-test=host-warning]").exists()).toBe(false);
+		expect((await openManage(screen)).find("[data-test=host-warning]").text()).toMatch(/post as you/i);
+		expect(screen.html()).not.toContain(hostLink.hostToken);
 	});
 
 	it("draws the QR code once the event confirms host rights", async () => {
@@ -236,14 +251,53 @@ describe("EventScreen host", () => {
 		expect(screen.find("[data-test=event-notice]").text()).toMatch(/couldn’t copy/i);
 	});
 
-	it("tells the host when files only reach people connected right now", async () => {
-		expect((await ready({ files: "live" })).screen.find("[data-test=live-files]").text()).toMatch(/live only/i);
-		expect((await ready({ files: "stored" })).screen.find("[data-test=live-files]").exists()).toBe(false);
+	it("keeps the main screen to the name, the posts, the composer and sharing", async () => {
+		const { screen } = await ready({ files: "live" });
+		for (const t of ["usage-row", "storage-note", "copy-host-link", "phone", "end-event", "delete-event", "leave-event", "expires", "live-files", "post-count"]) {
+			expect(screen.find(`[data-test=${t}]`).exists(), t).toBe(false);
+		}
+		expect(screen.find("[data-test=qr]").exists()).toBe(true);
+		expect(screen.find("[data-test=present]").exists()).toBe(true);
+		expect(screen.find("[data-test=manage]").exists()).toBe(true);
+	});
+
+	it("opens Manage from the phone sheet too", async () => {
+		stubResize(400, 800);
+		const { screen } = await ready();
+		await flushPromises();
+		await screen.find("[data-test=open-panel]").trigger("click");
+		await screen.find("[data-test=panel-sheet] [data-test=manage]").trigger("click");
+		expect(screen.find("[data-test=panel-sheet]").exists()).toBe(false);
+		expect(screen.find("[data-test=manage-sheet] [data-test=end-event]").exists()).toBe(true);
+	});
+
+	it("doesn't label every post as the host's on the host's own screen", async () => {
+		const { screen } = await ready();
+		timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "hello" }, "host", "Host");
+		await flushPromises();
+		expect(screen.find("[data-test=post] [data-test=sender]").exists()).toBe(false);
+	});
+
+	it("tells the host files are live only when a file is attached, and in Manage", async () => {
+		const { screen } = await ready({ files: "live" });
+		const input = screen.find("[data-test=file-input]");
+		Object.defineProperty(input.element, "files", { value: [new File(["x"], "a.pdf")], configurable: true });
+		await input.trigger("change");
+		expect(screen.find("[data-test=file-note]").text()).toMatch(/live only/i);
+		expect((await openManage(screen)).find("[data-test=live-files]").text()).toMatch(/live only/i);
+		const stored = (await ready({ files: "stored" })).screen;
+		expect((await openManage(stored)).find("[data-test=live-files]").exists()).toBe(false);
 		expect((await ready({ files: "live" }, { host: false })).screen.find("[data-test=live-files]").exists()).toBe(false);
+	});
+
+	it("warns on the main screen only when posts or places are running out", async () => {
+		expect((await ready({ attendees: 100 })).screen.find("[data-test=usage-warning]").exists()).toBe(false);
+		expect((await ready({ attendees: 190 })).screen.find("[data-test=usage-warning]").text()).toMatch(/10 places left/i);
 	});
 
 	it("meters posts and people against the plan in 20 steps, and says storage use isn't reported", async () => {
 		const { screen } = await ready({ attendees: 100 });
+		await openManage(screen);
 		const rows = screen.findAll("[data-test=usage-row]");
 		expect(rows.map((r) => r.text())).toEqual([expect.stringMatching(/posts.*000\/500/i), expect.stringMatching(/connected.*100\/200/i)]);
 		expect(rows[1]?.find("[role=meter]").attributes("aria-valuetext")).toBe("100 of 200");
@@ -254,11 +308,13 @@ describe("EventScreen host", () => {
 
 	it("ends the event only after confirming, with the real deletion date", async () => {
 		const { screen, session } = await ready();
+		await openManage(screen);
 		await screen.find("[data-test=end-event]").trigger("click");
 		expect(screen.find("[data-test=confirm]").text()).toMatch(/end the event\?.*deleted/i);
 		await screen.find("[data-test=confirm-cancel]").trigger("click");
 		expect(session.calls).not.toContain("end");
 
+		await openManage(screen);
 		await screen.find("[data-test=end-event]").trigger("click");
 		await screen.find("[data-test=confirm-end]").trigger("click");
 		expect(session.calls).toContain("end");
@@ -266,10 +322,12 @@ describe("EventScreen host", () => {
 
 	it("deletes the event only after confirming", async () => {
 		const { screen, session } = await ready();
+		await openManage(screen);
 		await screen.find("[data-test=delete-event]").trigger("click");
 		await screen.find("[data-test=confirm-cancel]").trigger("click");
 		expect(session.calls).not.toContain("delete");
 
+		await openManage(screen);
 		await screen.find("[data-test=delete-event]").trigger("click");
 		await screen.find("[data-test=confirm-delete]").trigger("click");
 		expect(session.calls).toContain("delete");
@@ -277,12 +335,14 @@ describe("EventScreen host", () => {
 
 	it("hides End once ended, but keeps Delete", async () => {
 		const { screen } = await ready({ event: "ended" });
+		await openManage(screen);
 		expect(screen.find("[data-test=end-event]").exists()).toBe(false);
 		expect(screen.find("[data-test=delete-event]").exists()).toBe(true);
 	});
 
 	it("keeps End and Delete visible but disabled while reconnecting", async () => {
 		const { screen, session } = await ready({ status: "reconnecting" }, { connected: false });
+		await openManage(screen);
 		await screen.find("[data-test=end-event]").trigger("click");
 		expect(screen.find("[data-test=confirm]").exists()).toBe(false);
 		expect(session.calls).not.toContain("end");
@@ -290,6 +350,7 @@ describe("EventScreen host", () => {
 
 	it("emits leave", async () => {
 		const { screen } = await ready();
+		await openManage(screen);
 		await screen.find("[data-test=leave-event]").trigger("click");
 		expect(screen.emitted("leave")).toHaveLength(1);
 	});
@@ -311,7 +372,8 @@ describe("EventScreen host", () => {
 		expect(timeline.items[0]).toMatchObject({ from: "me" });
 		expect(timeline.items[0]?.delivery?.[EVENT_PEER]?.state).toBe("sent");
 		expect(screen.findAll("[data-test=post]")).toHaveLength(1);
-		expect(screen.find("[data-test=post-count]").text()).toBe("001/500");
+		await openManage(screen);
+		expect(screen.find("[data-test=usage-row]").text()).toMatch(/001\/500/);
 	});
 
 	it("presents with P, showing the attendee QR and never the host link", async () => {
@@ -341,6 +403,7 @@ describe("EventScreen host", () => {
 
 	it("shows the host link QR for a phone only after a warning", async () => {
 		const { screen } = await ready();
+		await openManage(screen);
 		await screen.find("[data-test=phone]").trigger("click");
 		expect(screen.find("[data-test=phone-qr]").exists()).toBe(false);
 		await screen.find("[data-test=phone-reveal]").trigger("click");

@@ -19,9 +19,10 @@ describe("PQr", () => {
 		expect(svg.find("rect").attributes("fill")).toBe("#fff");
 		expect(svg.findAll("path").some((p) => p.attributes("fill") === "#000")).toBe(true);
 		expect(svg.find("text").text()).toBe("PD");
-		// Pins and silkscreen sit outside the well.
-		expect(qr.find("[data-test=qr-well] .qc-pins").exists()).toBe(false);
-		expect(qr.findAll(".qc-pins")).toHaveLength(4);
+		// Just the code on white: no chip frame, pin-1 mark or pins around it.
+		expect(qr.find(".qc-frame").exists()).toBe(false);
+		expect(qr.find(".qc-pin1").exists()).toBe(false);
+		expect(qr.findAll(".qc-pins")).toHaveLength(0);
 	});
 
 	it("prints no tiny label on the chip", async () => {

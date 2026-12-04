@@ -38,7 +38,7 @@
     <template v-else>
       <!-- Expanded: the event panel on the left -->
       <aside v-if="expanded && state.host" class="panel" aria-label="Event">
-        <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" @notify="notify" />
+        <EventPanel v-bind="panelProps" @present="present" @manage="openManage" @notify="notify" />
       </aside>
 
       <!-- Feed first: header, a thin board strip, then the posts in a centred column with the composer under them -->
@@ -53,9 +53,9 @@
               <button v-if="state.status === 'reconnecting' || state.status === 'refused'" type="button" class="link-btn" data-test="retry-now"
                 @click="session.retryNow()">Try now</button>
             </p>
-            <p v-if="expiry" class="expiry" :class="{ urgent: expiry.urgent }" data-test="expires">
-              <PIcon v-if="expiry.urgent" name="alert" :size="15" />{{ expiry.text }}
-            </p>
+            <!-- Only what needs attention now: deletion within the hour, posts or places running out -->
+            <p v-if="expiry && expiry.urgent" class="expiry urgent" data-test="expires"><PIcon name="alert" :size="15" />{{ expiry.text }}</p>
+            <p v-if="usageWarning" class="expiry urgent" data-test="usage-warning"><PIcon name="alert" :size="15" />{{ usageWarning }}</p>
           </div>
           <button v-if="!expanded && state.host" ref="panelBtn" type="button" class="event-btn pd-caps" aria-haspopup="dialog" data-test="open-panel" @click="sheet = true">
             <PIcon name="qr" :size="18" /> Event
@@ -69,10 +69,9 @@
             :kept="kept" :live-files="liveFiles" :upload="upload" :refused-key="refusedKey" />
         </div>
 
-        <div class="posts-head pd-legend pd-via-start"><b>Your posts</b><span class="pill-count pd-readout" data-test="post-count">{{ postCount }}</span></div>
         <div class="list" data-test="posts">
           <EmptyBoard v-if="!timeline.items.length" label="No posts yet" data-test="empty" />
-          <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :now="now" :names="NAMES" data-test="post" @open="viewing = $event" @retry="retry" />
+          <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :now="now" :names="NAMES" hide-sender quiet-sent data-test="post" @open="viewing = $event" @retry="retry" />
         </div>
 
         <!-- The status line docks just above the composer -->
@@ -80,7 +79,8 @@
 
         <!-- Kept mounted through reconnects and resizes so the draft survives -->
         <div class="composer-slot">
-          <Composer v-if="phase !== 'ended'" label="Post" :send="post" :blocked="blocked" :max-bytes="fileLimit" @result="onResult" />
+          <Composer v-if="phase !== 'ended'" label="Post" :send="post" :blocked="blocked" :show-blocked="false" :max-bytes="fileLimit"
+            :file-note="liveFiles ? 'Files are live only: people who join later miss them.' : ''" @result="onResult" />
           <div v-else class="ended-box" role="status" data-test="ended">
             <PIcon name="lock" :size="18" /><span><b>Ended.</b> Nothing more can be posted.<template v-if="expiry"> {{ expiry.text }}</template></span>
           </div>
@@ -93,7 +93,17 @@
       <div v-trap-focus class="sheet pd-cut pd-cut-open-bottom" role="dialog" aria-label="Event" aria-modal="true" data-test="panel-sheet">
         <MountHoles />
         <div class="sheet-head pd-pads"><b class="pd-caps">Event</b><button type="button" class="icon-btn" aria-label="Close" @click="closeSheet"><PIcon name="x" :size="20" /></button></div>
-        <EventPanel v-bind="panelProps" @present="present" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" @notify="notify" />
+        <EventPanel v-bind="panelProps" @present="present" @manage="openManage" @notify="notify" />
+      </div>
+    </div>
+
+    <!-- Manage: the rare actions, one tap away. A dialog when wide, a bottom sheet on a phone. -->
+    <div v-if="manageShown" class="scrim" :class="{ bottom: !expanded }" @click.self="closeManage">
+      <div v-trap-focus ref="manageBox" class="pd-cut" :class="expanded ? 'dialog manage' : 'sheet pd-cut-open-bottom'" role="dialog" aria-modal="true"
+        aria-label="Manage event" tabindex="-1" data-test="manage-sheet">
+        <MountHoles />
+        <div class="sheet-head pd-pads"><b class="pd-caps">Manage</b><button type="button" class="icon-btn" aria-label="Close" @click="closeManage"><PIcon name="x" :size="20" /></button></div>
+        <EventManage v-bind="manageProps" @phone="openPhone" @end="ask('end')" @delete="ask('delete')" @leave="leave" @notify="notify" />
       </div>
     </div>
 
@@ -182,9 +192,10 @@ import EmptyBoard from "../../ui/board/EmptyBoard.vue";
 import Led, { type LedState } from "../../ui/board/Led.vue";
 import MountHoles from "../../ui/board/MountHoles.vue";
 import StatusToast from "../../ui/board/StatusToast.vue";
-import { clock, ofMax } from "../../ui/board/readout";
+import { clock } from "../../ui/board/readout";
 import CountFade from "./CountFade.vue";
 import { eventLed, ledRest } from "./eventLed";
+import EventManage from "./EventManage.vue";
 import EventPanel from "./EventPanel.vue";
 import EventPresenter from "./EventPresenter.vue";
 import EventStage, { type StageUpload } from "./EventStage.vue";
@@ -219,7 +230,7 @@ function toPaste(entry: TimelineEntry): Paste {
 
 export default defineComponent({
   directives: { trapFocus },
-  components: { BoardMeter, Composer, CountFade, EmptyBoard, EventPanel, EventPresenter, EventStage, Led, MountHoles, PasteCard, PIcon, PQr, StatusToast },
+  components: { BoardMeter, Composer, CountFade, EmptyBoard, EventManage, EventPanel, EventPresenter, EventStage, Led, MountHoles, PasteCard, PIcon, PQr, StatusToast },
   props: {
     link: { type: Object as PropType<EventLink>, required: true },
     session: { type: Object as PropType<EventSession>, required: true },
@@ -235,6 +246,7 @@ export default defineComponent({
       now: Date.now(),
       saved: readSaved(this.link.eventId),
       sheet: false,
+      manage: false,
       confirming: null as "end" | "delete" | "leave" | null,
       phone: null as "warn" | "shown" | null,
       phoneLeft: PHONE_SECONDS,
@@ -298,11 +310,15 @@ export default defineComponent({
     statusRest(): string {
       return ledRest(this.state, "host");
     },
-    postCount(): string {
-      return ofMax(this.kept, this.limits.maxPosts);
-    },
     toastText(): string {
       return this.toast || this.state.notice;
+    },
+    manageShown(): boolean {
+      return this.manage && this.saved && !this.deleted && this.state.host;
+    },
+    /** A limit almost reached (posts or places), for the main screen; the meters themselves stay in Manage. */
+    usageWarning(): string {
+      return this.rows.find((r) => r.warn)?.warning ?? "";
     },
     sheetShown(): boolean {
       return this.sheet && !this.expanded && this.saved && !this.deleted && this.state.host;
@@ -325,15 +341,18 @@ export default defineComponent({
         ? `Live sharing · up to ${formatBytes(this.limits.maxEventStorage, 0)} · use not reported`
         : `Storage · up to ${formatBytes(this.limits.maxEventStorage, 0)} · use not reported`;
     },
-    panelProps(): { attendeeLink: string; hostLink: string; liveFiles: boolean; ended: boolean; canManage: boolean; rows: UsageRow[]; storageNote: string } {
+    panelProps(): { attendeeLink: string; ended: boolean } {
+      return { attendeeLink: this.attendeeLink, ended: this.phase === "ended" };
+    },
+    manageProps(): { hostLink: string; liveFiles: boolean; ended: boolean; canManage: boolean; rows: UsageRow[]; storageNote: string; expiry: string } {
       return {
-        attendeeLink: this.attendeeLink,
         hostLink: this.hostLink,
         liveFiles: this.liveFiles,
         ended: this.phase === "ended",
         canManage: this.state.host && this.state.status === "connected" && !this.deleted,
         rows: this.rows,
         storageNote: this.storageNote,
+        expiry: this.expiry?.text ?? "",
       };
     },
     /** The host's newest post still on its way to the event. */
@@ -375,6 +394,7 @@ export default defineComponent({
       this.presenting = false;
       this.confirming = null;
       this.sheet = false;
+      this.manage = false;
       this.closePhone();
       this.$nextTick(() => (this.$refs.goneHead as HTMLElement | undefined)?.focus());
     },
@@ -434,7 +454,26 @@ export default defineComponent({
       this.sheet = false;
       this.$nextTick(() => (this.$refs.panelBtn as HTMLElement | undefined)?.focus());
     },
+    openManage() {
+      this.sheet = false;
+      this.manage = true;
+      this.$nextTick(() => (this.$refs.manageBox as HTMLElement | undefined)?.focus());
+    },
+    /** Closes Manage and puts focus back on what opened it: the panel's button, or the phone's Event button. */
+    closeManage() {
+      this.manage = false;
+      this.$nextTick(() => {
+        const root = this.$refs.root as HTMLElement | undefined;
+        const btn = root?.querySelector<HTMLElement>("aside.panel [data-test=manage]") ?? (this.$refs.panelBtn as HTMLElement | undefined);
+        btn?.focus();
+      });
+    },
     onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && this.manageShown && !this.confirming && !this.phone) {
+        e.preventDefault();
+        this.closeManage();
+        return;
+      }
       // Escape closes the sheet from anywhere while it's open.
       if (e.key === "Escape" && this.sheetShown && !this.confirming && !this.phone && !this.viewing) {
         e.preventDefault();
@@ -456,6 +495,7 @@ export default defineComponent({
     },
     ask(which: "end" | "delete" | "leave") {
       this.sheet = false;
+      this.manage = false;
       this.confirming = which;
       this.$nextTick(() => (this.$refs.cancel as HTMLElement | undefined)?.focus());
     },
@@ -470,6 +510,7 @@ export default defineComponent({
     },
     openPhone() {
       this.sheet = false;
+      this.manage = false;
       this.phone = "warn";
       this.$nextTick(() => (this.$refs.phoneDialog as HTMLElement | undefined)?.focus());
     },
@@ -646,23 +687,8 @@ h1 {
 .expanded .stage-box {
   margin-top: 10px;
 }
-.posts-head {
-  flex: none;
-  margin: 8px var(--gutter) 0;
-  padding: 10px 0;
-}
-.expanded .posts-head {
-  margin-top: 10px;
-  padding: 14px 0 10px;
-}
-.pill-count {
-  font-size: var(--pd-type-caption-size);
-  font-weight: 700;
-  padding: 0 7px;
-  border: 1px solid var(--pd-color-border);
-  color: var(--pd-color-text-secondary);
-}
 .list {
+  margin-top: 12px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -860,6 +886,13 @@ h1 {
   flex-direction: column;
   gap: 12px;
   outline: none;
+}
+.dialog.manage {
+  width: min(440px, 100%);
+  max-height: 88%;
+  overflow-y: auto;
+  padding-top: 0;
+  gap: 0;
 }
 .dialog h2 {
   margin: 0;
