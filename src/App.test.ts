@@ -9,6 +9,7 @@ import type { Paste } from "./pastes/types";
 import { CLOSE_TOO_MANY } from "../shared/closeCodes";
 import { phraseId } from "../shared/phrase";
 import { savedKey } from "./screens/event/EventHost.vue";
+import RoomPicker from "./screens/start/RoomPicker.vue";
 import WordInput from "./ui/WordInput.vue";
 import { namedEvent } from "./events/nameKey";
 
@@ -344,6 +345,17 @@ describe("App", () => {
 
 			await vi.waitFor(() => expect(wrapper.find("[data-test=post]").text()).toContain("slides here"));
 			expect(wrapper.find("[data-test=event-title]").text()).toBe("gdg ke 2027");
+		});
+
+		it("joins an event typed by name on the start screen", async () => {
+			const named = await namedEvent("gdg-ke-2027");
+			const wrapper = mountApp();
+
+			await wrapper.findComponent(RoomPicker).vm.$emit("joinEvent", "gdg-ke-2027");
+			await vi.waitFor(() => expect(FakeWebSocket.all.length).toBe(1));
+
+			expect(location.hash).toBe("#e=gdg-ke-2027");
+			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/n/${named.eventId}$`));
 		});
 
 		it("shows the start screen for a broken event link, not a room", async () => {

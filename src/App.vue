@@ -1,7 +1,7 @@
 <template>
   <div class="app">
     <RoomPicker v-if="!roomCode && !event && !openingEvent" :host-error="hostError" :hosting="hosting" :last-room="lastRoom" @join="joinRoom"
-      @host-event="hostEvent" @settings="showSettings = true" />
+      @host-event="hostEvent" @join-event="joinEvent" @settings="showSettings = true" />
     <EventScreen v-else-if="event" :link="event.link" :session="event.session" :timeline="timeline" :origin="origin"
       :report-email="reportEmail" @leave="leaveRoom" @settings="showSettings = true" />
     <RoomScreen v-else-if="session && roomCode" :code="roomCode" :session="session" :timeline="timeline"
@@ -12,7 +12,7 @@
 
 <script lang="ts">
 import { defineComponent, markRaw } from "vue";
-import RoomPicker from "./components/room/RoomPicker.vue";
+import RoomPicker from "./screens/start/RoomPicker.vue";
 import RoomScreen from "./screens/RoomScreen.vue";
 import EventScreen from "./screens/EventScreen.vue";
 import SettingsSheet from "./screens/SettingsSheet.vue";
@@ -87,6 +87,11 @@ export default defineComponent({
     /** Join a room picked in the app. The room goes in the link, so it can be shared or reloaded. */
     joinRoom(name: string) {
       history.pushState(null, "", phraseLink(location.origin, name));
+      this.openRoomFromLink();
+    },
+    /** Open an event by its name, as an attendee. */
+    joinEvent(name: string) {
+      history.pushState(null, "", `${location.pathname}${location.search}#e=${encodeURIComponent(name)}`);
       this.openRoomFromLink();
     },
     leaveRoom() {

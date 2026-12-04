@@ -84,6 +84,63 @@ describe("WordInput", () => {
 		expect(draft(wrapper).element.value).toBe("");
 	});
 
+	it("says so when words were left out, and stops saying it once there is room", async () => {
+		const wrapper = setup({ max: 2 });
+		expect(wrapper.find("[data-test=words-dropped]").exists()).toBe(false);
+
+		await type(wrapper, "a b c");
+		const note = wrapper.find("[data-test=words-dropped]");
+		expect(note.text()).toMatch(/2 words at most/i);
+		expect(note.attributes("role")).toBe("status");
+
+		await press(wrapper, "Backspace");
+		expect(wrapper.find("[data-test=words-dropped]").exists()).toBe(false);
+	});
+
+	it("says so when a pasted name had too many words", async () => {
+		const wrapper = setup({ max: 3 });
+		await draft(wrapper).trigger("paste", { clipboardData: { getData: () => "one two three four five" } });
+
+		expect(value(wrapper)).toEqual(["one", "two", "three"]);
+		expect(wrapper.find("[data-test=words-dropped]").text()).toMatch(/3 words at most/i);
+	});
+
+	it("moves between words with the arrow keys", async () => {
+		const wrapper = setup();
+		await type(wrapper, "a b c ");
+
+		// At the start of the box, Left goes into the word before, caret at its end.
+		await press(wrapper, "ArrowLeft");
+		expect(boxes(wrapper)).toEqual(["a", "b"]);
+		expect(draft(wrapper).element.value).toBe("c");
+		expect(draft(wrapper).element.selectionStart).toBe(1);
+
+		draft(wrapper).element.setSelectionRange(0, 0);
+		await press(wrapper, "ArrowLeft");
+		expect(boxes(wrapper)).toEqual(["a", "c"]);
+		expect(draft(wrapper).element.value).toBe("b");
+
+		// At the end of the word, Right goes into the next one, caret at its start.
+		draft(wrapper).element.setSelectionRange(1, 1);
+		await press(wrapper, "ArrowRight");
+		expect(boxes(wrapper)).toEqual(["a", "b"]);
+		expect(draft(wrapper).element.value).toBe("c");
+		expect(draft(wrapper).element.selectionStart).toBe(0);
+		expect(value(wrapper)).toEqual(["a", "b", "c"]);
+	});
+
+	it("leaves the arrow keys alone inside a word", async () => {
+		const wrapper = setup();
+		await type(wrapper, "a bc");
+		draft(wrapper).element.setSelectionRange(1, 1);
+
+		await press(wrapper, "ArrowLeft");
+		await press(wrapper, "ArrowRight");
+
+		expect(boxes(wrapper)).toEqual(["a"]);
+		expect(draft(wrapper).element.value).toBe("bc");
+	});
+
 	it("goes back into the previous word on Backspace in an empty box", async () => {
 		const wrapper = setup();
 		await type(wrapper, "maple river ");
