@@ -61,6 +61,14 @@ describe("parseEventServerMessage", () => {
 		expect(parseEventServerMessage(JSON.stringify({ type: "items", items: [item, { id: "x", data: "abc", at: 1 }] }))).toBeNull();
 	});
 
+	it("reads the event's plan from the welcome, if it is a short name", () => {
+		const welcome = { type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 0 };
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, plan: "free" }))).toEqual({ ...welcome, plan: "free" });
+		expect(parseEventServerMessage(JSON.stringify(welcome))).toEqual(welcome);
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, plan: 5 }))).toBeNull();
+		expect(parseEventServerMessage(JSON.stringify({ ...welcome, plan: "x".repeat(33) }))).toBeNull();
+	});
+
 	it("reads state changes", () => {
 		expect(parseEventServerMessage(JSON.stringify({ type: "state", state: "ended", expiresAt: 9 }))).toEqual({
 			type: "state",

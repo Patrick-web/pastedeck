@@ -4,6 +4,7 @@
       <div class="min-w-0">
         <p class="font-semibold">{{ state.host ? "Your event" : "Event" }}</p>
         <p data-test="event-status" role="status" class="text-xs opacity-70">{{ statusText }}</p>
+        <p v-if="state.notice" data-test="event-notice" role="alert" class="text-xs text-red-700">{{ state.notice }}</p>
         <p v-if="state.expiresAt && !expired" data-test="expires" class="text-xs opacity-70">
           Everything here is deleted {{ expiresText }}.
         </p>

@@ -13,7 +13,7 @@ import {
 	onEventClose,
 	onEventMessage,
 } from "./eventLogic";
-import { planLimits } from "./plans";
+import { planLimits } from "../shared/plans";
 
 const HOST_TOKEN = newSecret();
 
@@ -85,7 +85,7 @@ describe("joining an event", () => {
 		const attendee = await join();
 
 		expect(attendee.inbox).toEqual([
-			{ type: "welcome", host: false, state: "live", expiresAt: planLimits("free").maxEventLifetime, attendees: 1 },
+			{ type: "welcome", host: false, state: "live", expiresAt: planLimits("free").maxEventLifetime, attendees: 1, plan: "free" },
 		]);
 	});
 
@@ -286,6 +286,19 @@ describe("ending and expiry", () => {
 		expect(host.closed?.code).toBe(4410);
 	});
 
+	it("marks the event expired before deleting, so nothing new starts while R2 is being cleared", async () => {
+		const { join, store, everyone, meta } = await setup();
+		await join();
+		let stateDuringCleanup = "";
+		store.clearContent = async () => {
+			stateDuringCleanup = meta().state;
+		};
+
+		await expireEvent(everyone, store, 9000);
+
+		expect(stateDuringCleanup).toBe("expired");
+	});
+
 	it("expireEvent does the same when the alarm fires", async () => {
 		const { join, store, everyone, meta, cleared } = await setup();
 		const a = await join();
@@ -308,11 +321,66 @@ describe("ending and expiry", () => {
 		everyone.push(late);
 		await onEventMessage(late, JSON.stringify({ type: "join" }), everyone, store, meta().expiresAt);
 
-		expect(late.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: meta().expiresAt, attendees: 0 }]);
+		expect(late.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: meta().expiresAt, attendees: 0, plan: "free" }]);
 		expect(late.closed?.code).toBe(4410);
 	});
 
 	it("schedules the alarm when the event is created", () => {
 		expect(newEvent("h", 0).expiresAt).toBe(planLimits("free").maxEventLifetime);
+	});
+});
+
+describe("limits at their exact boundaries", () => {
+	const { retentionAfterEnd, maxEventLifetime, maxAttendees } = planLimits("free");
+	const post = () => ({ type: "post", item: { id: crypto.randomUUID(), data: "abc" } });
+
+	it("tells everyone joining which plan the event is on", async () => {
+		const { join } = await setup();
+		expect((await join()).inbox[0]).toMatchObject({ type: "welcome", plan: "free" });
+	});
+
+	it("takes posts until the last millisecond of the event's lifetime", async () => {
+		const { join, send, items } = await setup();
+		const host = await join(HOST_TOKEN);
+
+		await send(host, post(), maxEventLifetime - 1);
+		expect(items).toHaveLength(1);
+		await send(host, post(), maxEventLifetime);
+		expect(items).toHaveLength(1);
+		expect(host.inbox.at(-1)).toEqual({ type: "error", error: "event-ended" });
+	});
+
+	it("keeps an ended event open to attendees until exactly the retention period has passed", async () => {
+		const { join, send, everyone, store } = await setup();
+		const host = await join(HOST_TOKEN);
+		await send(host, post(), 100);
+		await send(host, { type: "end" }, 1000);
+
+		const lateButInTime = connection();
+		everyone.push(lateButInTime);
+		await onEventMessage(lateButInTime, JSON.stringify({ type: "join" }), everyone, store, 1000 + retentionAfterEnd - 1);
+		expect(lateButInTime.inbox[0]).toMatchObject({ type: "welcome", state: "ended" });
+		expect(lateButInTime.inbox.some((m) => m.type === "items")).toBe(true);
+
+		const tooLate = connection();
+		everyone.push(tooLate);
+		await onEventMessage(tooLate, JSON.stringify({ type: "join" }), everyone, store, 1000 + retentionAfterEnd);
+		expect(tooLate.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: 1000 + retentionAfterEnd, attendees: 0, plan: "free" }]);
+	});
+
+	it("can't push expiry past the lifetime by ending late", async () => {
+		const { join, send, meta } = await setup();
+		const host = await join(HOST_TOKEN);
+
+		await send(host, { type: "end" }, maxEventLifetime - 1000);
+
+		expect(meta().expiresAt).toBe(maxEventLifetime);
+	});
+
+	it("lets in exactly the plan's number of attendees", async () => {
+		const { join } = await setup();
+		for (let i = 1; i < maxAttendees; i++) await join();
+		expect((await join()).inbox[0]).toMatchObject({ type: "welcome" });
+		expect((await join()).inbox).toEqual([{ type: "error", error: "event-full" }]);
 	});
 });

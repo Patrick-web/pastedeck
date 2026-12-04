@@ -120,6 +120,7 @@ const STATUS_MESSAGES: Record<SendResult, string> = {
   "not-connected": "Not connected. Nothing was sent",
   "no-peers": "No other devices are connected yet. Nothing was sent",
   "too-big": "Too big to send. Nothing was sent",
+  full: "This event is full: no room for more posts or files. Nothing was sent",
   failed: "The connection dropped. Not everything was sent",
 };
 

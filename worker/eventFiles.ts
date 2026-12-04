@@ -1,7 +1,7 @@
 import { hashToken } from "../shared/eventIds";
 import { encryptedSize, PART_BYTES, partCount } from "../shared/eventFiles";
 import type { EventMeta } from "./eventLogic";
-import { planLimits } from "./plans";
+import { planLimits } from "../shared/plans";
 
 /**
  * Rules for an event's encrypted files (event mode stage 3), kept free of

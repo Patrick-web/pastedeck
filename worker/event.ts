@@ -156,6 +156,8 @@ export class EventRoom extends DurableObject<Env> {
 		const meta = this.store().getMeta();
 		if (!meta) return;
 		if (meta.state === "expired") {
+			// Clean R2 once more in case anything slipped in, then forget the event.
+			await this.clearContent();
 			await this.ctx.storage.deleteAll();
 			return;
 		}

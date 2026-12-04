@@ -8,7 +8,7 @@ export const EXPIRED_RECORD_MS = 30 * 24 * 3600_000;
 
 /** Most post data per history message, in characters, so a late joiner gets it in pieces. */
 export const MAX_HISTORY_CHUNK = 256 * 1024;
-import { planLimits, type PlanName } from "./plans";
+import { planLimits, type PlanName } from "../shared/plans";
 import { MAX_STRIKES, newRateState, type RateState, spend } from "./rateLimit";
 
 /**
@@ -106,7 +106,7 @@ export async function onEventMessage(
 			return;
 		}
 		if (expired) {
-			sender.send({ type: "welcome", host: false, state: "expired", expiresAt: meta.expiresAt, attendees: 0 });
+			sender.send({ type: "welcome", host: false, state: "expired", expiresAt: meta.expiresAt, attendees: 0, plan: meta.plan });
 			sender.close(4410, "event expired");
 			return;
 		}
@@ -123,7 +123,7 @@ export async function onEventMessage(
 		}
 		sender.state = { ...sender.state, joined: true, host };
 		const attendees = attendeeCount(everyone);
-		sender.send({ type: "welcome", host, state: meta.state, expiresAt: meta.expiresAt, attendees });
+		sender.send({ type: "welcome", host, state: meta.state, expiresAt: meta.expiresAt, attendees, plan: meta.plan });
 		for (const items of historyChunks(store.getItems())) sender.send({ type: "items", items });
 		if (!host) broadcast(everyone, sender, { type: "count", attendees });
 		return;
@@ -147,7 +147,10 @@ export async function onEventMessage(
 		return;
 	}
 	if (message.type === "end") {
-		const ended: EventMeta = { ...meta, state: "ended", endedAt: now, expiresAt: now + planLimits(meta.plan).retentionAfterEnd };
+		const { retentionAfterEnd, maxEventLifetime } = planLimits(meta.plan);
+		// The retention period, but never past the event's longest lifetime.
+		const expiresAt = Math.min(now + retentionAfterEnd, meta.createdAt + maxEventLifetime);
+		const ended: EventMeta = { ...meta, state: "ended", endedAt: now, expiresAt };
 		store.putMeta(ended);
 		store.setAlarm(ended.expiresAt);
 		for (const conn of everyone) {
@@ -197,10 +200,11 @@ function historyChunks(items: EventItem[]): EventItem[][] {
 export async function expireEvent(everyone: EventConnection[], store: EventStore, now: number): Promise<void> {
 	const meta = store.getMeta();
 	if (!meta) return;
-	await store.clearContent();
+	// Expired first: the clean-up waits on R2, and other requests can run meanwhile.
 	const expired: EventMeta = { ...meta, state: "expired", expiresAt: Math.min(meta.expiresAt, now) };
 	store.putMeta(expired);
 	store.setAlarm(now + EXPIRED_RECORD_MS);
+	await store.clearContent();
 	for (const conn of everyone) {
 		if (conn.state.joined) conn.send({ type: "state", state: "expired", expiresAt: expired.expiresAt });
 		conn.close(4410, "event expired");

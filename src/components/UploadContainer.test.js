@@ -44,6 +44,12 @@ describe("UploadContainer", () => {
 		expect(status(await emitText("hello", channel))).toMatch(/no other devices/i);
 	});
 
+	it("says when the event has no room for more", async () => {
+		const channel = fakeChannel({ refuse: "full" });
+
+		expect(status(await emitText("hello", channel))).toMatch(/event is full/i);
+	});
+
 	it("says when the connection dropped while sending", async () => {
 		const channel = fakeChannel({ refuse: "failed" });
 

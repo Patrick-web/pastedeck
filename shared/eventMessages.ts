@@ -47,7 +47,7 @@ export type EventError =
 
 /** Event → browser. */
 export type EventServerMessage =
-	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number }
+	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number; /** The event's plan (shared/plans.ts); limits come from it. */ plan?: string }
 	| { type: "count"; attendees: number }
 	/** The event ended or expired. */
 	| { type: "state"; state: EventState; expiresAt: number }
@@ -98,10 +98,11 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 	if (!value) return null;
 	switch (value.type) {
 		case "welcome": {
-			const { host, state, expiresAt, attendees } = value;
+			const { host, state, expiresAt, attendees, plan } = value;
 			if (typeof host !== "boolean" || !STATES.includes(state as EventState)) return null;
 			if (!isCount(expiresAt) || !isCount(attendees)) return null;
-			return { type: "welcome", host, state: state as EventState, expiresAt, attendees };
+			if (plan !== undefined && (typeof plan !== "string" || plan.length > 32)) return null;
+			return { type: "welcome", host, state: state as EventState, expiresAt, attendees, ...(plan !== undefined ? { plan } : {}) };
 		}
 		case "item": {
 			const item = readItem(value.item);
