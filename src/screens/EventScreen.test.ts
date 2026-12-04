@@ -1,0 +1,387 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { newEventId, newSecret } from "../../shared/eventIds";
+import type { EventConnectionState } from "../events/connection";
+import type { RemoteFile } from "../events/session";
+import { createTimeline, type Timeline } from "../timeline/timeline";
+import { fakeUrls } from "../test/fakes";
+import EventScreen from "./EventScreen.vue";
+import { fakeEventSession } from "./event/fakeSession";
+import { EVENT_PEER } from "./event/hostPost";
+import { savedKey } from "./event/EventHost.vue";
+import { stubResize } from "./event/testing";
+
+const hostLink = { eventId: newEventId(), key: newSecret(), hostToken: newSecret() };
+const attendeeLink = { eventId: hostLink.eventId, key: hostLink.key };
+const ORIGIN = "https://pastedeck.example";
+const ATTENDEE_URL = `${ORIGIN}/#event=${hostLink.eventId}.${hostLink.key}`;
+
+let timeline: Timeline;
+
+function mountScreen(state: Partial<EventConnectionState> = {}, { host = true, reportEmail = null as string | null, saved = true, connected = true } = {}) {
+	if (saved) localStorage.setItem(savedKey(hostLink.eventId), "1");
+	const session = fakeEventSession({ host, connected: connected && host, ...state });
+	const screen = mount(EventScreen, {
+		props: { link: host ? hostLink : attendeeLink, session, timeline, origin: ORIGIN, reportEmail },
+		attachTo: document.body,
+	});
+	return { screen, session };
+}
+
+beforeEach(() => {
+	stubResize(1200, 800);
+	timeline = createTimeline({ urls: fakeUrls() });
+	localStorage.clear();
+});
+afterEach(() => {
+	vi.unstubAllGlobals();
+	document.body.replaceChildren();
+});
+
+async function ready(...args: Parameters<typeof mountScreen>) {
+	const mounted = mountScreen(...args);
+	await flushPromises();
+	return mounted;
+}
+
+const status = (screen: ReturnType<typeof mountScreen>["screen"]) => screen.find("[data-test=event-status]").text();
+
+describe("EventScreen status", () => {
+	it("says the event is live and how many are connected", async () => {
+		const { screen } = await ready();
+		await flushPromises();
+		expect(status(screen)).toMatch(/live.*3.*connected/i);
+	});
+
+	it.each([
+		["connecting", /connecting/i],
+		["reconnecting", /reconnecting/i],
+	] as const)("describes the %s state", async (s, wording) => {
+		expect(status((await ready({ status: s })).screen)).toMatch(wording);
+	});
+
+	it.each([
+		["wrong-host-link", /host link doesn't match/i],
+		["not-found", /no event at this link/i],
+		["full", /full/i],
+	] as const)("replaces the screen for %s, with a way out", async (s, wording) => {
+		const { screen } = await ready({ status: s });
+		const panel = screen.find(`[data-test=event-${s}]`);
+		expect(panel.text()).toMatch(wording);
+		await panel.find("[data-test=leave-event]").trigger("click");
+		expect(screen.emitted("leave")).toHaveLength(1);
+		expect(screen.find("[data-test=qr]").exists()).toBe(false);
+	});
+
+	it("offers the attendee view when the host link doesn't match, without the host token", async () => {
+		const { screen } = await ready({ status: "wrong-host-link" });
+		expect(screen.find("[data-test=open-as-attendee]").attributes("href")).toBe(ATTENDEE_URL);
+		expect(screen.html()).not.toContain(hostLink.hostToken);
+	});
+
+	it("tells a refusal apart from a dropped connection, and offers Try now", async () => {
+		const { screen, session } = await ready({ status: "refused", refusal: "too-many" });
+		expect(status(screen)).toMatch(/too many/i);
+		await screen.find("[data-test=retry-now]").trigger("click");
+		expect(session.calls).toContain("retry");
+		expect(status((await ready({ status: "refused", refusal: "not-allowed" })).screen)).toMatch(/can't open events/i);
+	});
+
+	it("shows which reconnect attempt it is on", async () => {
+		const { screen } = await ready({ status: "reconnecting", attempt: 2 });
+		expect(status(screen)).toMatch(/attempt 2/i);
+		expect(screen.find("[data-test=retry-now]").exists()).toBe(true);
+	});
+
+	it("says when the event has ended, and replaces the composer", async () => {
+		const { screen } = await ready({ event: "ended" });
+		expect(status(screen)).toMatch(/ended/i);
+		expect(screen.find("[data-test=ended]").text()).toMatch(/ended/i);
+		expect(screen.find("[data-test=composer]").exists()).toBe(false);
+	});
+
+	it("replaces everything once deleted, without the QR code or the deletion date", async () => {
+		const { screen } = await ready({ status: "expired", event: "expired" });
+		expect(screen.find("[data-test=event-deleted]").exists()).toBe(true);
+		expect(screen.find("[data-test=expires]").exists()).toBe(false);
+		expect(screen.find("[data-test=qr]").exists()).toBe(false);
+
+		const attendee = (await ready({ event: "expired" }, { host: false })).screen;
+		expect(attendee.find("[data-test=event-expired]").text()).toMatch(/saved are still on this device/i);
+	});
+
+	it("shows when everything will be deleted", async () => {
+		expect((await ready()).screen.find("[data-test=expires]").text()).toMatch(/deleted 24 hours after it ends/i);
+		expect((await ready({}, { host: false })).screen.find("[data-test=expires]").text()).toMatch(/deleted/i);
+	});
+
+	it("shows why the event refused something", async () => {
+		expect((await ready({ notice: "No more posts fit in this event." })).screen.find("[data-test=event-notice]").text()).toMatch(/more posts/);
+		expect((await ready()).screen.find("[data-test=event-notice]").exists()).toBe(false);
+	});
+});
+
+describe("EventScreen host", () => {
+	it("asks to save the host link first, and remembers it per event", async () => {
+		const writeText = vi.fn(async () => {});
+		vi.stubGlobal("navigator", { clipboard: { writeText } });
+		const { screen } = await ready({}, { saved: false });
+
+		expect(screen.find("[data-test=save-host-link]").exists()).toBe(true);
+		expect(screen.find("[data-test=save-continue]").attributes("disabled")).toBeDefined();
+		await screen.find("[data-test=save-copy]").trigger("click");
+		await flushPromises();
+		expect(writeText).toHaveBeenCalledWith(`${ORIGIN}/#event=${hostLink.eventId}.${hostLink.key}.${hostLink.hostToken}`);
+		await screen.find("[data-test=save-continue]").trigger("click");
+
+		expect(screen.find("[data-test=save-host-link]").exists()).toBe(false);
+		expect(localStorage.getItem(savedKey(hostLink.eventId))).toBe("1");
+	});
+
+	it("lets the Saved tick alone continue", async () => {
+		const { screen } = await ready({}, { saved: false });
+		await screen.find("[data-test=save-tick]").setValue(true);
+		expect(screen.find("[data-test=save-continue]").attributes("disabled")).toBeUndefined();
+	});
+
+	it("gives the host a QR code and the attendee link, without the host token", async () => {
+		const { screen } = await ready();
+		await flushPromises();
+
+		expect(screen.find("[data-test=attendee-link]").attributes("title")).toBe(ATTENDEE_URL);
+		expect(screen.find("[data-test=qr] svg").exists()).toBe(true);
+		expect(screen.html()).not.toContain(hostLink.hostToken);
+		expect(screen.find("[data-test=host-warning]").text()).toMatch(/post as you/i);
+	});
+
+	it("draws the QR code once the event confirms host rights", async () => {
+		const { screen, session } = await ready({ status: "connecting", host: false }, { connected: false });
+		await flushPromises();
+		expect(screen.find("[data-test=qr]").exists()).toBe(false);
+
+		Object.assign(session.state, { status: "connected", host: true });
+		await flushPromises();
+
+		expect(screen.find("[data-test=qr] svg").exists()).toBe(true);
+	});
+
+	it("opens the panel in a sheet on a narrow screen", async () => {
+		stubResize(400, 800);
+		const { screen } = await ready();
+		await flushPromises();
+		expect(screen.find("[data-test=qr]").exists()).toBe(false);
+		await screen.find("[data-test=open-panel]").trigger("click");
+		expect(screen.find("[data-test=panel-sheet] [data-test=qr]").exists()).toBe(true);
+	});
+
+	it("copies the attendee link, and says so when it can't", async () => {
+		const writeText = vi.fn(async () => {});
+		vi.stubGlobal("navigator", { clipboard: { writeText } });
+		const { screen } = await ready();
+		await screen.find("[data-test=copy-attendee-link]").trigger("click");
+		expect(writeText).toHaveBeenCalledWith(ATTENDEE_URL);
+
+		vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+		await screen.find("[data-test=copy-attendee-link]").trigger("click");
+		await flushPromises();
+		expect(screen.find("[data-test=copy-failed]").text()).toMatch(/couldn’t copy/i);
+	});
+
+	it("tells the host when files only reach people connected right now", async () => {
+		expect((await ready({ files: "live" })).screen.find("[data-test=live-files]").text()).toMatch(/live only/i);
+		expect((await ready({ files: "stored" })).screen.find("[data-test=live-files]").exists()).toBe(false);
+		expect((await ready({ files: "live" }, { host: false })).screen.find("[data-test=live-files]").exists()).toBe(false);
+	});
+
+	it("meters posts and people against the plan in 20 steps, and says storage use isn't reported", async () => {
+		const { screen } = await ready({ attendees: 100 });
+		const rows = screen.findAll("[data-test=usage-row]");
+		expect(rows.map((r) => r.text())).toEqual([expect.stringMatching(/posts.*0 of 500/i), expect.stringMatching(/connected.*100 of 200/i)]);
+		expect(rows[1]?.findAll(".meter span")).toHaveLength(20);
+		expect(rows[1]?.findAll(".meter span.on")).toHaveLength(10);
+		expect(screen.find("[data-test=storage-note]").text()).toMatch(/not reported/i);
+	});
+
+	it("ends the event only after confirming, with the real deletion date", async () => {
+		const { screen, session } = await ready();
+		await screen.find("[data-test=end-event]").trigger("click");
+		expect(screen.find("[data-test=confirm]").text()).toMatch(/end the event\?.*deleted/i);
+		await screen.find("[data-test=confirm-cancel]").trigger("click");
+		expect(session.calls).not.toContain("end");
+
+		await screen.find("[data-test=end-event]").trigger("click");
+		await screen.find("[data-test=confirm-end]").trigger("click");
+		expect(session.calls).toContain("end");
+	});
+
+	it("deletes the event only after confirming", async () => {
+		const { screen, session } = await ready();
+		await screen.find("[data-test=delete-event]").trigger("click");
+		await screen.find("[data-test=confirm-cancel]").trigger("click");
+		expect(session.calls).not.toContain("delete");
+
+		await screen.find("[data-test=delete-event]").trigger("click");
+		await screen.find("[data-test=confirm-delete]").trigger("click");
+		expect(session.calls).toContain("delete");
+	});
+
+	it("hides End once ended, but keeps Delete", async () => {
+		const { screen } = await ready({ event: "ended" });
+		expect(screen.find("[data-test=end-event]").exists()).toBe(false);
+		expect(screen.find("[data-test=delete-event]").exists()).toBe(true);
+	});
+
+	it("keeps End and Delete visible but disabled while reconnecting", async () => {
+		const { screen, session } = await ready({ status: "reconnecting" }, { connected: false });
+		await screen.find("[data-test=end-event]").trigger("click");
+		expect(screen.find("[data-test=confirm]").exists()).toBe(false);
+		expect(session.calls).not.toContain("end");
+	});
+
+	it("emits leave", async () => {
+		const { screen } = await ready();
+		await screen.find("[data-test=leave-event]").trigger("click");
+		expect(screen.emitted("leave")).toHaveLength(1);
+	});
+
+	it("emits settings", async () => {
+		const { screen } = await ready();
+		await screen.find("[data-test=settings]").trigger("click");
+		expect(screen.emitted("settings")).toHaveLength(1);
+	});
+
+	it("posts from the composer as your own entry, newest first", async () => {
+		const { screen, session } = await ready();
+		await screen.find("[data-test=composer-text]").setValue("Slides are up");
+		await screen.find("[data-test=composer]").trigger("submit");
+		await flushPromises();
+
+		expect(session.sent).toHaveLength(1);
+		expect(timeline.items[0]).toMatchObject({ from: "me" });
+		expect(timeline.items[0]?.delivery?.[EVENT_PEER]?.state).toBe("sent");
+		expect(screen.findAll("[data-test=post]")).toHaveLength(1);
+		expect(screen.find("[data-test=post-count]").text()).toBe("1");
+	});
+
+	it("presents with P, showing the attendee QR and never the host link", async () => {
+		const { screen } = await ready();
+		window.dispatchEvent(new KeyboardEvent("keydown", { key: "p" }));
+		await flushPromises();
+
+		const presenter = screen.find("[data-test=presenter]");
+		expect(presenter.exists()).toBe(true);
+		expect(presenter.html()).not.toContain(hostLink.hostToken);
+		expect(presenter.find("[data-test=presenter-cta]").text()).toBe("Scan to get everything I share");
+		expect(presenter.find("[data-test=presenter-count]").text()).toMatch(/3\s*connected/);
+		expect(presenter.find("[data-test=presenter-host]").text()).toBe("pastedeck.example");
+
+		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		await flushPromises();
+		expect(screen.find("[data-test=presenter]").exists()).toBe(false);
+	});
+
+	it("says 0 connected on the projector, and names the latest post", async () => {
+		const { screen } = await ready({ attendees: 0 });
+		timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "# Agenda\nmore" }, "host", "Host");
+		await screen.find("[data-test=present]").trigger("click");
+		expect(screen.find("[data-test=presenter-count]").text()).toMatch(/^0\s*connected/);
+		expect(screen.find("[data-test=presenter-latest]").text()).toMatch(/Latest.*Agenda/);
+	});
+
+	it("shows the host link QR for a phone only after a warning", async () => {
+		const { screen } = await ready();
+		await screen.find("[data-test=phone]").trigger("click");
+		expect(screen.find("[data-test=phone-qr]").exists()).toBe(false);
+		await screen.find("[data-test=phone-reveal]").trigger("click");
+		expect(screen.find("[data-test=phone-qr]").exists()).toBe(true);
+	});
+});
+
+describe("EventScreen attendee", () => {
+	it("shows attendees no host tools", async () => {
+		const { screen } = await ready({}, { host: false });
+		await flushPromises();
+		expect(screen.find("[data-test=qr]").exists()).toBe(false);
+		expect(screen.find("[data-test=attendee-link]").exists()).toBe(false);
+		expect(screen.find("[data-test=composer]").exists()).toBe(false);
+		expect(screen.find("[data-test=end-event]").exists()).toBe(false);
+		expect(screen.find("[data-test=delete-event]").exists()).toBe(false);
+	});
+
+	it("says Live without a count when nobody else is connected", async () => {
+		expect(status((await ready({ attendees: 0 }, { host: false })).screen)).toBe("Live");
+	});
+
+	it("offers a report link with only the event id, never the key", async () => {
+		const { screen } = await ready({}, { host: false, reportEmail: "reports@pastedeck.example" });
+		await screen.find("[data-test=event-menu]").trigger("click");
+		const href = screen.find("[data-test=report-event]").attributes("href") ?? "";
+
+		expect(href).toMatch(/^mailto:reports@pastedeck\.example\?subject=/);
+		expect(decodeURIComponent(href)).toContain(hostLink.eventId);
+		expect(href).not.toContain(hostLink.key);
+		expect(screen.find("[data-test=acceptable-use]").attributes("href")).toBe("/acceptable-use.html");
+	});
+
+	it("has no report link when no address is set up", async () => {
+		const { screen } = await ready({}, { host: false });
+		await screen.find("[data-test=event-menu]").trigger("click");
+		expect(screen.find("[data-test=report-event]").exists()).toBe(false);
+		expect(screen.html()).not.toMatch(/report this event/i);
+	});
+
+	it("leaves from the menu", async () => {
+		const { screen } = await ready({}, { host: false });
+		await screen.find("[data-test=event-menu]").trigger("click");
+		await screen.find("[data-test=leave-event]").trigger("click");
+		expect(screen.emitted("leave")).toHaveLength(1);
+	});
+
+	it("lists the host's posts newest first", async () => {
+		const { screen } = await ready({}, { host: false });
+		expect(screen.find("[data-test=empty]").exists()).toBe(true);
+		timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "first" }, "host", "Host");
+		timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "second" }, "host", "Host");
+		await flushPromises();
+		const posts = screen.findAll("[data-test=post]");
+		expect(posts.map((p) => p.text())).toEqual([expect.stringContaining("second"), expect.stringContaining("first")]);
+	});
+
+	it("lists posted files and downloads on request", async () => {
+		const { screen, session } = await ready({}, { host: false });
+		const file: RemoteFile = {
+			id: crypto.randomUUID(),
+			kind: "file",
+			name: "talk.pdf",
+			mime: "application/pdf",
+			size: 4 * 1024 * 1024,
+			status: "missed",
+			received: 0,
+			file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 4 * 1024 * 1024 },
+			live: true,
+		};
+		session.files.push(file, { ...file, id: crypto.randomUUID(), status: "waiting", live: false });
+		await flushPromises();
+		const [missed, waiting] = screen.findAll("[data-test=event-file]");
+		expect(missed?.text()).toMatch(/shared live, not kept/i);
+		await waiting?.find("[data-test=download-file]").trigger("click");
+		expect(session.calls).toContain(`download:${session.files[1]?.id}`);
+	});
+
+	it("counts new posts in a pill when scrolled away, after the history is in", async () => {
+		vi.useFakeTimers();
+		try {
+			const { screen } = mountScreen({}, { host: false });
+			timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "history" }, "host", "Host");
+			await vi.advanceTimersByTimeAsync(2000);
+			const feed = screen.find(".feed");
+			(feed.element as HTMLElement).scrollTop = 200;
+			await feed.trigger("scroll");
+			timeline.addReceived({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content: "new" }, "host", "Host");
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.find("[data-test=new-posts]").text()).toMatch(/1 new post/);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
