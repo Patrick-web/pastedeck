@@ -4,8 +4,8 @@
     Keys are a cap in a socket: the socket is cut into the faceplate and never moves; the cap has
     a skirt (its side wall), a dished top, and drops into the socket when pressed, then springs back.
   -->
-  <div class="wall">
-    <div class="rack grain">
+  <div class="wall" :data-finish="finish">
+    <div class="rack">
       <span v-for="s in SCREWS" :key="s.at" class="screw" :class="s.at" :style="{ '--turn': `${s.turn}deg` }"></span>
 
       <!-- Faceplate header: screen-printed maker mark, the event's name on the LCD, setup -->
@@ -98,7 +98,7 @@
 <script lang="ts">
 import { defineComponent } from "vue";
 import PQr from "../../ui/PQr.vue";
-import { event, notify, pad, post } from "./store";
+import { event, finish, notify, pad, post } from "./store";
 
 /** Screws never all line up on real hardware. */
 const SCREWS = [
@@ -112,6 +112,7 @@ export default defineComponent({
   components: { PQr },
   data: () => ({ event, draft: "", SCREWS }),
   computed: {
+    finish: () => finish.value,
     armed(): boolean {
       return this.draft.trim().length > 0;
     },
@@ -141,9 +142,6 @@ export default defineComponent({
 
 <style scoped>
 .wall {
-  --metal: #2c2f34;
-  --metal-hi: #3b3f46;
-  --metal-lo: #1b1d21;
   --amber: #ffb43a;
   --lcd-bg: #1a1204;
   --socket: #0c0d0f;
@@ -153,7 +151,16 @@ export default defineComponent({
    * shadows down, recessed things are lit in reverse (shade at the top, a lit lip at the bottom).
    */
   --spec: 50% 25%;
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /*
+   * Surface textures, drawn in the browser (SVG noise, blended with overlay so they lighten and
+   * darken whatever colour is under them):
+   *   brushed: noise stretched along x, so it reads as long horizontal brush lines.
+   *   blasted: fine even noise, the matte grain of bead-blasted anodizing.
+   *   pbt:     finer and fainter still, the moulded texture of PBT keycaps.
+   */
+  --brushed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0018 0.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 0.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --blasted: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 0.4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --pbt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.3' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 0.22'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   /* code colours on the dark wells */
   --pd-code-keyword: #ff9e64;
   --pd-code-string: #ffd479;
@@ -169,20 +176,69 @@ export default defineComponent({
   font-family: "Space Grotesk Variable", system-ui, sans-serif;
   color: #d9dde3;
 }
-/* Fine grain on metal and plastic, so surfaces aren't flat fills. */
-.grain {
-  position: relative;
-  isolation: isolate;
+
+/*
+ * Three finishes (switch in the prototype bar). Each sets the faceplate (--face-*), the inner
+ * panels (--panel-*), the post plates (--plate-*), the knobs and the engraved print, and how
+ * strong the metal's sheen is on that colour.
+ */
+.wall,
+.wall[data-finish="gunmetal"] {
+  --face-hi: #3d4148;
+  --face: #2c2f34;
+  --face-lo: #1c1e22;
+  --face-print: #a8afb9;
+  --face-print-dim: #6c727b;
+  --face-lip: rgb(255 255 255 / 0.07);
+  --face-shade: rgb(0 0 0 / 0.65);
+  --face-sheen: rgb(255 255 255 / 0.07);
+  --face-dark: rgb(0 0 0 / 0.12);
+  --panel-top: #383c43;
+  --panel-bottom: #272a30;
+  --panel-edge: #1b1d21;
+  --panel-edge-dark: #0e0f11;
+  --panel-print: #a8afb9;
+  --panel-lip: rgb(255 255 255 / 0.07);
+  --panel-shade: rgb(0 0 0 / 0.65);
+  --panel-sheen: rgb(255 255 255 / 0.06);
+  --plate-top: #43474f;
+  --plate-bottom: #2e3137;
+  --plate-edge: #202227;
+  --plate-edge-dark: #0d0e10;
+  --knob-hi: #5a5f68;
+  --knob-lo: #2a2d33;
+  --knurl-a: #202328;
+  --knurl-b: #3d4148;
 }
-.grain::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0.5;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+.wall[data-finish="silver"],
+.wall[data-finish="mixed"] {
+  --face-hi: #e3e5e8;
+  --face: #c6c9ce;
+  --face-lo: #9da2a9;
+  --face-print: #2a2d32;
+  --face-print-dim: #5b6068;
+  --face-lip: rgb(255 255 255 / 0.6);
+  --face-shade: rgb(0 0 0 / 0.3);
+  --face-sheen: rgb(255 255 255 / 0.4);
+  --face-dark: rgb(0 0 0 / 0.08);
+}
+.wall[data-finish="silver"] {
+  --panel-top: #d6d9dd;
+  --panel-bottom: #b2b6bc;
+  --panel-edge: #80858c;
+  --panel-edge-dark: #565a61;
+  --panel-print: #2a2d32;
+  --panel-lip: rgb(255 255 255 / 0.6);
+  --panel-shade: rgb(0 0 0 / 0.3);
+  --panel-sheen: rgb(255 255 255 / 0.35);
+  --plate-top: #d9dce0;
+  --plate-bottom: #b9bdc3;
+  --plate-edge: #82878e;
+  --plate-edge-dark: #575b62;
+  --knob-hi: #e6e8eb;
+  --knob-lo: #9ba0a7;
+  --knurl-a: #8a8f96;
+  --knurl-b: #c9cdd2;
 }
 .rack {
   height: 100%;
@@ -191,10 +247,14 @@ export default defineComponent({
   gap: 14px;
   padding: 16px 44px;
   border-radius: 6px;
-  /* brushed gunmetal: fine horizontal grain over a top-lit sheen */
+  /* Brushed aluminium: horizontal brush lines, and the light from above smeared into soft
+     vertical bands across them (brushed metal reflects across its grain, not as a spot). */
   background:
-    repeating-linear-gradient(0deg, rgb(255 255 255 / 0.016) 0 1px, transparent 1px 2px),
-    linear-gradient(180deg, var(--metal-hi), var(--metal) 35%, var(--metal-lo));
+    linear-gradient(90deg, transparent 4%, var(--face-sheen) 16%, transparent 28%, var(--face-dark) 40%, transparent 50%,
+      var(--face-sheen) 66%, transparent 76%, var(--face-dark) 88%, transparent 96%),
+    var(--brushed),
+    linear-gradient(180deg, var(--face-hi), var(--face) 35%, var(--face-lo));
+  background-blend-mode: normal, overlay, normal;
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.2),
     inset 1px 0 0 rgb(255 255 255 / 0.06),
@@ -230,7 +290,11 @@ export default defineComponent({
 }
 .raised::before {
   z-index: -1;
-  background: var(--grain), linear-gradient(180deg, var(--r-top), var(--r-bottom));
+  background:
+    var(--r-sheen, none),
+    var(--r-texture, none),
+    linear-gradient(180deg, var(--r-top), var(--r-bottom));
+  background-blend-mode: normal, overlay, normal;
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.16),
     inset 0 -1px 0 rgb(0 0 0 / 0.3);
@@ -283,8 +347,11 @@ export default defineComponent({
   -webkit-text-stroke: 0.35px currentColor;
   letter-spacing: 0.12em;
   font-size: 12px;
-  color: #a8afb9;
-  text-shadow: 0 -1px 0 rgb(0 0 0 / 0.6);
+  color: var(--print, var(--face-print));
+  /* engraved: the top wall of the cut in shade, the bottom lip catching the light */
+  text-shadow:
+    0 -1px 0 var(--shade, var(--face-shade)),
+    0 1px 0 var(--lip, var(--face-lip));
 }
 /* The maker's mark: screen-printed in a Microgramma-style face, like synth and rack branding. */
 .print.maker {
@@ -295,7 +362,7 @@ export default defineComponent({
 }
 .print small {
   font-size: 10px;
-  color: #6c727b;
+  color: var(--face-print-dim);
 }
 .print.tiny {
   font-size: 9px;
@@ -365,8 +432,8 @@ export default defineComponent({
   --gap: 4px;
   --wall-hi: #8a909a;
   --wall-lo: #4a4f57;
-  --face-hi: #7c828c;
-  --face-lo: #62676f;
+  --k-face-hi: #7c828c;
+  --k-face-lo: #62676f;
   --edge: #34373d;
   --edge-dark: #1b1d21;
   --glow: transparent;
@@ -435,7 +502,8 @@ export default defineComponent({
   position: absolute;
   inset: 2px 4px 5px;
   border-radius: 4px;
-  background: linear-gradient(180deg, var(--face-hi), var(--face-lo));
+  background: var(--pbt), linear-gradient(180deg, var(--k-face-hi), var(--k-face-lo));
+  background-blend-mode: overlay, normal;
   box-shadow:
     inset 0 2px 3px rgb(0 0 0 / 0.14),
     inset 0 -1px 0 rgb(255 255 255 / 0.16),
@@ -499,8 +567,8 @@ kbd {
 .key.lit {
   --wall-hi: #8d5c1c;
   --wall-lo: #4f3009;
-  --face-hi: #7d5017;
-  --face-lo: #66400f;
+  --k-face-hi: #7d5017;
+  --k-face-lo: #66400f;
   --edge: #432805;
   --edge-dark: #241502;
 }
@@ -514,8 +582,8 @@ kbd {
 .key.lit.armed {
   --wall-hi: #ffd68a;
   --wall-lo: #d47a06;
-  --face-hi: #ffe4a8;
-  --face-lo: #ffb23f;
+  --k-face-hi: #ffe4a8;
+  --k-face-lo: #ffb23f;
   --edge: #9c5800;
   --edge-dark: #5a3100;
   --glow: rgb(255 160 40 / 0.4);
@@ -565,8 +633,15 @@ kbd {
   gap: 12px;
   padding: 14px;
   border-radius: 5px;
-  --r-top: #353940;
-  --r-bottom: #262930;
+  --print: var(--panel-print);
+  --lip: var(--panel-lip);
+  --shade: var(--panel-shade);
+  --r-top: var(--panel-top);
+  --r-bottom: var(--panel-bottom);
+  --r-edge: var(--panel-edge);
+  --r-edge-dark: var(--panel-edge-dark);
+  --r-texture: var(--brushed);
+  --r-sheen: linear-gradient(90deg, transparent 6%, var(--panel-sheen) 22%, transparent 38%, transparent 60%, var(--panel-sheen) 76%, transparent 90%);
 }
 .module > .key {
   width: 100%;
@@ -666,15 +741,20 @@ kbd {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: repeating-conic-gradient(#202328 0 5deg, #3d4148 5deg 10deg);
+  background: repeating-conic-gradient(var(--knurl-a) 0 5deg, var(--knurl-b) 5deg 10deg);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.15), inset 0 -1px 1px rgb(0 0 0 / 0.5);
 }
 .knob-cap {
   position: absolute;
   inset: 7px;
   border-radius: 50%;
+  /* Spun aluminium: fine concentric rings, and the light from above caught as a bright streak
+     through the centre (top and bottom). The cap never turns, so the glint stays put. */
   background:
-    radial-gradient(circle at 50% 40%, #50555e, #2c2f35 70%);
+    conic-gradient(from 0deg, rgb(255 255 255 / 0.45), transparent 22deg, transparent 158deg,
+      rgb(255 255 255 / 0.3) 180deg, transparent 202deg, transparent 338deg, rgb(255 255 255 / 0.45)),
+    repeating-radial-gradient(circle, rgb(255 255 255 / 0.06) 0 1px, rgb(0 0 0 / 0.06) 1px 2px),
+    radial-gradient(circle at 50% 40%, var(--knob-hi), var(--knob-lo) 75%);
   box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.3), inset 0 -2px 3px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.6);
 }
 .pointer {
@@ -744,10 +824,12 @@ kbd {
   padding: 16px 20px;
   border-radius: 5px;
   --r-h: 4px;
-  --r-top: #42464e;
-  --r-bottom: #2d3036;
-  --r-edge: #202227;
-  --r-edge-dark: #0d0e10;
+  --r-top: var(--plate-top);
+  --r-bottom: var(--plate-bottom);
+  --r-edge: var(--plate-edge);
+  --r-edge-dark: var(--plate-edge-dark);
+  --r-texture: var(--blasted);
+  --r-sheen: radial-gradient(ellipse 90% 140% at 50% -30%, rgb(255 255 255 / 0.12), transparent 70%);
 }
 .rivet {
   position: absolute;
@@ -824,8 +906,12 @@ kbd {
   gap: 12px;
   padding: 10px;
   border-radius: 5px;
-  --r-top: #30333a;
-  --r-bottom: #23262b;
+  --r-top: var(--panel-top);
+  --r-bottom: var(--panel-bottom);
+  --r-edge: var(--panel-edge);
+  --r-edge-dark: var(--panel-edge-dark);
+  --r-texture: var(--brushed);
+  --r-sheen: linear-gradient(90deg, transparent 10%, var(--panel-sheen) 30%, transparent 45%, transparent 62%, var(--panel-sheen) 80%, transparent 94%);
 }
 .key.square {
   width: 54px;

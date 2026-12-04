@@ -1,5 +1,5 @@
 // PROTOTYPE: in-memory sample event shared by the variants. Nothing is sent anywhere.
-import { reactive } from "vue";
+import { reactive, ref } from "vue";
 
 export type ProtoKind = "text" | "code" | "link" | "file";
 export interface ProtoPost {
@@ -48,3 +48,18 @@ export function toggleConnection(): void {
 }
 
 export const pad = (n: number, w = 3) => String(n).padStart(w, "0");
+
+/** The metal's colour, switched from the prototype bar and kept in ?finish= so a reload keeps it. */
+export const FINISHES = { gunmetal: "Dark gunmetal", silver: "Silver aluminium", mixed: "Silver face, dark panels" } as const;
+export type Finish = keyof typeof FINISHES;
+const isFinish = (v: string | null): v is Finish => v !== null && v in FINISHES;
+const fromUrl = new URLSearchParams(location.search).get("finish");
+export const finish = ref<Finish>(isFinish(fromUrl) ? fromUrl : "gunmetal");
+
+export function nextFinish(): void {
+	const keys = Object.keys(FINISHES) as Finish[];
+	finish.value = keys[(keys.indexOf(finish.value) + 1) % keys.length] ?? "gunmetal";
+	const url = new URL(location.href);
+	url.searchParams.set("finish", finish.value);
+	history.replaceState(null, "", url);
+}

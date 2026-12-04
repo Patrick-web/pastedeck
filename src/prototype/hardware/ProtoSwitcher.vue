@@ -5,6 +5,7 @@
     <span><b>{{ current }}</b> — {{ names[current] }}</span>
     <button type="button" aria-label="Next variant" @click="step(1)">→</button>
     <button type="button" class="sim" title="Simulate a dropped connection" @click="$emit('toggle-connection')">Toggle offline</button>
+    <slot />
   </div>
 </template>
 
