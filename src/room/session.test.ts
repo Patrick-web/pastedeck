@@ -151,6 +151,47 @@ describe("createRoomSession", () => {
 		expect(session.state.relayed).toEqual(["zz"]);
 	});
 
+	it("keeps the direct link and goes on receiving while the room connection is down", async () => {
+		const { session, socket, received } = setup();
+		const far = await connectToZz(socket);
+
+		socket().drop();
+		expect(session.state.room.status).toBe("reconnecting");
+		expect(session.state.connected).toEqual(["zz"]);
+
+		far.send(JSON.stringify({ id: text.id, type: "text", content: "hi" }));
+		await vi.runAllTimersAsync();
+		expect(received.map((r) => r.from)).toEqual(["zz"]);
+	});
+
+	it("can still send over a direct link while the room reconnects", async () => {
+		const { session, socket } = setup();
+		const far = await connectToZz(socket);
+		const messages: unknown[] = [];
+		far.addEventListener("message", (event) => messages.push(event.data));
+
+		socket().drop();
+
+		expect(await session.send(text)).toBe("sent");
+		await vi.runAllTimersAsync();
+		expect(messages).toHaveLength(1);
+	});
+
+	it("keeps the same link when the room welcomes it back", async () => {
+		const { session, socket, configs } = setup();
+		await connectToZz(socket);
+		const links = configs.length;
+
+		socket().drop();
+		await vi.advanceTimersByTimeAsync(1000);
+		socket().open();
+		socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }] });
+		await vi.runAllTimersAsync();
+
+		expect(configs).toHaveLength(links);
+		expect(session.state.connected).toEqual(["zz"]);
+	});
+
 	it("closes the room and every direct connection", async () => {
 		const { session, socket } = setup();
 		socket().open();

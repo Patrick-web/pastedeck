@@ -71,11 +71,12 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
 
 	return {
 		state,
+		/** In the room, or reconnecting to it: direct links keep working meanwhile. */
 		get connected() {
-			return room.state.status === "connected";
+			return room.state.selfId !== null;
 		},
 		async send(paste, onProgress, options) {
-			if (room.state.status !== "connected") return "not-connected";
+			if (room.state.selfId === null) return "not-connected";
 			return mesh.send(paste, onProgress, options);
 		},
 		retryNow() {
