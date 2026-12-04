@@ -6,7 +6,9 @@ Guidance for Claude Code when working in this repository.
 
 Paste Deck is a Vue 3 + Vite single-page app for sending text, code, images and files between devices. Nothing is stored. Devices join a **room** named by a four-word code (`maple-river-tiger-cloud`), kept in the link's `#fragment`. A Cloudflare Worker routes `/ws/<code>` to that room's `Room` Durable Object, which only introduces devices to each other and passes WebRTC connection details ("signals"). **Paste content never goes through the server:** each pair of devices has a direct WebRTC data channel, and files go over it in 64 KB chunks. Pastes have `live_paste: true`; file and image pastes carry an ArrayBuffer in `file_buffer`, and the receiver turns it into a blob URL.
 
-**v2 is in progress on the `v2` branch:** peer-to-peer only (WebRTC data channels), signaling on Cloudflare (Worker + Durable Object, plain WebSockets), no server storage, and every incoming message validated. Follow the roadmap in `docs/code-review.md` §6. Supabase and the Upload feature are already removed (step 1); do not add server-side storage back.
+**Version 2** (merged into `main`): peer-to-peer only (WebRTC data channels), signaling on Cloudflare (Worker + Durable Object, plain WebSockets), no server storage, and every incoming message validated. Do not add server-side storage back. The roadmap and its decisions are in `docs/code-review.md` §6; step 9 (event mode) is optional and not started.
+
+**Hosting:** the Worker `pastedeck` at https://pastedeck.justpatrick.workers.dev, deployed with `bun run deploy`. The old Cloudflare Pages project still builds `main`, but `scripts/pagesRedirect.ts` (only when `CF_PAGES` is set) turns that build into a redirect from `pastedeck.pages.dev` to the Worker. The old Deno relay and Supabase project no longer exist.
 
 ## Commands
 

@@ -2,7 +2,9 @@
 
 Paste Deck is a small web app for sending text, code, images and files between your devices. Put your devices in the same **room**, using a four-word code like `maple-river-tiger-cloud` or a link to it, and pastes you **emit** appear on the others. Nothing is stored: rooms disappear when the last device leaves, and a paste is gone once the page is reloaded.
 
-> **v2 in progress.** This branch is being rewritten to send pastes peer to peer over WebRTC, with signaling on Cloudflare. Supabase storage and the Upload feature have been removed. See [docs/code-review.md](docs/code-review.md) for the plan.
+**Live at https://pastedeck.justpatrick.workers.dev** (the old address, `pastedeck.pages.dev`, redirects there).
+
+Version 2 rewrote the app to send pastes peer to peer over WebRTC, with signaling on Cloudflare, and removed the old Supabase storage and Deno relay. [docs/code-review.md](docs/code-review.md) has the review behind it and the roadmap.
 
 ## Features
 
@@ -45,6 +47,10 @@ bun run cf-types    # regenerate Worker types after changing wrangler.jsonc
 bun run deploy      # build, then wrangler deploy (needs a Cloudflare login)
 ```
 
+### Deploying
+
+`bun run deploy` builds and deploys the Worker with Wrangler. It also needs the Worker secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (set once with `bunx wrangler secret put`). The Cloudflare Pages project `pastedeck` still builds `main`, but only to redirect `pastedeck.pages.dev` to the Worker (`scripts/pagesRedirect.ts`, active when `CF_PAGES` is set).
+
 ### Rooms in development
 
 To test TURN locally, put a Cloudflare Realtime TURN key in `.dev.vars` (git-ignored): `TURN_KEY_ID=…` and `TURN_KEY_API_TOKEN=…`. Without it, rooms use STUN only.
@@ -54,6 +60,7 @@ Run `bun run worker:dev` next to `bun run dev`. The Vite dev server forwards `/w
 ## Project structure
 
 ```
+scripts/                  Build helpers (the redirect from the old Pages site)
 worker/                   Cloudflare Worker: routing, origin check and the Room Durable Object (TypeScript)
 shared/                   Room codes and signaling messages, used by both the Worker and the app
 src/main.js               App entry; registers global components and highlight.js
@@ -65,7 +72,7 @@ src/test/                 Shared test fakes
 src/components/
   UploadContainer.vue     Sidebar with type tabs and the Emit button
   uploaders/              Text, Code, Image and File uploaders
-  PasteCard.vue           A single paste (copy, download, link preview)
+  PasteCard.vue           A single paste (copy, download, open link)
   PasteViewer.vue         Modal to view a paste
   Settings.vue            Dark mode and hue slider
   room/                   RoomPicker (create/join) and RoomBar (code, devices, copy link, leave)

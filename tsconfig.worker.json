@@ -10,5 +10,5 @@
     "noUncheckedIndexedAccess": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["worker/**/*.ts", "shared/**/*.ts"]
+  "include": ["worker/**/*.ts", "shared/**/*.ts", "scripts/**/*.ts"]
 }

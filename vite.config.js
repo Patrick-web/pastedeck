@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { pagesRedirect } from "./scripts/pagesRedirect";
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -9,7 +10,11 @@ export default defineConfig({
 			"@": fileURLToPath(new URL("./src", import.meta.url)),
 		},
 	},
-	plugins: [vue()],
+	plugins: [
+		vue(),
+		// Only on the old Cloudflare Pages site: redirect it to the Worker.
+		pagesRedirect("https://pastedeck.justpatrick.workers.dev"),
+	],
 	server: {
 		host: true,
 		// Room WebSockets go to the Worker (`bun run worker:dev`, port 8787).
@@ -27,7 +32,7 @@ export default defineConfig({
 				test: {
 					name: "worker",
 					environment: "node",
-					include: ["worker/**/*.test.ts", "shared/**/*.test.ts"],
+					include: ["worker/**/*.test.ts", "shared/**/*.test.ts", "scripts/**/*.test.ts"],
 				},
 			},
 		],
