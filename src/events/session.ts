@@ -3,7 +3,7 @@ import { type EventItem, MAX_ITEM_DATA } from "../../shared/eventMessages";
 import { readIncomingPaste } from "../pastes/incoming";
 import { type FilePaste, isFilePaste, type Paste, type PasteChannel, type SendResult } from "../pastes/types";
 import type { RoomSocket } from "../room/connection";
-import { createEventConnection, type EventConnectionState } from "./connection";
+import { createEventConnection, type EventConnectionState, type PostOutcome } from "./connection";
 import { fromBase64Url } from "../../shared/eventIds";
 import { planLimits } from "../../shared/plans";
 import { decryptJson, encryptJson, importEventKey } from "./crypto";
@@ -260,7 +260,7 @@ export function createEventSession({
 					},
 					onProgress,
 				);
-				if (!uploaded) return refused === 413 ? "too-big" : refused === 507 ? "full" : "failed";
+				if (!uploaded) return UPLOAD_REFUSALS[refused] ?? "failed";
 				fields = {
 					paste_type: paste.paste_type,
 					file_name: paste.file_name,
@@ -272,7 +272,7 @@ export function createEventSession({
 			}
 			const data = await encryptJson(key, fields);
 			if (data.length > MAX_ITEM_DATA) return "too-big";
-			return connection.post({ id: paste.id, data }) ? "sent" : "not-connected";
+			return sendResult(await connection.post({ id: paste.id, data }));
 		},
 		close() {
 			for (const fileId of [...incoming.keys()]) failLive(fileId);
@@ -294,7 +294,9 @@ export function createEventSession({
 		const posted = await encryptJson(key, fields);
 		if (posted.length > MAX_ITEM_DATA) return "too-big";
 		sentFiles.set(paste.id, paste);
-		if (!connection.post({ id: paste.id, data: posted })) return "not-connected";
+		// Frames only once the event has the post, so attendees know what they belong to.
+		const outcome = sendResult(await connection.post({ id: paste.id, data: posted }));
+		if (outcome !== "sent") return outcome;
 		const count = liveChunkCount(data.length);
 		for (let index = 0; index < count; index++) {
 			const end = Math.min(data.length, (index + 1) * LIVE_CHUNK_BYTES);
@@ -306,6 +308,18 @@ export function createEventSession({
 		}
 		return "sent";
 	}
+}
+
+/** Upload refusals from the event, as send results. */
+const UPLOAD_REFUSALS: Partial<Record<number, SendResult & ("too-big" | "full" | "ended" | "not-allowed")>> = {
+	413: "too-big",
+	507: "full",
+	410: "ended",
+	403: "not-allowed",
+};
+
+function sendResult(outcome: PostOutcome): Exclude<SendResult, "empty" | "no-peers"> {
+	return outcome === "posted" ? "sent" : outcome;
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

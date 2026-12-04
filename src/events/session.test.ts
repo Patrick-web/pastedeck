@@ -24,6 +24,10 @@ function open(host = true, files: "stored" | "live" = "stored") {
 		fetcher: server.fetcher,
 		openSocket: (url) => {
 			const s = new FakeSocket(url);
+			// Like the event: every accepted post goes back to everyone, the host included.
+			s.onSend = (m) => {
+				if (m.type === "post") queueMicrotask(() => s.receive(JSON.stringify({ type: "item", item: { ...(m.item as object), at: 1 } })));
+			};
 			sockets.push(s);
 			return s;
 		},
@@ -103,6 +107,16 @@ describe("event session", () => {
 		expect(await attendee.send(text("hi"))).toBe("not-connected");
 	});
 
+	it("says Sent only once the event has the post, and why not when it refuses", async () => {
+		const host = open();
+		socket().onSend = (m) => {
+			if (m.type === "post") queueMicrotask(() => say({ type: "error", error: "event-ended" }));
+		};
+
+		expect(await host.send(text("too late"))).toBe("ended");
+		expect(host.state.notice).toBe("");
+	});
+
 	it("says too-big for a text that won't fit in one post", async () => {
 		const session = open();
 		expect(await session.send(text("x".repeat(MAX_ITEM_DATA)))).toBe("too-big");
@@ -161,6 +175,9 @@ describe("event session", () => {
 			const progress: number[] = [];
 			expect(await host.send(paste, (bytes) => progress.push(bytes))).toBe("sent");
 			const posted = socket().sent.at(-1) as { item: { id: string; data: string } };
+			// The event echoed the post back to the host; these tests are about what attendees get.
+			await settle();
+			received.length = 0;
 			return { posted, progress };
 		}
 
@@ -186,13 +203,15 @@ describe("event session", () => {
 		it.each([
 			[413, "too-big"],
 			[507, "full"],
+			[410, "ended"],
+			[403, "not-allowed"],
 		] as const)("says %s from the event as %s", async (status, result) => {
 			server.refuseUploads(status);
 			expect(await open().send(filePaste(10))).toBe(result);
 		});
 
-		it("says failed, and posts nothing, if the upload is refused", async () => {
-			server.refuseUploads();
+		it("says failed, and posts nothing, if the upload is refused for another reason", async () => {
+			server.refuseUploads(500);
 			const host = open();
 			const before = socket().sent.length;
 
@@ -202,8 +221,10 @@ describe("event session", () => {
 
 		it("shows the host's own file straight away, without downloading it back", async () => {
 			const paste = filePaste(3000);
-			const { posted } = await hostPosts(paste);
-			say({ type: "item", item: { ...posted.item, at: 1 } });
+			const host = open();
+
+			// The event sends the post back to the host, who already has the file.
+			expect(await host.send(paste)).toBe("sent");
 			await vi.waitFor(() => expect(received).toHaveLength(1));
 
 			expect(received).toMatchObject([{ id: paste.id, paste_type: "file", file_name: "talk.pdf", file_size: 3000 }]);
@@ -269,6 +290,8 @@ describe("event session", () => {
 			const hostSocket = socket();
 			const progress: number[] = [];
 			expect(await host.send(paste, (bytes) => progress.push(bytes))).toBe("sent");
+			await settle();
+			received.length = 0;
 			const post = hostSocket.sent.find((m) => (m as { type?: string }).type === "post") as { item: { id: string; data: string } };
 			const frames = hostSocket.sent.filter((m): m is Uint8Array => m instanceof Uint8Array);
 			return { post, frames, progress, hostSocket };
