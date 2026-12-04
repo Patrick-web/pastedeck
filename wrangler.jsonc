@@ -10,13 +10,20 @@
 		"directory": "./dist",
 		"binding": "ASSETS",
 		"not_found_handling": "single-page-application",
-		// Only room connections run Worker code; everything else is served as a static file.
-		"run_worker_first": ["/ws/*"]
+		// Only room/event connections and the API run Worker code; everything else is served as a static file.
+		"run_worker_first": ["/ws/*", "/api/*"]
 	},
 	"durable_objects": {
-		"bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+		"bindings": [
+			{ "name": "ROOMS", "class_name": "Room" },
+			// One per event (event mode, worker/event.ts).
+			{ "name": "EVENTS", "class_name": "EventRoom" }
+		]
 	},
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["Room"] },
+		{ "tag": "v2", "new_sqlite_classes": ["EventRoom"] }
+	],
 	// At most 30 room connections per minute from one IP address (worker/http.ts).
 	"ratelimits": [{ "name": "ROOM_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
 	"vars": {

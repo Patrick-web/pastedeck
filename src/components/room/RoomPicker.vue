@@ -28,6 +28,19 @@
         {{ error }}
       </p>
     </form>
+
+    <div class="flex flex-col gap-2 border-t border-black/10 pt-5">
+      <p class="text-sm opacity-70">
+        Sharing with an audience? Host an event: attendees scan a QR code and get everything you post, even if they
+        join late. It's encrypted in your browser and deleted 24 hours after the event.
+      </p>
+      <button data-test="host-event" type="button" :disabled="hosting"
+        class="bg-primary-light rounded-2xl py-3 font-semibold hover:scale-[1.02] active:scale-95 disabled:opacity-60"
+        @click="$emit('hostEvent')">
+        {{ hosting ? "Creating…" : "Host an event" }}
+      </button>
+      <p v-if="hostError" data-test="host-error" role="alert" class="text-sm text-red-700">{{ hostError }}</p>
+    </div>
   </div>
 </template>
 
@@ -36,8 +49,15 @@ import { defineComponent } from "vue";
 import { newRoomCode, normalizeRoomCode } from "../../../shared/roomCode";
 
 export default defineComponent({
+  props: {
+    /** Why the last attempt to host an event failed, if it did. */
+    hostError: { type: String, default: "" },
+    /** True while an event is being created. */
+    hosting: { type: Boolean, default: false },
+  },
   emits: {
     join: (code: string) => typeof code === "string",
+    hostEvent: () => true,
   },
   data() {
     return {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isEventId, newEventId } from "../shared/eventIds";
 import { handleRequest, type RoomRouterEnv } from "./http";
 
 const CODE = "abandon-ability-able-about";
@@ -6,6 +7,7 @@ const CODE = "abandon-ability-able-about";
 function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173", limit = Infinity) {
 	const roomsAsked: string[] = [];
 	const limiterKeys: string[] = [];
+	const eventsAsked: { id: string; method: string; path: string; body: string; upgrade: string | null }[] = [];
 	const env: RoomRouterEnv = {
 		ALLOWED_ORIGINS: allowed,
 		ROOM_LIMITER: {
@@ -23,9 +25,24 @@ function fakeEnv(allowed = "https://pastedeck.example,http://localhost:5173", li
 				},
 			}),
 		},
+		EVENTS: {
+			idFromName: (name: string) => name,
+			get: (id: string) => ({
+				fetch: async (request: Request) => {
+					eventsAsked.push({
+						id,
+						method: request.method,
+						path: new URL(request.url).pathname,
+						body: request.method === "POST" ? await request.text() : "",
+						upgrade: request.headers.get("Upgrade"),
+					});
+					return new Response(`event ${id}`, { status: request.method === "POST" ? 201 : 200 });
+				},
+			}),
+		},
 		ASSETS: { fetch: async () => new Response("static asset") },
 	};
-	return { env, roomsAsked, limiterKeys };
+	return { env, roomsAsked, limiterKeys, eventsAsked };
 }
 
 function wsRequest(path: string, headers: Record<string, string> = {}) {
@@ -130,5 +147,71 @@ describe("handleRequest", () => {
 		const response = await handleRequest(new Request("https://pastedeck.example/"), env);
 
 		expect(await response.text()).toBe("static asset");
+	});
+});
+
+const HOST_HASH = "a".repeat(64);
+
+function createRequest(body: unknown, headers: Record<string, string> = {}) {
+	return new Request("https://pastedeck.example/api/events", {
+		method: "POST",
+		headers: { Origin: "https://pastedeck.example", "Content-Type": "application/json", ...headers },
+		body: JSON.stringify(body),
+	});
+}
+
+describe("creating an event", () => {
+	it("makes a new event id and gives the event only the host token's hash", async () => {
+		const { env, eventsAsked } = fakeEnv();
+
+		const response = await handleRequest(createRequest({ hostHash: HOST_HASH }), env);
+
+		expect(response.status).toBe(201);
+		const { eventId } = (await response.json()) as { eventId: string };
+		expect(isEventId(eventId)).toBe(true);
+		expect(eventsAsked).toEqual([
+			{ id: eventId, method: "POST", path: "/create", body: JSON.stringify({ hostHash: HOST_HASH }), upgrade: null },
+		]);
+	});
+
+	it("refuses other sites, other methods and bad bodies", async () => {
+		const { env, eventsAsked } = fakeEnv();
+
+		expect((await handleRequest(createRequest({ hostHash: HOST_HASH }, { Origin: "https://evil.example" }), env)).status).toBe(403);
+		expect((await handleRequest(new Request("https://pastedeck.example/api/events", { headers: { Origin: "https://pastedeck.example" } }), env)).status).toBe(405);
+		expect((await handleRequest(createRequest({ hostHash: "short" }), env)).status).toBe(400);
+		expect((await handleRequest(createRequest("nope"), env)).status).toBe(400);
+		expect(eventsAsked).toEqual([]);
+	});
+
+	it("answers 404 for API paths it doesn't know", async () => {
+		const { env } = fakeEnv();
+		const request = new Request("https://pastedeck.example/api/nothing", { headers: { Origin: "https://pastedeck.example" } });
+
+		expect((await handleRequest(request, env)).status).toBe(404);
+	});
+});
+
+describe("event WebSockets", () => {
+	it("sends them to that event's Durable Object", async () => {
+		const { env, eventsAsked, roomsAsked } = fakeEnv();
+		const id = newEventId();
+
+		const response = await handleRequest(wsRequest(`/ws/event/${id}`), env);
+
+		expect(await response.text()).toBe(`event ${id}`);
+		expect(eventsAsked).toMatchObject([{ id, upgrade: "websocket" }]);
+		expect(roomsAsked).toEqual([]);
+	});
+
+	it("checks the id, the origin and the connection limit", async () => {
+		const { env, eventsAsked } = fakeEnv(undefined, 1);
+		const id = newEventId();
+
+		expect((await handleRequest(wsRequest("/ws/event/not-an-id"), env)).status).toBe(400);
+		expect((await handleRequest(wsRequest(`/ws/event/${id}`, { Origin: "https://evil.example" }), env)).status).toBe(403);
+		await handleRequest(wsRequest(`/ws/event/${id}`, { "CF-Connecting-IP": "1.1.1.1" }), env);
+		expect((await handleRequest(wsRequest(`/ws/event/${id}`, { "CF-Connecting-IP": "1.1.1.1" }), env)).status).toBe(429);
+		expect(eventsAsked).toHaveLength(1);
 	});
 });

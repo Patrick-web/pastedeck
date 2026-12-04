@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ServerMessage } from "../shared/signaling";
 import { handleRequest } from "./http";
+
+export { EventRoom } from "./event";
 import { acceptsJoin, type Connection, type ConnectionState, newConnectionState, onClose, onMessage } from "./roomLogic";
 import { getIceServers, type IceCache } from "./turn";
 
