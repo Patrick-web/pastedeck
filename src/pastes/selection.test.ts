@@ -22,31 +22,28 @@ describe("selection", () => {
 		expect(names(selection.filesToSend())).toEqual(["a.pdf"]);
 	});
 
-	it("skips files that would take the total over the limit", () => {
+	it("applies the limit to each file, not to the total", () => {
 		const selection = createSelection({ maxBytes: 100 });
-		selection.add([file("first", 60), file("too-big", 50), file("small", 30)]);
+		selection.add([file("first", 60), file("second", 60), file("third", 100)]);
 
-		expect(names(selection.filesToSend())).toEqual(["first", "small"]);
+		expect(names(selection.filesToSend())).toEqual(["first", "second", "third"]);
+		expect(selection.exceeded).toBe(false);
+	});
+
+	it("skips only the files that are over the limit on their own", () => {
+		const selection = createSelection({ maxBytes: 100 });
+		selection.add([file("small", 30), file("too-big", 101), file("also-small", 30)]);
+
+		expect(names(selection.filesToSend())).toEqual(["small", "also-small"]);
 		expect(byName(selection.items, "too-big").skipped).toBe(true);
 		expect(selection.exceeded).toBe(true);
 	});
 
-	it("sends a skipped file once removing another one makes room", () => {
-		const selection = createSelection({ maxBytes: 100 });
-		selection.add([file("first", 60), file("second", 50)]);
-		expect(names(selection.filesToSend())).toEqual(["first"]);
-
-		selection.remove(byName(selection.items, "first").id);
-
-		expect(names(selection.filesToSend())).toEqual(["second"]);
-		expect(selection.exceeded).toBe(false);
-	});
-
 	it("counts the bytes that will be sent", () => {
 		const selection = createSelection({ maxBytes: 100 });
-		selection.add([file("first", 60), file("too-big", 50)]);
+		selection.add([file("first", 60), file("second", 60), file("too-big", 150)]);
 
-		expect(selection.bytesToSend).toBe(60);
+		expect(selection.bytesToSend).toBe(120);
 	});
 
 	describe("with previews", () => {
