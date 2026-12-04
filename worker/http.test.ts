@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { isEventId, newEventId } from "../shared/eventIds";
-import { handleRequest, type RoomRouterEnv } from "./http";
+import { handleRequest, type RoomRouterEnv, type RouterDeps } from "./http";
+import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../shared/closeCodes";
+
+/** Stand-in for "accept the WebSocket, then close it with this code" (Node has no WebSocketPair). */
+const socketDeps: RouterDeps = {
+	verifyTurnstile: async () => true,
+	refuseSocket: (code, reason) => new Response(reason, { headers: { "X-Close-Code": String(code) } }),
+};
+const closeCode = (response: Response) => Number(response.headers.get("X-Close-Code"));
 
 const CODE = "abandon-ability-able-about";
 
@@ -72,12 +80,12 @@ describe("handleRequest", () => {
 		expect(roomsAsked).toEqual([CODE]);
 	});
 
-	it("refuses other sites", async () => {
+	it("refuses other sites with a close code the page can read (browsers hide a refused upgrade's status)", async () => {
 		const { env, roomsAsked } = fakeEnv();
 
-		const response = await handleRequest(wsRequest(`/ws/${CODE}`, { Origin: "https://evil.example" }), env);
+		const response = await handleRequest(wsRequest(`/ws/${CODE}`, { Origin: "https://evil.example" }), env, socketDeps);
 
-		expect(response.status).toBe(403);
+		expect(closeCode(response)).toBe(CLOSE_NOT_ALLOWED);
 		expect(roomsAsked).toEqual([]);
 	});
 
@@ -85,7 +93,14 @@ describe("handleRequest", () => {
 		const { env } = fakeEnv();
 		const request = new Request(`https://pastedeck.example/ws/${CODE}`, { headers: { Upgrade: "websocket" } });
 
-		expect((await handleRequest(request, env)).status).toBe(403);
+		expect(closeCode(await handleRequest(request, env, socketDeps))).toBe(CLOSE_NOT_ALLOWED);
+	});
+
+	it("still answers 403 to a request from another site that isn't a WebSocket", async () => {
+		const { env } = fakeEnv();
+		const request = new Request(`https://pastedeck.example/ws/${CODE}`, { headers: { Origin: "https://evil.example" } });
+
+		expect((await handleRequest(request, env, socketDeps)).status).toBe(403);
 	});
 
 	it("always allows the page this Worker serves, wherever it is deployed", async () => {
@@ -126,10 +141,11 @@ describe("handleRequest", () => {
 		const { env, roomsAsked, limiterKeys } = fakeEnv(undefined, 2);
 		const from = (ip: string) => wsRequest(`/ws/${CODE}`, { "CF-Connecting-IP": ip });
 
-		const statuses = [];
-		for (const ip of ["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]) statuses.push((await handleRequest(from(ip), env)).status);
+		const codes = [];
+		for (const ip of ["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]) codes.push(closeCode(await handleRequest(from(ip), env, socketDeps)));
 
-		expect(statuses).toEqual([200, 200, 429, 200]);
+		// 0: let through to the room; CLOSE_TOO_MANY: refused.
+		expect(codes).toEqual([0, 0, CLOSE_TOO_MANY, 0]);
 		expect(roomsAsked).toHaveLength(3);
 		expect(limiterKeys).toEqual(["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]);
 	});
@@ -138,7 +154,7 @@ describe("handleRequest", () => {
 		const { env, limiterKeys } = fakeEnv();
 
 		await handleRequest(wsRequest("/ws/abc"), env);
-		await handleRequest(wsRequest(`/ws/${CODE}`, { Origin: "https://evil.example" }), env);
+		await handleRequest(wsRequest(`/ws/${CODE}`, { Origin: "https://evil.example" }), env, socketDeps);
 
 		expect(limiterKeys).toEqual([]);
 	});
@@ -170,7 +186,7 @@ const turnstile = {
 		return token === "human";
 	},
 };
-const deps = { verifyTurnstile: (token: string, secret: string, ip: string) => turnstile.verify(token, secret, ip) };
+const deps: RouterDeps = { ...socketDeps, verifyTurnstile: (token: string, secret: string, ip: string) => turnstile.verify(token, secret, ip) };
 
 function createRequest(body: unknown, headers: Record<string, string> = {}, base = "https://pastedeck.example") {
 	const withToken = typeof body === "object" && body !== null ? { turnstileToken: "human", ...body } : body;
@@ -265,9 +281,9 @@ describe("event WebSockets", () => {
 		const id = newEventId();
 
 		expect((await handleRequest(wsRequest("/ws/event/not-an-id"), env)).status).toBe(400);
-		expect((await handleRequest(wsRequest(`/ws/event/${id}`, { Origin: "https://evil.example" }), env)).status).toBe(403);
-		await handleRequest(wsRequest(`/ws/event/${id}`, { "CF-Connecting-IP": "1.1.1.1" }), env);
-		expect((await handleRequest(wsRequest(`/ws/event/${id}`, { "CF-Connecting-IP": "1.1.1.1" }), env)).status).toBe(429);
+		expect(closeCode(await handleRequest(wsRequest(`/ws/event/${id}`, { Origin: "https://evil.example" }), env, socketDeps))).toBe(CLOSE_NOT_ALLOWED);
+		await handleRequest(wsRequest(`/ws/event/${id}`, { "CF-Connecting-IP": "1.1.1.1" }), env, socketDeps);
+		expect(closeCode(await handleRequest(wsRequest(`/ws/event/${id}`, { "CF-Connecting-IP": "1.1.1.1" }), env, socketDeps))).toBe(CLOSE_TOO_MANY);
 		expect(eventsAsked).toHaveLength(1);
 	});
 });

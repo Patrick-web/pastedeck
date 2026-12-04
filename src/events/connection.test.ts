@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newSecret } from "../../shared/eventIds";
 import { FakeSocket } from "../test/roomSocket";
 import { createEventConnection } from "./connection";
+import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
 
 let sockets: FakeSocket[];
 const socket = () => sockets.at(-1) as FakeSocket;
@@ -91,6 +92,38 @@ describe("event connection", () => {
 		expect(connection.state.status).toBe(status);
 		vi.advanceTimersByTime(60_000);
 		expect(sockets).toHaveLength(1);
+	});
+
+	it.each([
+		[CLOSE_NOT_ALLOWED, "not-allowed"],
+		[CLOSE_TOO_MANY, "too-many"],
+	] as const)("stops retrying when the Worker refuses with close code %i, until asked", (code, refusal) => {
+		const connection = connect();
+
+		socket().drop(code);
+		vi.advanceTimersByTime(60_000);
+
+		expect(connection.state.status).toBe("refused");
+		expect(connection.state.refusal).toBe(refusal);
+		expect(sockets).toHaveLength(1);
+
+		connection.retryNow();
+		expect(sockets).toHaveLength(2);
+		expect(connection.state.status).toBe("connecting");
+	});
+
+	it("counts reconnect attempts and can try again at once", () => {
+		const connection = connect();
+		socket().open();
+		say({ type: "welcome", host: false, state: "live", expiresAt: 1, attendees: 1 });
+		socket().drop();
+		expect(connection.state.attempt).toBe(1);
+
+		connection.retryNow();
+
+		expect(sockets).toHaveLength(2);
+		vi.advanceTimersByTime(60_000);
+		expect(sockets).toHaveLength(2);
 	});
 
 	it("follows the event ending, and lets only the host end or delete it", () => {

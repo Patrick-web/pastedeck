@@ -17,6 +17,8 @@ function mountBar(state: Partial<EventConnectionState> = {}, host = true) {
 		plan: "free",
 		notice: "",
 		files: "stored",
+		refusal: null,
+		attempt: 0,
 		...state,
 	};
 	return mount(EventBar, { props: { link: host ? link : { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: full } });
@@ -37,6 +39,21 @@ describe("EventBar", () => {
 		["full", /full/i],
 	] as const)("describes the %s state", (status, text) => {
 		expect(mountBar({ status }).find("[data-test=event-status]").text()).toMatch(text);
+	});
+
+	it("tells a refusal apart from a dropped connection, and offers Try now", async () => {
+		const bar = mountBar({ status: "refused", refusal: "too-many" });
+		expect(bar.find("[data-test=event-status]").text()).toMatch(/too many connection attempts/i);
+
+		await bar.find("[data-test=retry-now]").trigger("click");
+
+		expect(bar.emitted("retry")).toHaveLength(1);
+		expect(mountBar({ status: "refused", refusal: "not-allowed" }).find("[data-test=event-status]").text()).toMatch(/isn't allowed/i);
+	});
+
+	it("shows which reconnect attempt it is on", () => {
+		expect(mountBar({ status: "reconnecting", attempt: 2 }).find("[data-test=event-status]").text()).toMatch(/attempt 2/i);
+		expect(mountBar({ status: "reconnecting", attempt: 2 }).find("[data-test=retry-now]").exists()).toBe(true);
 	});
 
 	it("says when the event has ended", () => {
@@ -80,7 +97,7 @@ describe("EventBar", () => {
 
 	it("offers attendees a report link with only the event id, never the key", () => {
 		const bar = mount(EventBar, {
-			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "", files: "stored" }, reportEmail: "reports@pastedeck.example" },
+			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "", files: "stored", refusal: null, attempt: 0 }, reportEmail: "reports@pastedeck.example" },
 		});
 		const href = bar.find("[data-test=report-event]").attributes("href") ?? "";
 
@@ -120,7 +137,7 @@ describe("EventBar", () => {
 		await flushPromises();
 		expect(bar.find("[data-test=qr]").exists()).toBe(false);
 
-		await bar.setProps({ state: { status: "connected", host: true, event: "live", expiresAt: 1, attendees: 0, plan: "free", notice: "", files: "stored" } });
+		await bar.setProps({ state: { status: "connected", host: true, event: "live", expiresAt: 1, attendees: 0, plan: "free", notice: "", files: "stored", refusal: null, attempt: 0 } });
 		await flushPromises();
 
 		expect(bar.find("[data-test=qr] svg").exists()).toBe(true);

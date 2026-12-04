@@ -1,5 +1,6 @@
 import { isEventId, newEventId } from "../shared/eventIds";
 import { isRoomCode } from "../shared/roomCode";
+import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../shared/closeCodes";
 
 interface DurableNamespace {
 	idFromName(name: string): unknown;
@@ -34,6 +35,8 @@ export interface RoomRouterEnv {
 export interface RouterDeps {
 	/** Ask Cloudflare whether a Turnstile token is real. */
 	verifyTurnstile(token: string, secret: string, ip: string): Promise<boolean>;
+	/** Refuse a WebSocket so the page can tell why: accept it, then close it at once with this code. */
+	refuseSocket(code: number, reason: string): Response;
 }
 
 const defaultDeps: RouterDeps = {
@@ -49,6 +52,13 @@ const defaultDeps: RouterDeps = {
 		} catch {
 			return false;
 		}
+	},
+	refuseSocket(code, reason) {
+		const pair = new WebSocketPair();
+		const [client, server] = [pair[0], pair[1]];
+		server.accept();
+		server.close(code, reason);
+		return new Response(null, { status: 101, webSocket: client });
 	},
 };
 
@@ -107,17 +117,15 @@ export async function handleRequest(request: Request, env: RoomRouterEnv, deps: 
 	if (eventId !== undefined ? !isEventId(eventId) : !code || !isRoomCode(code)) {
 		return new Response(eventId !== undefined ? "Unknown event" : "Unknown room code", { status: 400 });
 	}
-	if (!originOk) return new Response("Forbidden", { status: 403 });
-
-	if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-		return new Response("Expected a WebSocket", { status: 426 });
-	}
+	const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+	if (!originOk) return isWebSocket ? deps.refuseSocket(CLOSE_NOT_ALLOWED, "not allowed from this site") : new Response("Forbidden", { status: 403 });
+	if (!isWebSocket) return new Response("Expected a WebSocket", { status: 426 });
 
 	// Each connection can hand out TURN credentials or join an event, so cap how often one address can open them.
 	if (env.ROOM_LIMITER) {
 		const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
 		const { success } = await env.ROOM_LIMITER.limit({ key: ip });
-		if (!success) return new Response("Too many connections. Try again in a minute.", { status: 429 });
+		if (!success) return deps.refuseSocket(CLOSE_TOO_MANY, "too many connections; try again in a minute");
 	}
 
 	// The same code or id always reaches the same Durable Object, wherever the device is.

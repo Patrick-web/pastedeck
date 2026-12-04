@@ -20,10 +20,11 @@
       </button>
       <div class="sm:w-[75%]  relative w-full h-full px-0 sm:px-10 flex flex-col items-center">
         <EventBar v-if="event" :link="event.link" :origin="origin" :state="event.session.state" @leave="leaveRoom"
-          :reportEmail="reportEmail" @end="event.session.end()" @delete="event.session.deleteEvent()" />
+          :reportEmail="reportEmail" @end="event.session.end()" @delete="event.session.deleteEvent()"
+          @retry="event.session.retryNow()" />
         <EventFiles v-if="event" :files="event.session.files" @download="(id: string) => event?.session.download(id)" />
         <RoomBar v-else-if="session && roomCode" :code="roomCode" :room="session.state.room"
-          :connected="session.state.connected" :name="deviceName" @leave="leaveRoom" />
+          :connected="session.state.connected" :name="deviceName" @leave="leaveRoom" @retry="session.retryNow()" />
         <IncomingTransfers :transfers="incoming" />
         <transition enter-active-class="animate__animated animate__faster animate__slideInDown">
           <paste-type-switcher v-if="pasteList.items.length > 0" @showPastesOfType="(type: string) => (activePasteType = type)" />

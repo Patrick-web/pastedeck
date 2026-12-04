@@ -1,5 +1,6 @@
 import { reactive } from "vue";
-import { type IceServer, parseServerMessage, type PeerInfo } from "../../shared/signaling";
+import { type IceServer, parseServerMessage, type PeerInfo, type SignalingError } from "../../shared/signaling";
+import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../../shared/closeCodes";
 
 /** The part of the browser's WebSocket that the room connection uses. */
 export interface RoomSocket {
@@ -9,10 +10,19 @@ export interface RoomSocket {
 	/** Bytes queued to send (browser WebSockets have it). */
 	bufferedAmount?: number;
 	close(code?: number, reason?: string): void;
-	addEventListener(type: "open" | "message" | "close", listener: (event: { data?: unknown }) => void): void;
+	addEventListener(type: "open" | "message" | "close", listener: (event: { data?: unknown; code?: number }) => void): void;
 }
 
-export type RoomStatus = "connecting" | "connected" | "reconnecting" | "full" | "closed";
+export type RoomStatus = "connecting" | "connected" | "reconnecting" | "refused" | "full" | "closed";
+
+/** Why the server refused the connection: this site isn't allowed, or too many connections from here. */
+export type Refusal = "not-allowed" | "too-many";
+
+/** Close codes the Worker refuses with, and what they mean. */
+export const REFUSALS: ReadonlyMap<number, Refusal> = new Map([
+	[CLOSE_NOT_ALLOWED, "not-allowed"],
+	[CLOSE_TOO_MANY, "too-many"],
+]);
 
 export interface RoomState {
 	status: RoomStatus;
@@ -22,12 +32,20 @@ export interface RoomState {
 	peers: PeerInfo[];
 	/** STUN/TURN servers the room handed out when this device joined, if any. */
 	iceServers: IceServer[] | null;
+	/** Set while status is "refused". */
+	refusal: Refusal | null;
+	/** Reconnect attempts since the connection was last up. */
+	attempt: number;
+	/** The last error the room sent (for example "rate-limited"), until the next welcome. */
+	error: SignalingError | null;
 }
 
 export interface RoomConnection {
 	readonly state: RoomState;
 	/** Send WebRTC connection details to one peer. Does nothing before joining. */
 	sendSignal(to: string, data: object): void;
+	/** While reconnecting or refused: try again now instead of waiting. */
+	retryNow(): void;
 	close(): void;
 }
 
@@ -58,9 +76,16 @@ export function createRoomConnection({
 	onPeers = () => {},
 	openSocket = (u) => new WebSocket(u),
 }: RoomConnectionOptions): RoomConnection {
-	const state = reactive<RoomState>({ status: "connecting", selfId: null, peers: [], iceServers: null });
+	const state = reactive<RoomState>({
+		status: "connecting",
+		selfId: null,
+		peers: [],
+		iceServers: null,
+		refusal: null,
+		attempt: 0,
+		error: null,
+	});
 	let socket: RoomSocket;
-	let attempt = 0;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function connect() {
@@ -72,15 +97,22 @@ export function createRoomConnection({
 		current.addEventListener("message", (event) => {
 			if (typeof event.data === "string") handle(event.data);
 		});
-		current.addEventListener("close", () => {
+		current.addEventListener("close", (event) => {
 			if (current !== socket) return;
 			state.selfId = null;
 			state.peers = [];
 			onPeers(null, []);
 			if (state.status === "closed" || state.status === "full") return;
+			// A refusal won't go away by retrying on a timer; wait for retryNow().
+			const refusal = REFUSALS.get(event.code ?? 0);
+			if (refusal) {
+				state.status = "refused";
+				state.refusal = refusal;
+				return;
+			}
 			state.status = "reconnecting";
-			const delay = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
-			attempt++;
+			const delay = RETRY_DELAYS[Math.min(state.attempt, RETRY_DELAYS.length - 1)];
+			state.attempt++;
 			retryTimer = setTimeout(connect, delay);
 		});
 	}
@@ -90,7 +122,8 @@ export function createRoomConnection({
 		if (!message) return;
 		switch (message.type) {
 			case "welcome":
-				attempt = 0;
+				state.attempt = 0;
+				state.error = null;
 				state.status = "connected";
 				state.selfId = message.id;
 				state.peers = message.peers;
@@ -107,6 +140,7 @@ export function createRoomConnection({
 				return;
 			case "error":
 				if (message.error === "room-full") state.status = "full";
+				else state.error = message.error;
 				return;
 		}
 		onPeers(state.selfId, [...state.peers]);
@@ -119,6 +153,13 @@ export function createRoomConnection({
 		sendSignal(to, data) {
 			if (state.status !== "connected") return;
 			socket.send(JSON.stringify({ type: "signal", to, data }));
+		},
+		retryNow() {
+			if (state.status !== "reconnecting" && state.status !== "refused") return;
+			clearTimeout(retryTimer);
+			state.status = "connecting";
+			state.refusal = null;
+			connect();
 		},
 		close() {
 			state.status = "closed";
