@@ -36,7 +36,7 @@ describe("Composer", () => {
 		expect(sent).toHaveLength(1);
 		expect(sent[0]).toMatchObject({ paste_type: "text", text_content: "hello" });
 		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("");
-		expect(wrapper.find("[data-test=send-result]").text()).toBe("Sent");
+		expect(wrapper.find("[data-test=send-result]").exists()).toBe(false);
 		expect(wrapper.emitted("sent")).toHaveLength(1);
 	});
 
@@ -98,14 +98,14 @@ describe("Composer", () => {
 		await flushPromises();
 
 		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("keep me");
-		expect(wrapper.find("[data-test=send-result]").text()).toBe("No devices connected. Nothing sent");
+		expect(wrapper.find("[data-test=send-result]").text()).toBe("No one else here");
 	});
 
 	it("has a terse message for every result", async () => {
 		for (const [result, text] of [
-			["not-connected", "Not connected. Nothing sent"],
-			["too-big", "Too big. Nothing sent"],
-			["failed", "Connection dropped. Not all sent"],
+			["not-connected", "Not connected"],
+			["too-big", "Too big"],
+			["failed", "Failed"],
 		] as const) {
 			const { wrapper } = setup([result]);
 			await wrapper.find("[data-test=composer-text]").setValue("x");
@@ -115,18 +115,18 @@ describe("Composer", () => {
 		}
 	});
 
-	it("says Posted and Event full when used to post", async () => {
+	it("says Event full when posting to a full event", async () => {
 		const { wrapper } = setup(["sent", "full"], { label: "Post" });
 		const field = wrapper.find("[data-test=composer-text]");
 		await field.setValue("a");
 		await wrapper.find("form").trigger("submit");
 		await flushPromises();
-		expect(wrapper.find("[data-test=send-result]").text()).toBe("Posted");
+		expect(wrapper.find("[data-test=send-result]").exists()).toBe(false);
 
 		await field.setValue("b");
 		await wrapper.find("form").trigger("submit");
 		await flushPromises();
-		expect(wrapper.find("[data-test=send-result]").text()).toBe("Event full. Nothing posted");
+		expect(wrapper.find("[data-test=send-result]").text()).toBe("Event full");
 	});
 
 	it("stays off while blocked, keeping the draft", async () => {
@@ -137,7 +137,21 @@ describe("Composer", () => {
 
 		expect(send).not.toHaveBeenCalled();
 		expect(wrapper.find("[data-test=send]").attributes("aria-label")).toBe("Reconnecting");
-		expect(wrapper.text()).toContain("Reconnecting");
+		expect(wrapper.find("[data-test=composer-status]").text()).toBe("Reconnecting");
+	});
+
+	it("says Nothing to send while empty, and Too big when only oversized files are attached", async () => {
+		const { wrapper } = setup([], { maxBytes: 2 });
+		expect(wrapper.find("[data-test=send]").attributes("aria-label")).toBe("Nothing to send");
+		await attach(wrapper, [new File(["xyz"], "big.bin")]);
+		expect(wrapper.find("[data-test=send]").attributes("aria-label")).toMatch(/^Too big · /);
+	});
+
+	it("shows a status line with one action", async () => {
+		const { wrapper } = setup([], { status: "Phone left", statusAction: "Send to everyone" });
+		expect(wrapper.find("[data-test=composer-status]").text()).toContain("Phone left");
+		await wrapper.find("[data-test=status-action]").trigger("click");
+		expect(wrapper.emitted("status-action")).toHaveLength(1);
 	});
 
 	it("frees image previews when a file is removed", async () => {

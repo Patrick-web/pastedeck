@@ -140,18 +140,18 @@ describe("PasteCard: delivery of your pastes", () => {
 
 	it("shows progress and who has it", () => {
 		const card = mountCard(own({ a: d("sent", 100), b: d("sending", 50) }));
-		expect(card.find("[data-test=delivery]").text()).toBe("Sending 75% · 1 of 2 have it");
+		expect(card.find("[data-test=delivery]").text()).toBe("SENDING 75% · 1 OF 2");
 	});
 
-	it("says Sent", () => {
-		expect(mountCard(own({ a: d("sent", 100) })).find("[data-test=delivery]").text()).toBe("Sent");
+	it("says SENT", () => {
+		expect(mountCard(own({ a: d("sent", 100) })).find("[data-test=delivery]").text()).toBe("SENT");
 	});
 
 	it("offers to send a failed paste again", async () => {
 		const e = own({ a: d("failed", 10) });
 		const card = mountCard(e);
 
-		expect(card.find("[data-test=delivery]").text()).toBe("Failed");
+		expect(card.find("[data-test=delivery]").text()).toBe("FAILED");
 		await card.find("[data-test=retry]").trigger("click");
 
 		expect(card.emitted("retry")).toEqual([[e]]);

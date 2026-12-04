@@ -103,7 +103,8 @@ const MarkdownView = defineComponent({
 });
 
 type Kind = TextLook | "code" | "image" | "file";
-const STEPS = 8;
+/** The delivery meter: 20 cells, all bytes to all recipients (transfer.md). */
+const STEPS = 20;
 
 export default defineComponent({
   components: { PIcon, MarkdownView },
@@ -440,7 +441,13 @@ export default defineComponent({
   align-items: center;
   gap: 8px;
 }
+.mine .foot {
+  border-top: 1px solid var(--pd-color-border-subtle);
+  padding-top: 8px;
+}
 .delivery {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -460,7 +467,7 @@ export default defineComponent({
   gap: 2px;
 }
 .steps i {
-  width: 4px;
+  width: 3px;
   height: 10px;
   background: var(--pd-color-border);
 }

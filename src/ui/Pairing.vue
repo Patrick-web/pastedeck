@@ -7,6 +7,7 @@
       <p class="words" data-test="pair-words" :aria-label="words.join(' ')">
         <span v-for="(w, i) in words" :key="i">{{ w }}</span>
       </p>
+      <p class="waiting" role="status"><span class="dot" aria-hidden="true"></span>Waiting…</p>
       <div class="actions">
         <button type="button" class="btn primary" data-test="share-link" @click="share">{{ shareLabel }}</button>
         <button type="button" class="btn" data-test="copy-words" @click="copyWords">{{ copyLabel }}</button>
@@ -110,7 +111,7 @@ h2 {
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
-  margin: 12px 0 16px;
+  margin: 12px 0;
   font-family: var(--pd-font-display);
   font-size: calc(var(--pd-type-title-size, 22px) * 1.05);
   font-weight: 650;
@@ -119,6 +120,20 @@ h2 {
   padding: 4px 10px;
   background: var(--pd-color-surface-sunken);
   border: 1px solid var(--pd-color-border);
+}
+.waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-footnote-size, 13px);
+  color: var(--pd-color-text-secondary);
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  background: var(--pd-color-text);
 }
 .actions {
   display: flex;

@@ -9,7 +9,7 @@ export interface DeliverySummary {
 	progress: number;
 }
 
-/** One line for where your paste is, over every device it went to. */
+/** State words for where your paste is, over every device it went to (transfer.md). */
 export function deliverySummary(delivery: Record<string, Delivery>): DeliverySummary {
 	const all = Object.values(delivery);
 	const n = all.length;
@@ -19,11 +19,11 @@ export function deliverySummary(delivery: Record<string, Delivery>): DeliverySum
 	const bytes = all.reduce((sum, x) => sum + (x.state === "sent" ? x.total : Math.min(x.bytes, x.total)), 0);
 	const done = have === n;
 	const progress = done ? 1 : total > 0 ? Math.min(bytes / total, 0.99) : 0;
-	const count = n > 1 ? ` · ${have} of ${n} have it` : "";
-	if (all.some((x) => x.state === "failed")) return { label: `Failed${have ? count : ""}`, tone: "failed", progress };
-	if (done) return { label: "Sent", tone: "sent", progress: 1 };
-	if (all.every((x) => x.state === "waiting")) return { label: "Waiting…", tone: "pending", progress: 0 };
-	return { label: `Sending ${Math.floor(progress * 100)}%${count}`, tone: "pending", progress };
+	if (all.some((x) => x.state === "failed")) return { label: have ? `SENT TO ${have} OF ${n}` : "FAILED", tone: "failed", progress };
+	if (done) return { label: n > 1 ? `SENT TO ALL ${n}` : "SENT", tone: "sent", progress: 1 };
+	if (all.every((x) => x.state === "waiting")) return { label: "WAITING", tone: "pending", progress: 0 };
+	const count = n > 1 && have ? ` · ${have} OF ${n}` : "";
+	return { label: `SENDING ${Math.floor(progress * 100)}%${count}`, tone: "pending", progress };
 }
 
 /** "now", "5 min", or the time of day. */
