@@ -731,8 +731,9 @@ export default defineComponent({
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px var(--pd-size-margin, 16px) 16px;
+  /* Room between pastes; PasteCard pulls a run from the same device closer (12px) */
+  gap: 24px;
+  padding: 16px var(--pd-size-margin, 16px) 24px;
 }
 .item {
   width: 100%;

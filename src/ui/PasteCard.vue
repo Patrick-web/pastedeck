@@ -297,8 +297,9 @@ export default defineComponent({
 .card.mine {
   border-left: 3px solid var(--pd-color-text);
 }
+/* Same device as the paste above: 12px instead of the feed's 24px, so a run reads as one */
 .card.grouped {
-  margin-top: -6px;
+  margin-top: -12px;
 }
 .head {
   display: flex;
