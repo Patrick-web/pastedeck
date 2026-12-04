@@ -11,6 +11,8 @@ export interface Progress {
 	received: number;
 	done: boolean;
 	failed: boolean;
+	/** Why it failed, when known: the link to the sending device closed mid-file. */
+	reason?: "disconnected";
 }
 
 export interface ReceiverOptions {
@@ -23,7 +25,7 @@ export interface ReceiverOptions {
 export interface Receiver {
 	/** Handle one data-channel message. Anything that doesn't check out is ignored. */
 	handle(data: unknown): void;
-	/** Forget partial transfers, for example when the connection closes. */
+	/** The link closed: report each file still arriving as failed ("disconnected"), then forget it. */
 	clear(): void;
 }
 
@@ -43,7 +45,7 @@ interface Incoming {
 export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: ReceiverOptions): Receiver {
 	const incoming = new Map<string, Incoming>();
 
-	function report(transfer: Incoming, state: { done?: boolean; failed?: boolean } = {}) {
+	function report(transfer: Incoming, state: { done?: boolean; failed?: boolean; reason?: "disconnected" } = {}) {
 		onProgress({
 			id: transfer.meta.id,
 			name: transfer.meta.name,
@@ -51,6 +53,7 @@ export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: Rec
 			received: transfer.received,
 			done: state.done ?? false,
 			failed: state.failed ?? false,
+			...(state.reason ? { reason: state.reason } : {}),
 		});
 	}
 
@@ -119,7 +122,9 @@ export function createReceiver({ maxBytes, onPaste, onProgress = () => {} }: Rec
 			}
 		},
 		clear() {
+			const cut = [...incoming.values()];
 			incoming.clear();
+			for (const transfer of cut) report(transfer, { failed: true, reason: "disconnected" });
 		},
 	};
 }

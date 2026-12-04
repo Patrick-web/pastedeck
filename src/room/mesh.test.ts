@@ -107,6 +107,21 @@ describe("connecting", () => {
 		expect(r.get("a").connections[0]?.connectionState).toBe("closed");
 	});
 
+	it("marks a file that was arriving as failed when its link drops", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const id = crypto.randomUUID();
+		// b starts sending a 2-byte file to a, then the link fails before it finishes.
+		r.get("b").connections[0]?.channels[0]?.send(JSON.stringify({ id, type: "file-meta", kind: "file", name: "big.zip", mime: "application/zip", size: 2, chunks: 1 }));
+		await settle();
+		expect(r.get("a").progress.at(-1)).toMatchObject({ id, failed: false });
+
+		r.get("a").connections[0]?.fail();
+
+		expect(r.get("a").progress.at(-1)).toMatchObject({ id, failed: true, reason: "disconnected" });
+	});
+
 	it("tries again after a connection fails", async () => {
 		const r = room("a", "b");
 		r.announce();

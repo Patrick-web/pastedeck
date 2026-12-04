@@ -16,7 +16,8 @@ export class FakePeerConnection implements PeerConnectionLike {
 	remoteDescription: RTCSessionDescriptionInit | null = null;
 	offersMade = 0;
 	candidatesAdded: RTCIceCandidateInit[] = [];
-	private channels: FakeDataChannel[] = [];
+	/** Data channels on this connection (tests may send on them directly). */
+	readonly channels: FakeDataChannel[] = [];
 	private handlers = new Map<string, Set<Handler>>();
 
 	constructor() {
