@@ -23,9 +23,9 @@ const STATUS: Partial<Record<EventConnectionState["status"], string>> = {
 	connecting: "Connecting…",
 	reconnecting: "Reconnecting…",
 	closed: "Left the event",
-	"wrong-host-link": "This host link isn't valid for this event",
-	"not-found": "This event doesn't exist",
-	full: "This event is full. Try again later",
+	"wrong-host-link": "Host link doesn't match",
+	"not-found": "No event at this link",
+	full: "Full · try again soon",
 };
 
 /** The one-line status under the event's title. */
@@ -93,11 +93,10 @@ export function ago(at: number, now: number): string {
 
 export const METER_CELLS = 20;
 
-/** Lit cells of a stepped meter: at least one once anything is used, all only when full. */
+/** Lit cells of a stepped meter: round(min(1, used / max) × cells). */
 export function meterCells(used: number, max: number, cells = METER_CELLS): number {
 	if (used <= 0 || max <= 0) return 0;
-	if (used >= max) return cells;
-	return Math.min(cells - 1, Math.max(1, Math.floor((used / max) * cells)));
+	return Math.round(Math.min(1, used / max) * cells);
 }
 
 export interface UsageRow {

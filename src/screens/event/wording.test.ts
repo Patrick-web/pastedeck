@@ -54,8 +54,8 @@ describe("statusLine", () => {
 		["connecting", /connecting/i],
 		["reconnecting", /reconnecting/i],
 		["closed", /left/i],
-		["wrong-host-link", /host link isn't valid/i],
-		["not-found", /doesn't exist/i],
+		["wrong-host-link", /host link doesn't match/i],
+		["not-found", /no event at this link/i],
 		["full", /full/i],
 	] as const)("describes the %s state", (status, wording) => {
 		expect(statusLine(state({ status }), "host")).toMatch(wording);
@@ -133,11 +133,11 @@ describe("ago", () => {
 });
 
 describe("meterCells", () => {
-	it("lights counted steps, at least one when anything is used, all only when full", () => {
+	it("lights round(share × 20) cells", () => {
 		expect(meterCells(0, 500)).toBe(0);
-		expect(meterCells(1, 500)).toBe(1);
+		expect(meterCells(1, 500)).toBe(0);
+		expect(meterCells(13, 500)).toBe(1);
 		expect(meterCells(250, 500)).toBe(10);
-		expect(meterCells(499, 500)).toBe(19);
 		expect(meterCells(500, 500)).toBe(20);
 		expect(meterCells(900, 500)).toBe(20);
 	});

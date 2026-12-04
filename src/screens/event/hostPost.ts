@@ -35,21 +35,3 @@ export async function postToEvent(session: EventSession, timeline: Timeline, pas
 	} else timeline.failOwn(paste.id);
 	return result;
 }
-
-/** What to tell the host when a post didn't go, from the plan's real limits. */
-export function postRefusal(result: PostResult, plan: string, liveFiles: boolean): string {
-	const limits = planLimits(plan);
-	const mb = (n: number) => `${Math.round(n / (1024 * 1024))} MB`;
-	switch (result) {
-		case "sent":
-			return "";
-		case "full":
-			return "No posts left: this event has used all its posts";
-		case "too-big":
-			return liveFiles ? `Too big to share live: files can be up to ${mb(limits.maxLiveFileSize)}` : `Too big: files can be up to ${mb(limits.maxFileSize)}`;
-		case "not-connected":
-			return "Not connected to the event. Try again once it reconnects";
-		default:
-			return "Couldn’t post. Try again";
-	}
-}

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createTimeline } from "../../timeline/timeline";
 import type { Paste } from "../../pastes/types";
 import { fakeEventSession } from "./fakeSession";
-import { EVENT_PEER, postRefusal, postToEvent } from "./hostPost";
+import { EVENT_PEER, postToEvent } from "./hostPost";
 import { fakeUrls } from "../../test/fakes";
 
 const text = (id = crypto.randomUUID()): Paste => ({ id, live_paste: true, paste_type: "text", text_content: "hello" });
@@ -62,14 +62,5 @@ describe("postToEvent", () => {
 		const full = createTimeline({ max: 600, urls: fakeUrls() });
 		for (let i = 0; i < 500; i++) full.addReceived(text(), "host", "Host");
 		expect(await postToEvent(fakeEventSession(), full, text())).toBe("full");
-	});
-});
-
-describe("postRefusal", () => {
-	it("explains each refusal with the plan's limits", () => {
-		expect(postRefusal("sent", "free", false)).toBe("");
-		expect(postRefusal("too-big", "free", true)).toMatch(/25 MB/);
-		expect(postRefusal("too-big", "free", false)).toMatch(/100 MB/);
-		expect(postRefusal("full", "free", false)).toMatch(/no posts left/i);
 	});
 });
