@@ -103,10 +103,14 @@ export function createRoomConnection({
 		});
 		current.addEventListener("close", (event) => {
 			if (current !== socket) return;
-			state.selfId = null;
-			state.peers = [];
-			onPeers(null, []);
-			if (state.status === "closed" || state.status === "full") return;
+			if (state.status === "closed" || state.status === "full") {
+				state.selfId = null;
+				state.peers = [];
+				onPeers(null, []);
+				return;
+			}
+			// Otherwise keep the device list: direct links don't need the room once they
+			// are up. The next welcome says who is still here.
 			// Another tab with the same key (a duplicated tab) took this identity: carry on as a new device.
 			if (event.code === CLOSE_REPLACED && device) {
 				device.renew();

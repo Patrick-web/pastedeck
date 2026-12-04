@@ -144,14 +144,45 @@ describe("peer updates", () => {
 
 		current().receive({ type: "peer-joined", peer: { id: "b", name: "Tablet" } });
 		current().receive({ type: "peer-left", id: "a" });
-		current().drop();
 
 		expect(peerUpdates).toEqual([
 			{ selfId: "me", peers: ["a"] },
 			{ selfId: "me", peers: ["a", "b"] },
 			{ selfId: "me", peers: ["b"] },
-			{ selfId: null, peers: [] },
 		]);
+	});
+
+	it("keeps the devices through a dropped room connection, then takes the list from the next welcome", () => {
+		const { room, peerUpdates, current } = joined([
+			{ id: "a", name: "Phone" },
+			{ id: "b", name: "Tablet" },
+		]);
+		peerUpdates.length = 0;
+
+		current().drop();
+
+		// Direct links don't need the room once they are up: nobody is dropped for this.
+		expect(peerUpdates).toEqual([]);
+		expect(room.state.peers.map((p) => p.id)).toEqual(["a", "b"]);
+		expect(room.state.selfId).toBe("me");
+
+		vi.advanceTimersByTime(1000);
+		current().open();
+		current().receive({ type: "welcome", id: "me", peers: [{ id: "a", name: "Phone" }] });
+
+		expect(peerUpdates).toEqual([{ selfId: "me", peers: ["a"] }]);
+	});
+
+	it("lets go of everyone when the room is full on the way back", () => {
+		const { room, peerUpdates, current } = joined([{ id: "a", name: "Phone" }]);
+		current().drop();
+		vi.advanceTimersByTime(1000);
+		current().open();
+		current().receive({ type: "error", error: "room-full" });
+		current().drop(1008);
+
+		expect(room.state.status).toBe("full");
+		expect(peerUpdates.at(-1)).toEqual({ selfId: null, peers: [] });
 	});
 });
 
@@ -162,7 +193,6 @@ describe("reconnecting", () => {
 		current().drop();
 
 		expect(room.state.status).toBe("reconnecting");
-		expect(room.state.peers).toEqual([]);
 
 		vi.advanceTimersByTime(1000);
 		expect(sockets).toHaveLength(2);

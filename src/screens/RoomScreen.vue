@@ -263,8 +263,9 @@ export default defineComponent({
     blocked(): string | null {
       const room = this.session.state.room;
       if (room.status === "connecting") return "Connecting";
-      if (room.status === "reconnecting") return "Reconnecting";
-      if (room.status !== "connected") return "Not connected";
+      // Direct links don't need the room once they are up: keep sending over them meanwhile.
+      if (room.status === "reconnecting" && !this.session.state.connected.length) return "Reconnecting";
+      if (room.status !== "connected" && room.status !== "reconnecting") return "Not connected";
       if (!this.canPost) return "Not connected";
       if (this.alone) return "No one else here";
       if (this.recipientGone) return `${this.recipientName || "That device"} left`;

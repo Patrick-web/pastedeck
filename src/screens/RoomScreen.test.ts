@@ -143,6 +143,7 @@ describe("RoomScreen: connection", () => {
 
 		session.state.room.status = "reconnecting";
 		session.state.room.attempt = 2;
+		session.state.connected = [];
 		await flushPromises();
 
 		expect(wrapper.find("[data-test=room-status]").text()).toMatch(/reconnecting/i);
@@ -153,6 +154,19 @@ describe("RoomScreen: connection", () => {
 
 		await wrapper.find("[data-test=retry-now]").trigger("click");
 		expect(session.retryNow).toHaveBeenCalled();
+	});
+
+	it("still sends over direct links that stayed up while the room reconnects", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper } = setup(session);
+
+		session.state.room.status = "reconnecting";
+		await flushPromises();
+		expect(wrapper.find("[data-test=send]").attributes("aria-label")).not.toBe("Reconnecting");
+
+		await type(wrapper, "still linked");
+		expect(session.calls).toHaveLength(1);
 	});
 
 	it("says when the server refuses", () => {

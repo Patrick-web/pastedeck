@@ -113,15 +113,79 @@ describe("connecting", () => {
 		expect(r.get("b").connections[0]?.candidatesAdded).toEqual([{ candidate: expect.stringContaining("candidate:"), sdpMid: "0" }]);
 	});
 
-	it("forgets a device that leaves", async () => {
+	it("starts every link over when this device's own id changes", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const a = r.get("a");
+
+		a.mesh.update("a", [{ id: "b", name: "b" }]);
+		expect(a.connections).toHaveLength(1);
+
+		// Which side offers depends on the ids, so the old link can't be kept.
+		a.mesh.update("c", [{ id: "b", name: "b" }]);
+		expect(a.mesh.state.connected).toEqual([]);
+		expect(a.connections).toHaveLength(2);
+	});
+
+	it("keeps an open link to a device the room says left: only its room connection may have dropped", async () => {
 		const r = room("a", "b");
 		r.announce();
 		await settle();
 
 		r.get("a").mesh.update("a", []);
 
+		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+		expect(await r.get("a").mesh.send(text("still here"))).toBe("sent");
+		await settle();
+		expect(r.get("b").received).toHaveLength(1);
+	});
+
+	it("forgets a device that left once its link closes", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		r.get("a").mesh.update("a", []);
+
+		r.get("b").mesh.close();
+		await settle();
+
 		expect(r.get("a").mesh.state.connected).toEqual([]);
 		expect(r.get("a").connections[0]?.connectionState).toBe("closed");
+	});
+
+	it("forgets at once a device that left before its link opened", async () => {
+		const r = room("a", "b");
+		r.get("a").mesh.update("a", [{ id: "b", name: "b" }]);
+
+		r.get("a").mesh.update("a", []);
+
+		expect(r.get("a").connections[0]?.connectionState).toBe("closed");
+	});
+
+	it("keeps the link to a device that comes back while it is still open", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+
+		r.get("a").mesh.update("a", []);
+		r.get("a").mesh.update("a", [{ id: "b", name: "b" }]);
+		await settle();
+
+		expect(r.get("a").connections).toHaveLength(1);
+		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+	});
+
+	it("starts a new link to a device that comes back after its old link died (a reloaded page)", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		// b's page reloads: its old link is gone, and a hears it rejoin.
+		r.get("b").connections[0]?.close();
+		r.get("a").mesh.update("a", []);
+		r.get("a").mesh.update("a", [{ id: "b", name: "b" }]);
+
+		expect(r.get("a").connections).toHaveLength(2);
 	});
 
 	it("marks a file that was arriving as failed when its link drops", async () => {
@@ -370,6 +434,8 @@ describe("relayed connections", () => {
 		await settle();
 
 		r.get("a").mesh.update("a", []);
+		r.get("b").mesh.close();
+		await settle();
 
 		expect(r.get("a").mesh.state.relayed).toEqual([]);
 	});

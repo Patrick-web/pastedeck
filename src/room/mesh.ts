@@ -177,7 +177,11 @@ export function createPeerMesh({
 			checkRelay(peerId, peer);
 		});
 		channel.addEventListener("close", () => {
-			if (peers.get(peerId) === peer) setConnected(peerId, false);
+			if (peers.get(peerId) === peer) {
+				setConnected(peerId, false);
+				// Kept only because its link was open, and the room says it has gone.
+				if (!present.has(peerId)) drop(peerId);
+			}
 			peer.receiver.clear();
 		});
 		if (channel.readyState === "open") {
@@ -247,9 +251,19 @@ export function createPeerMesh({
 	return {
 		state,
 		update(id, list) {
+			// Which side offers depends on this device's id, so a new id means new links.
+			if (id !== selfId) for (const peerId of [...peers.keys()]) drop(peerId);
 			selfId = id;
+			const before = present;
 			present = new Set(id ? list.map((peer) => peer.id) : []);
-			for (const peerId of peers.keys()) if (!present.has(peerId)) drop(peerId);
+			for (const [peerId, peer] of [...peers]) {
+				const isOpen = peer.channel?.readyState === "open";
+				// Gone from the room: keep a working link (perhaps only its room connection
+				// dropped) until the link itself closes.
+				if (!present.has(peerId) && !isOpen) drop(peerId);
+				// Back in the room with a link that is no longer open (a reloaded page): start over.
+				else if (present.has(peerId) && !before.has(peerId) && !isOpen) drop(peerId);
+			}
 			for (const peerId of present) if (!peers.has(peerId)) open(peerId);
 		},
 		handleSignal(from, data) {
