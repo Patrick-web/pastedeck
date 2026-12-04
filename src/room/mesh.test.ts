@@ -4,7 +4,7 @@ import type { FilePaste, Paste, TextPaste } from "../pastes/types";
 import type { IncomingProgress } from "../transfer/receive";
 import { CHUNK_BYTES } from "../transfer/protocol";
 import { FakePeerConnection } from "../test/webrtc";
-import { createPeerMesh, parseSignal, type PeerMesh } from "./mesh";
+import { createPeerMesh, LEFT_GRACE_MS, parseSignal, type PeerMesh } from "./mesh";
 
 interface Device {
 	id: string;
@@ -128,17 +128,44 @@ describe("connecting", () => {
 		expect(a.connections).toHaveLength(2);
 	});
 
-	it("keeps an open link to a device the room says left: only its room connection may have dropped", async () => {
+	it("sends nothing new to a device the room says left, but keeps its link a while in case it comes back", async () => {
 		const r = room("a", "b");
 		r.announce();
 		await settle();
 
 		r.get("a").mesh.update("a", []);
 
-		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
-		expect(await r.get("a").mesh.send(text("still here"))).toBe("sent");
+		// Not shown in the room, so it must not quietly receive what is sent to everyone.
+		expect(r.get("a").mesh.state.connected).toEqual([]);
+		expect(await r.get("a").mesh.send(text("not for b"))).toBe("no-peers");
+		expect(await r.get("a").mesh.send(text("not for b"), undefined, { to: "b" })).toBe("no-peers");
+		await vi.advanceTimersByTimeAsync(100);
+		expect(r.get("b").received).toEqual([]);
+		expect(r.get("a").connections[0]?.connectionState).not.toBe("closed");
+	});
+
+	it("closes the link of a device that hasn't come back after the grace period", async () => {
+		const r = room("a", "b");
+		r.announce();
 		await settle();
-		expect(r.get("b").received).toHaveLength(1);
+
+		r.get("a").mesh.update("a", []);
+		await vi.advanceTimersByTimeAsync(LEFT_GRACE_MS);
+
+		expect(r.get("a").connections[0]?.connectionState).toBe("closed");
+	});
+
+	it("lets a file already on its way finish after the room says its sender left", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await settle();
+		const sending = r.get("b").mesh.send(file(300_000));
+
+		r.get("a").mesh.update("a", []);
+		await sending;
+		await settle();
+
+		expect(r.get("a").received).toHaveLength(1);
 	});
 
 	it("forgets a device that left once its link closes", async () => {
@@ -170,10 +197,11 @@ describe("connecting", () => {
 
 		r.get("a").mesh.update("a", []);
 		r.get("a").mesh.update("a", [{ id: "b", name: "b" }]);
-		await settle();
+		await vi.advanceTimersByTimeAsync(LEFT_GRACE_MS);
 
 		expect(r.get("a").connections).toHaveLength(1);
 		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+		expect(await r.get("a").mesh.send(text("welcome back"))).toBe("sent");
 	});
 
 	it("starts a new link to a device that comes back after its old link died (a reloaded page)", async () => {
