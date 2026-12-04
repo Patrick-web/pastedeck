@@ -63,7 +63,7 @@
           <div class="feed-inner">
             <EventFileList :files="session.files" @download="download" />
             <EmptyBoard v-if="!timeline.items.length && !session.files.length" label="No posts yet" data-test="empty" />
-            <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" :now="now" data-test="post" @open="viewing = $event" />
+            <PasteCard v-for="e in timeline.items" :key="e.id" :entry="e" hide-sender data-test="post" @open="viewing = $event" />
             <footer class="foot">
               <template v-if="report"><a :href="report">Report this event</a> · </template>
               <a href="/acceptable-use.html" target="_blank" rel="noopener">Acceptable use</a>
