@@ -178,7 +178,7 @@ kbd {
   align-items: flex-start;
 }
 .qr-small {
-  width: 132px; /* the chip's well is 84% of this: 132px gives the 65-module attendee code whole 2px modules */
+  width: 156px; /* the well is 84% of this (131px): the attendee code (65 modules with its margin) gets whole 2px modules */
   flex: none;
 }
 .keys {
