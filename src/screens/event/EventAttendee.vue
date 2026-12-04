@@ -435,8 +435,8 @@ h1 {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px var(--pd-size-margin, 16px) calc(20px + env(safe-area-inset-bottom));
+  gap: 24px;
+  padding: 20px var(--pd-size-margin, 16px) calc(24px + env(safe-area-inset-bottom));
 }
 .expanded .feed-inner {
   padding-top: 24px;
