@@ -238,7 +238,7 @@ describe("event files (real Worker, local R2)", () => {
 		expect(Buffer.from(new Uint8Array(await raw.arrayBuffer())).includes(Buffer.from(data.subarray(0, 64)))).toBe(false);
 
 		const back = await downloadEventFile({ eventId, key, file: file!, fetcher });
-		expect(back && (await sha256(back))).toBe(await sha256(big));
+		expect(back.ok && (await sha256(back.bytes))).toBe(await sha256(big));
 	}, 60_000);
 
 	it("refuses uploads without the host token and downloads of files that don't exist", async () => {

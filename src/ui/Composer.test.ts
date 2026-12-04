@@ -101,11 +101,24 @@ describe("Composer", () => {
 		expect(wrapper.find("[data-test=send-result]").text()).toBe("No one else here");
 	});
 
+	it("keeps the draft when the event refuses the post", async () => {
+		for (const result of ["ended", "rate-limited", "not-allowed"] as const) {
+			const { wrapper } = setup([result], { label: "Post" });
+			await wrapper.find("[data-test=composer-text]").setValue("keep me");
+			await wrapper.find("form").trigger("submit");
+			await flushPromises();
+			expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("keep me");
+		}
+	});
+
 	it("has a terse message for every result", async () => {
 		for (const [result, text] of [
 			["not-connected", "Not connected"],
 			["too-big", "Too big"],
 			["failed", "Failed"],
+			["ended", "Event ended"],
+			["rate-limited", "Too fast · wait a moment"],
+			["not-allowed", "Host link refused"],
 		] as const) {
 			const { wrapper } = setup([result]);
 			await wrapper.find("[data-test=composer-text]").setValue("x");

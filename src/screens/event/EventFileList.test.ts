@@ -51,6 +51,19 @@ describe("EventFileList", () => {
 		expect(wrapper.find("[data-test=download-file]").exists()).toBe(false);
 	});
 
+	it("says why a save failed: gone and damaged files can't be retried, a network failure can", () => {
+		const failed = (error: RemoteFile["error"]): RemoteFile => ({ ...file("failed"), error });
+		const wrapper = mount(EventFileList, { props: { files: [failed("gone"), failed("damaged"), failed("network")] } });
+		const [gone, damaged, network] = wrapper.findAll("[data-test=event-file]");
+
+		expect(gone?.text()).toMatch(/no longer available/i);
+		expect(gone?.find("[data-test=download-file]").exists()).toBe(false);
+		expect(damaged?.text()).toMatch(/damaged or changed/i);
+		expect(damaged?.find("[data-test=download-file]").exists()).toBe(false);
+		expect(network?.text()).toMatch(/couldn't save/i);
+		expect(network?.find("[data-test=download-file]").text()).toMatch(/try again/i);
+	});
+
 	it("shows nothing when there are no files", () => {
 		expect(mount(EventFileList, { props: { files: [] } }).find("[data-test=event-file]").exists()).toBe(false);
 	});

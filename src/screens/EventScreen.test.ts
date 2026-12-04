@@ -18,9 +18,12 @@ const ATTENDEE_URL = `${ORIGIN}/#event=${hostLink.eventId}.${hostLink.key}`;
 
 let timeline: Timeline;
 
-function mountScreen(state: Partial<EventConnectionState> = {}, { host = true, reportEmail = null as string | null, saved = true, connected = true } = {}) {
+function mountScreen(
+	state: Partial<EventConnectionState> = {},
+	{ host = true, reportEmail = null as string | null, saved = true, connected = true, unreadable = 0 } = {},
+) {
 	if (saved) localStorage.setItem(savedKey(hostLink.eventId), "1");
-	const session = fakeEventSession({ host, connected: connected && host, ...state });
+	const session = fakeEventSession({ host, connected: connected && host, unreadable, ...state });
 	const screen = mount(EventScreen, {
 		props: { link: host ? hostLink : attendeeLink, session, timeline, origin: ORIGIN, reportEmail },
 		attachTo: document.body,
@@ -363,6 +366,21 @@ describe("EventScreen attendee", () => {
 		const { screen } = await ready({}, { host: false });
 		await flushPromises();
 		expect(screen.find("[data-test=event-stage]").classes()).toContain("v-line");
+	});
+
+	it("tells attendees when posts can't be opened with their link", async () => {
+		expect((await ready({}, { host: false })).screen.find("[data-test=unreadable]").exists()).toBe(false);
+		const { screen } = await ready({}, { host: false, unreadable: 2 });
+		const alert = screen.find("[data-test=unreadable]");
+		expect(alert.attributes("role")).toBe("alert");
+		expect(alert.text()).toMatch(/2 posts couldn't be opened.*full link/i);
+	});
+
+	it("says why a deleted event ended", async () => {
+		const { screen } = await ready({ event: "expired", endReason: "taken-down" }, { host: false });
+		expect(screen.find("[data-test=end-reason]").text()).toMatch(/taken down/i);
+		const host = (await ready({ status: "expired", event: "expired", endReason: "timed-out" })).screen;
+		expect(host.find("[data-test=end-reason]").text()).toMatch(/time is up/i);
 	});
 
 	it("says Live without a count when nobody else is connected", async () => {

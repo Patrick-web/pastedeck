@@ -125,6 +125,9 @@ const STATUS_MESSAGES: Record<SendResult, string> = {
   "too-big": "Too big to send. Nothing was sent",
   full: "This event is full: no room for more posts or files. Nothing was sent",
   failed: "The connection dropped. Not everything was sent",
+  ended: "This event has ended. Nothing more can be posted",
+  "rate-limited": "Posting too fast. Wait a moment and try again",
+  "not-allowed": "The event didn't accept this host link. Nothing was sent",
 };
 
 export default defineComponent({

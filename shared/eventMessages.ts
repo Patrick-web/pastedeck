@@ -16,6 +16,10 @@ export type EventFiles = "stored" | "live";
 
 export type EventState = "live" | "ended" | "expired";
 
+/** Why an expired event ended: the host deleted it, its time ran out, or an admin took it down. */
+export type EndReason = "deleted" | "timed-out" | "taken-down";
+const END_REASONS: readonly EndReason[] = ["deleted", "timed-out", "taken-down"];
+
 /** A post as the event stores it: encrypted in the host's browser, so the server can't read `data`. */
 export interface EventItem {
 	/** A UUID the host's browser made. */
@@ -49,10 +53,10 @@ export type EventError =
 
 /** Event → browser. */
 export type EventServerMessage =
-	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number; /** The event's plan (shared/plans.ts); limits come from it. */ plan?: string; /** "live": no file storage, files go only to who is connected (shared/liveFrames.ts). */ files?: EventFiles }
+	| { type: "welcome"; host: boolean; state: EventState; expiresAt: number; attendees: number; /** The event's plan (shared/plans.ts); limits come from it. */ plan?: string; /** "live": no file storage, files go only to who is connected (shared/liveFrames.ts). */ files?: EventFiles; /** Expired events: why. */ reason?: EndReason }
 	| { type: "count"; attendees: number }
 	/** The event ended or expired. */
-	| { type: "state"; state: EventState; expiresAt: number }
+	| { type: "state"; state: EventState; expiresAt: number; /** When expired: why. */ reason?: EndReason }
 	/** One new post. */
 	| { type: "item"; item: EventItem }
 	/** Part of the history, sent after the welcome. */
@@ -100,8 +104,9 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 	if (!value) return null;
 	switch (value.type) {
 		case "welcome": {
-			const { host, state, expiresAt, attendees, plan, files } = value;
+			const { host, state, expiresAt, attendees, plan, files, reason } = value;
 			if (files !== undefined && files !== "stored" && files !== "live") return null;
+			if (reason !== undefined && !END_REASONS.includes(reason as EndReason)) return null;
 			if (typeof host !== "boolean" || !STATES.includes(state as EventState)) return null;
 			if (!isCount(expiresAt) || !isCount(attendees)) return null;
 			if (plan !== undefined && (typeof plan !== "string" || plan.length > 32)) return null;
@@ -113,6 +118,7 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 				attendees,
 				...(plan !== undefined ? { plan } : {}),
 				...(files !== undefined ? { files } : {}),
+				...(reason !== undefined ? { reason: reason as EndReason } : {}),
 			};
 		}
 		case "item": {
@@ -126,7 +132,13 @@ export function parseEventServerMessage(raw: string): EventServerMessage | null 
 		}
 		case "state":
 			if (!STATES.includes(value.state as EventState) || !isCount(value.expiresAt)) return null;
-			return { type: "state", state: value.state as EventState, expiresAt: value.expiresAt };
+			if (value.reason !== undefined && !END_REASONS.includes(value.reason as EndReason)) return null;
+			return {
+				type: "state",
+				state: value.state as EventState,
+				expiresAt: value.expiresAt,
+				...(value.reason !== undefined ? { reason: value.reason as EndReason } : {}),
+			};
 		case "count":
 			return isCount(value.attendees) ? { type: "count", attendees: value.attendees } : null;
 		case "error":

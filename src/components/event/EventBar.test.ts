@@ -19,6 +19,7 @@ function mountBar(state: Partial<EventConnectionState> = {}, host = true) {
 		files: "stored",
 		refusal: null,
 		attempt: 0,
+		endReason: null,
 		...state,
 	};
 	return mount(EventBar, { props: { link: host ? link : { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: full } });
@@ -56,8 +57,33 @@ describe("EventBar", () => {
 		expect(mountBar({ status: "reconnecting", attempt: 2 }).find("[data-test=retry-now]").exists()).toBe(true);
 	});
 
+	it("while live, says the delete date is only if the host never ends it", () => {
+		expect(mountBar().find("[data-test=expires]").text()).toMatch(/if the host doesn't end it/i);
+		expect(mountBar({ event: "ended" }).find("[data-test=expires]").text()).not.toMatch(/if the host/i);
+	});
+
+	it("says when posts couldn't be opened, which means the link is wrong or cut short", () => {
+		const bar = mount(EventBar, {
+			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "", files: "stored", refusal: null, attempt: 0, endReason: null }, unreadable: 3 },
+		});
+
+		expect(bar.find("[data-test=unreadable]").text()).toMatch(/3 posts couldn't be opened.*full link/i);
+	});
+
 	it("says when the event has ended", () => {
 		expect(mountBar({ event: "ended" }).find("[data-test=event-status]").text()).toMatch(/ended/i);
+	});
+
+	it.each([
+		["deleted", /the host deleted this event/i],
+		["timed-out", /this event's time is up/i],
+		["taken-down", /taken down.*acceptable use/i],
+	] as const)("says why an expired event ended (%s)", (endReason, text) => {
+		expect(mountBar({ status: "expired", event: "expired", endReason }).find("[data-test=event-status]").text()).toMatch(text);
+	});
+
+	it("says an unknown event may have ended long ago", () => {
+		expect(mountBar({ status: "not-found" }).find("[data-test=event-status]").text()).toMatch(/doesn't exist, or it ended more than 30 days ago/i);
 	});
 
 	it("says the event's things have expired, and hides the QR code and the deletion date", () => {
@@ -97,7 +123,7 @@ describe("EventBar", () => {
 
 	it("offers attendees a report link with only the event id, never the key", () => {
 		const bar = mount(EventBar, {
-			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "", files: "stored", refusal: null, attempt: 0 }, reportEmail: "reports@pastedeck.example" },
+			props: { link: { eventId: link.eventId, key: link.key }, origin: ORIGIN, state: { status: "connected", host: false, event: "live", expiresAt: 1, attendees: 1, plan: "free", notice: "", files: "stored", refusal: null, attempt: 0, endReason: null }, reportEmail: "reports@pastedeck.example" },
 		});
 		const href = bar.find("[data-test=report-event]").attributes("href") ?? "";
 
@@ -137,7 +163,7 @@ describe("EventBar", () => {
 		await flushPromises();
 		expect(bar.find("[data-test=qr]").exists()).toBe(false);
 
-		await bar.setProps({ state: { status: "connected", host: true, event: "live", expiresAt: 1, attendees: 0, plan: "free", notice: "", files: "stored", refusal: null, attempt: 0 } });
+		await bar.setProps({ state: { status: "connected", host: true, event: "live", expiresAt: 1, attendees: 0, plan: "free", notice: "", files: "stored", refusal: null, attempt: 0, endReason: null } });
 		await flushPromises();
 
 		expect(bar.find("[data-test=qr] svg").exists()).toBe(true);

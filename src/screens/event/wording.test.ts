@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EventConnectionState } from "../../events/connection";
 import { planLimits } from "../../../shared/plans";
 import type { ListedPaste } from "../../pastes/types";
-import { ago, endDeletesAt, eventTitle, expiryLine, formatDuration, meterCells, pasteIcon, postTitle, reportHref, statusLine, usageRows } from "./wording";
+import { ago, endDeletesAt, endReasonText, eventTitle, expiryLine, formatDuration, meterCells, pasteIcon, postTitle, reportHref, statusLine, usageRows } from "./wording";
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 11, 4, 12, 0);
@@ -19,6 +19,7 @@ function state(over: Partial<EventConnectionState> = {}): EventConnectionState {
 		files: "stored",
 		refusal: null,
 		attempt: 0,
+		endReason: null,
 		...over,
 	};
 }
@@ -50,12 +51,18 @@ describe("statusLine", () => {
 		expect(statusLine(state({ status: "expired", event: null }), "attendee")).toBe("Deleted");
 	});
 
+	it("says why a deleted event ended, when the event says", () => {
+		expect(statusLine(state({ event: "expired", endReason: "deleted" }), "attendee")).toBe("Deleted by the host");
+		expect(statusLine(state({ event: "expired", endReason: "timed-out" }), "attendee")).toBe("Time's up · deleted");
+		expect(statusLine(state({ status: "expired", event: null, endReason: "taken-down" }), "host")).toBe("Taken down for breaking the rules");
+	});
+
 	it.each([
 		["connecting", /connecting/i],
 		["reconnecting", /reconnecting/i],
 		["closed", /left/i],
 		["wrong-host-link", /host link doesn't match/i],
-		["not-found", /no event at this link/i],
+		["not-found", /no event at this link, or it ended over 30 days ago/i],
 		["full", /full/i],
 	] as const)("describes the %s state", (status, wording) => {
 		expect(statusLine(state({ status }), "host")).toMatch(wording);
@@ -173,5 +180,14 @@ describe("eventTitle", () => {
 	it("is a named event's name as words, or just Event", () => {
 		expect(eventTitle({ name: "gdg-ke-2027-speaker1" })).toBe("gdg ke 2027 speaker1");
 		expect(eventTitle({})).toBe("Event");
+	});
+});
+
+describe("endReasonText", () => {
+	it("says why, in a sentence, or nothing when the event didn't say", () => {
+		expect(endReasonText("deleted")).toMatch(/host deleted/i);
+		expect(endReasonText("timed-out")).toMatch(/time is up/i);
+		expect(endReasonText("taken-down")).toMatch(/taken down/i);
+		expect(endReasonText(null)).toBe("");
 	});
 });

@@ -1,5 +1,5 @@
 import { hashToken } from "../shared/eventIds";
-import { type EventFiles, type EventItem, type EventServerMessage, type EventState, parseEventClientMessage } from "../shared/eventMessages";
+import { type EndReason, type EventFiles, type EventItem, type EventServerMessage, type EventState, parseEventClientMessage } from "../shared/eventMessages";
 import { parseLiveFrame } from "../shared/liveFrames";
 
 export type { EventItem };
@@ -30,8 +30,10 @@ export interface EventMeta {
 	endedAt: number | null;
 	expiresAt: number;
 	state: EventState;
-	/** Deleted by an admin (abuse). Its id stays taken for good; attendees just see "expired". */
+	/** Deleted by an admin (abuse). Its id stays taken for good. */
 	takenDown?: true;
+	/** Set when it expires: why it ended. */
+	endReason?: EndReason;
 }
 
 export interface EventStore {
@@ -96,7 +98,7 @@ export async function takeDownEvent(everyone: EventConnection[], store: EventSto
 	const meta = store.getMeta();
 	if (!meta) return;
 	store.putMeta({ ...meta, takenDown: true });
-	await expireEvent(everyone, store, now);
+	await expireEvent(everyone, store, now, "taken-down");
 }
 
 export function newEventConnectionState(now: number): EventConnectionState {
@@ -141,7 +143,9 @@ export async function onEventMessage(
 			return;
 		}
 		if (expired) {
-			sender.send({ type: "welcome", host: false, state: "expired", expiresAt: meta.expiresAt, attendees: 0, plan: meta.plan, files: store.files });
+			// Past expiresAt before the alarm ran means its time ran out.
+			const reason = meta.endReason ?? "timed-out";
+			sender.send({ type: "welcome", host: false, state: "expired", expiresAt: meta.expiresAt, attendees: 0, plan: meta.plan, files: store.files, reason });
 			sender.close(4410, "event expired");
 			return;
 		}
@@ -174,7 +178,7 @@ export async function onEventMessage(
 	}
 
 	if (message.type === "delete") {
-		await expireEvent(everyone, store, now);
+		await expireEvent(everyone, store, now, "deleted");
 		return;
 	}
 	if (meta.state !== "live" || expired) {
@@ -232,16 +236,16 @@ function historyChunks(items: EventItem[]): EventItem[][] {
  * the alarm fires at expiresAt, or when the host deletes the event. A small
  * "expired" record stays for EXPIRED_RECORD_MS so the link can say so.
  */
-export async function expireEvent(everyone: EventConnection[], store: EventStore, now: number): Promise<void> {
+export async function expireEvent(everyone: EventConnection[], store: EventStore, now: number, reason: EndReason): Promise<void> {
 	const meta = store.getMeta();
 	if (!meta) return;
 	// Expired first: the clean-up waits on R2, and other requests can run meanwhile.
-	const expired: EventMeta = { ...meta, state: "expired", expiresAt: Math.min(meta.expiresAt, now) };
+	const expired: EventMeta = { ...meta, state: "expired", expiresAt: Math.min(meta.expiresAt, now), endReason: reason };
 	store.putMeta(expired);
 	store.setAlarm(now + EXPIRED_RECORD_MS);
 	await store.clearContent();
 	for (const conn of everyone) {
-		if (conn.state.joined) conn.send({ type: "state", state: "expired", expiresAt: expired.expiresAt });
+		if (conn.state.joined) conn.send({ type: "state", state: "expired", expiresAt: expired.expiresAt, reason });
 		conn.close(4410, "event expired");
 	}
 }

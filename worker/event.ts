@@ -202,7 +202,7 @@ export class EventRoom extends DurableObject<EventEnv> {
 			if (meta.takenDown) this.store().putMeta(meta);
 			return;
 		}
-		await expireEvent(this.connections(), this.store(), Date.now());
+		await expireEvent(this.connections(), this.store(), Date.now(), "timed-out");
 	}
 
 	/** Delete every post, file record and R2 object of this event; cancel unfinished uploads. */

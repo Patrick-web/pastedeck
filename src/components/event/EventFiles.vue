@@ -11,10 +11,15 @@
       </template>
       <span v-else-if="f.status === 'missed'" class="opacity-70 shrink-0">Shared live, not kept</span>
       <span v-else-if="f.live && f.status === 'failed'" class="text-red-700 shrink-0">Didn't arrive</span>
-      <button v-else data-test="download-file" type="button" class="bg-btn-color rounded-full px-3 py-1 shrink-0"
-        @click="$emit('download', f.id)">
-        {{ f.status === "failed" ? "Try again" : "Download" }}
-      </button>
+      <span v-else-if="f.status === 'failed' && f.error === 'gone'" class="text-red-700 shrink-0">No longer available</span>
+      <span v-else-if="f.status === 'failed' && f.error === 'damaged'" class="text-red-700 shrink-0">Damaged or changed; can't be opened</span>
+      <template v-else>
+        <span v-if="f.status === 'failed'" class="text-red-700 shrink-0">Couldn't download</span>
+        <button data-test="download-file" type="button" class="bg-btn-color rounded-full px-3 py-1 shrink-0"
+          @click="$emit('download', f.id)">
+          {{ f.status === "failed" ? "Try again" : "Download" }}
+        </button>
+      </template>
     </li>
   </ul>
 </template>

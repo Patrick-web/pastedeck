@@ -24,6 +24,10 @@ function open(host = true, files: "stored" | "live" = "stored", name?: string) {
 		fetcher: server.fetcher,
 		openSocket: (url) => {
 			const s = new FakeSocket(url);
+			// Like the event: every accepted post goes back to everyone, the host included.
+			s.onSend = (m) => {
+				if (m.type === "post") queueMicrotask(() => s.receive(JSON.stringify({ type: "item", item: { ...(m.item as object), at: 1 } })));
+			};
 			sockets.push(s);
 			return s;
 		},
@@ -103,6 +107,28 @@ describe("event session", () => {
 		expect(await attendee.send(text("hi"))).toBe("not-connected");
 	});
 
+	it("says Sent only once the event has the post, and why not when it refuses", async () => {
+		const host = open();
+		socket().onSend = (m) => {
+			if (m.type === "post") queueMicrotask(() => say({ type: "error", error: "event-ended" }));
+		};
+
+		expect(await host.send(text("too late"))).toBe("ended");
+		expect(host.state.notice).toBe("");
+	});
+
+	it("counts posts it can't open, so a link with the wrong key doesn't just look empty", async () => {
+		const attendee = open(false);
+		const otherKey = await importEventKey(newSecret());
+		const items = await Promise.all(
+			["one", "two"].map(async (t) => ({ id: crypto.randomUUID(), data: await encryptJson(otherKey, { paste_type: "text", text_content: t }), at: 1 })),
+		);
+		say({ type: "items", items });
+
+		await vi.waitFor(() => expect(attendee.unreadable).toBe(2));
+		expect(received).toEqual([]);
+	});
+
 	it("says too-big for a text that won't fit in one post", async () => {
 		const session = open();
 		expect(await session.send(text("x".repeat(MAX_ITEM_DATA)))).toBe("too-big");
@@ -161,6 +187,9 @@ describe("event session", () => {
 			const progress: number[] = [];
 			expect(await host.send(paste, (bytes) => progress.push(bytes))).toBe("sent");
 			const posted = socket().sent.at(-1) as { item: { id: string; data: string } };
+			// The event echoed the post back to the host; these tests are about what attendees get.
+			await settle();
+			received.length = 0;
 			return { posted, progress };
 		}
 
@@ -181,6 +210,8 @@ describe("event session", () => {
 			expect(await host.send(filePaste(10))).toBe("sent");
 
 			expect(server.calls[0]).toBe(`POST /api/events/n/${link.eventId}/files`);
+			// Let the echoed post land here, not in the next test.
+			await vi.waitFor(() => expect(received).toHaveLength(1));
 		});
 
 		it("says too-big for a file over the plan's limit, without uploading anything", async () => {
@@ -194,13 +225,15 @@ describe("event session", () => {
 		it.each([
 			[413, "too-big"],
 			[507, "full"],
+			[410, "ended"],
+			[403, "not-allowed"],
 		] as const)("says %s from the event as %s", async (status, result) => {
 			server.refuseUploads(status);
 			expect(await open().send(filePaste(10))).toBe(result);
 		});
 
-		it("says failed, and posts nothing, if the upload is refused", async () => {
-			server.refuseUploads();
+		it("says failed, and posts nothing, if the upload is refused for another reason", async () => {
+			server.refuseUploads(500);
 			const host = open();
 			const before = socket().sent.length;
 
@@ -210,8 +243,10 @@ describe("event session", () => {
 
 		it("shows the host's own file straight away, without downloading it back", async () => {
 			const paste = filePaste(3000);
-			const { posted } = await hostPosts(paste);
-			say({ type: "item", item: { ...posted.item, at: 1 } });
+			const host = open();
+
+			// The event sends the post back to the host, who already has the file.
+			expect(await host.send(paste)).toBe("sent");
 			await vi.waitFor(() => expect(received).toHaveLength(1));
 
 			expect(received).toMatchObject([{ id: paste.id, paste_type: "file", file_name: "talk.pdf", file_size: 3000 }]);
@@ -246,6 +281,20 @@ describe("event session", () => {
 			expect(received[0]).toMatchObject({ paste_type: "image", file_name: "slide.png" });
 		});
 
+		it("says why a download failed: gone from the event", async () => {
+			const attendee = open(false);
+			const key = await importEventKey(link.key);
+			const meta = { paste_type: "file", file_name: "x.pdf", file_type: "application/pdf", file_size: 10, file: { fileId: crypto.randomUUID(), prefix: "AAAAAAAAAAA", size: 10 } };
+			const id = crypto.randomUUID();
+			say({ type: "item", item: { id, data: await encryptJson(key, meta), at: 1 } });
+			await vi.waitFor(() => expect(attendee.files).toHaveLength(1));
+
+			// The fake file server has never heard of this file: 404.
+			await attendee.download(id);
+
+			expect(attendee.files).toMatchObject([{ id, status: "failed", error: "gone" }]);
+		});
+
 		it("drops file posts whose details don't check out", async () => {
 			const attendee = open(false);
 			const key = await importEventKey(link.key);
@@ -277,6 +326,8 @@ describe("event session", () => {
 			const hostSocket = socket();
 			const progress: number[] = [];
 			expect(await host.send(paste, (bytes) => progress.push(bytes))).toBe("sent");
+			await settle();
+			received.length = 0;
 			const post = hostSocket.sent.find((m) => (m as { type?: string }).type === "post") as { item: { id: string; data: string } };
 			const frames = hostSocket.sent.filter((m): m is Uint8Array => m instanceof Uint8Array);
 			return { post, frames, progress, hostSocket };

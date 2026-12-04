@@ -14,7 +14,11 @@
         </p>
         <p v-if="state.notice" data-test="event-notice" role="alert" class="text-xs text-red-700">{{ state.notice }}</p>
         <p v-if="state.expiresAt && !expired" data-test="expires" class="text-xs opacity-70">
-          Everything here is deleted {{ expiresText }}.
+          {{ state.event === "live" ? "If the host doesn't end it, everything here is deleted" : "Everything here is deleted" }}
+          {{ expiresText }}.
+        </p>
+        <p v-if="unreadable" data-test="unreadable" role="alert" class="text-xs text-red-700">
+          {{ unreadable }} {{ unreadable === 1 ? "post" : "posts" }} couldn't be opened. Check that you opened the full link you were given.
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -69,9 +73,16 @@ const STATUS: Record<string, string> = {
   reconnecting: "Reconnecting…",
   closed: "Left the event",
   "wrong-host-link": "This host link isn't valid for this event.",
-  "not-found": "This event doesn't exist.",
+  "not-found": "This event doesn't exist, or it ended more than 30 days ago.",
   full: "This event is full. Try again later.",
   expired: "This event's resources have expired.",
+};
+
+/** Why an expired event ended, as the event said. */
+const END_REASONS: Record<string, string> = {
+  deleted: "The host deleted this event and everything in it.",
+  "timed-out": "This event's time is up: its posts and files have been deleted.",
+  "taken-down": "This event was taken down for breaking the acceptable use rules.",
 };
 
 export default defineComponent({
@@ -81,6 +92,8 @@ export default defineComponent({
     origin: { type: String, required: true },
     state: { type: Object as PropType<EventConnectionState>, required: true },
     /** Where reports go; no report link without one. */
+    /** Posts that couldn't be decrypted with this link. */
+    unreadable: { type: Number, default: 0 },
     reportEmail: { type: String as PropType<string | null>, default: null },
   },
   emits: ["leave", "end", "delete", "retry"],
@@ -108,7 +121,7 @@ export default defineComponent({
       return this.state.host ? this.attendeeLink : "";
     },
     statusText(): string {
-      if (this.expired) return STATUS.expired ?? "";
+      if (this.expired) return END_REASONS[this.state.endReason ?? ""] ?? STATUS.expired ?? "";
       if (this.state.status === "refused") {
         return this.state.refusal === "not-allowed"
           ? "This site isn't allowed to open events. Open Paste Deck from its own address."

@@ -69,7 +69,7 @@
  * Emits `sent` once everything went, and `result(result)` after every attempt; any
  * result but "sent" shows in a few words under the bar.
  * The draft is cleared as soon as it is handed over, and put back if nothing was
- * sent ("not-connected", "no-peers", "too-big", "full"). It lives in this component,
+ * sent ("not-connected", "no-peers", "too-big", "full", or an event's refusal). It lives in this component,
  * so keep it mounted through reconnects to keep the draft.
  */
 import { defineComponent, type PropType } from "vue";
@@ -88,7 +88,7 @@ const TAG: Record<TextLook, string> = { text: "TXT", link: "URL", otp: "OTP", ma
 const MiB = 1024 * 1024;
 
 /** Results after which nothing went, so the draft comes back. */
-const NOTHING_SENT: SendResult[] = ["not-connected", "no-peers", "too-big", "full"];
+const NOTHING_SENT: SendResult[] = ["not-connected", "no-peers", "too-big", "full", "ended", "rate-limited", "not-allowed"];
 
 /** A few words for a result; "" when the card and board already say it (sent). */
 export function resultMessage(result: SendResult): string {
@@ -107,6 +107,12 @@ export function resultMessage(result: SendResult): string {
       return "Event full";
     case "failed":
       return "Failed";
+    case "ended":
+      return "Event ended";
+    case "rate-limited":
+      return "Too fast · wait a moment";
+    case "not-allowed":
+      return "Host link refused";
   }
 }
 

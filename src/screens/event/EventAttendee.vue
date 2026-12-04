@@ -6,6 +6,7 @@
         <EventStage variant="compact" phase="expired" :capacity="limits.maxAttendees" />
       </div>
       <h1 ref="goneHead" tabindex="-1">Event ended</h1>
+      <p v-if="endReason" data-test="end-reason">{{ endReason }}</p>
       <p>Files you saved are still on this device.</p>
       <button type="button" class="btn primary" data-test="leave-event" @click="$emit('leave')">Leave</button>
     </section>
@@ -42,6 +43,9 @@
             :kept="timeline.items.length" :live-files="liveFiles" :drop-key="dropKey" />
         </div>
         <p class="privacy">End-to-end encrypted</p>
+        <p v-if="session.unreadable" class="unreadable" role="alert" data-test="unreadable">
+          {{ session.unreadable }} {{ session.unreadable === 1 ? "post" : "posts" }} couldn't be opened. Check that you opened the full link you were given.
+        </p>
 
         <p v-if="expiry" class="expiry" :class="{ urgent: expiry.urgent, 'pd-via-end': !expanded }" data-test="expires">
           <PIcon :name="expiry.urgent ? 'alert' : 'lock'" :size="15" /><span>{{ expiry.text }}</span>
@@ -93,7 +97,7 @@ import CountFade from "./CountFade.vue";
 import { eventLed, ledRest } from "./eventLed";
 import EventFileList from "./EventFileList.vue";
 import EventStage from "./EventStage.vue";
-import { eventTitle, expiryLine, isDeleted, pasteIcon, reportHref } from "./wording";
+import { endReasonText, eventTitle, expiryLine, isDeleted, pasteIcon, reportHref } from "./wording";
 import { eventRoute, type EventLink } from "../../events/links";
 
 /** History arrives in a burst after joining: posts within this long of the last one aren't "new". */
@@ -135,6 +139,9 @@ export default defineComponent({
     },
     deleted(): boolean {
       return isDeleted(this.state);
+    },
+    endReason(): string {
+      return endReasonText(this.state.endReason);
     },
     phase(): "live" | "ended" | "expired" | null {
       return this.deleted ? "expired" : this.state.event;
@@ -326,6 +333,11 @@ h1 {
   font-size: var(--pd-type-caption-size);
   line-height: var(--pd-type-caption-line);
   color: var(--pd-color-text-secondary);
+}
+.unreadable {
+  margin: 0;
+  font-size: 13px;
+  color: var(--pd-color-danger);
 }
 .expiry {
   display: flex;

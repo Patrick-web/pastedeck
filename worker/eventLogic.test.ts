@@ -324,9 +324,9 @@ describe("ending and expiry", () => {
 
 		expect(cleared()).toBe(1);
 		expect(items).toEqual([]);
-		expect(meta()).toMatchObject({ state: "expired", expiresAt: 7000 });
+		expect(meta()).toMatchObject({ state: "expired", expiresAt: 7000, endReason: "deleted" });
 		expect(alarms.at(-1)).toBe(7000 + EXPIRED_RECORD_MS);
-		expect(a.inbox.at(-1)).toEqual({ type: "state", state: "expired", expiresAt: 7000 });
+		expect(a.inbox.at(-1)).toEqual({ type: "state", state: "expired", expiresAt: 7000, reason: "deleted" });
 		expect(a.closed?.code).toBe(4410);
 		expect(host.closed?.code).toBe(4410);
 	});
@@ -339,7 +339,7 @@ describe("ending and expiry", () => {
 			stateDuringCleanup = meta().state;
 		};
 
-		await expireEvent(everyone, store, 9000);
+		await expireEvent(everyone, store, 9000, "timed-out");
 
 		expect(stateDuringCleanup).toBe("expired");
 	});
@@ -348,11 +348,21 @@ describe("ending and expiry", () => {
 		const { join, store, everyone, meta, cleared } = await setup();
 		const a = await join();
 
-		await expireEvent(everyone, store, 9000);
+		await expireEvent(everyone, store, 9000, "timed-out");
 
 		expect(cleared()).toBe(1);
-		expect(meta().state).toBe("expired");
+		expect(meta()).toMatchObject({ state: "expired", endReason: "timed-out" });
+		expect(a.inbox.at(-1)).toMatchObject({ type: "state", state: "expired", reason: "timed-out" });
 		expect(a.closed?.code).toBe(4410);
+	});
+
+	it("tells anyone joining later why the event ended", async () => {
+		const { join, store, everyone, meta } = await setup();
+		await expireEvent(everyone, store, 9000, "taken-down");
+
+		const late = await join();
+
+		expect(late.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: meta().expiresAt, attendees: 0, plan: "free", files: "stored", reason: "taken-down" }]);
 	});
 
 	it("tells anyone joining after expiry that it has expired, with no history", async () => {
@@ -366,7 +376,8 @@ describe("ending and expiry", () => {
 		everyone.push(late);
 		await onEventMessage(late, JSON.stringify({ type: "join" }), everyone, store, meta().expiresAt);
 
-		expect(late.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: meta().expiresAt, attendees: 0, plan: "free", files: "stored" }]);
+		// The alarm hasn't run, so nobody recorded a reason: it ran out of time.
+		expect(late.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: meta().expiresAt, attendees: 0, plan: "free", files: "stored", reason: "timed-out" }]);
 		expect(late.closed?.code).toBe(4410);
 	});
 
@@ -410,7 +421,7 @@ describe("limits at their exact boundaries", () => {
 		const tooLate = connection();
 		everyone.push(tooLate);
 		await onEventMessage(tooLate, JSON.stringify({ type: "join" }), everyone, store, 1000 + retentionAfterEnd);
-		expect(tooLate.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: 1000 + retentionAfterEnd, attendees: 0, plan: "free", files: "stored" }]);
+		expect(tooLate.inbox).toEqual([{ type: "welcome", host: false, state: "expired", expiresAt: 1000 + retentionAfterEnd, attendees: 0, plan: "free", files: "stored", reason: "timed-out" }]);
 	});
 
 	it("can't push expiry past the lifetime by ending late", async () => {

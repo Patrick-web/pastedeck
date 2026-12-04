@@ -6,7 +6,8 @@
         <EventStage variant="compact" centre-label="You" phase="expired" :capacity="limits.maxAttendees" />
       </div>
       <h1 ref="goneHead" tabindex="-1">{{ deletedByMe ? "Event deleted" : "Event ended" }}</h1>
-      <p>Every post and file is gone.</p>
+      <p v-if="!deletedByMe && endReason" data-test="end-reason">{{ endReason }}</p>
+      <p v-else>Every post and file is gone.</p>
       <div class="row-btns">
         <button type="button" class="btn primary" data-test="leave-event" @click="$emit('leave')">Leave</button>
       </div>
@@ -187,7 +188,7 @@ import EventPanel from "./EventPanel.vue";
 import EventPresenter from "./EventPresenter.vue";
 import EventStage, { type StageUpload } from "./EventStage.vue";
 import { EVENT_PEER, postToEvent } from "./hostPost";
-import { endDeletesAt, eventTitle, expiryLine, isDeleted, postTitle, statusLine, usageRows, whenLabel, type UsageRow } from "./wording";
+import { endDeletesAt, endReasonText, eventTitle, expiryLine, isDeleted, postTitle, statusLine, usageRows, whenLabel, type UsageRow } from "./wording";
 
 const NAMES = { [EVENT_PEER]: "Event" };
 /** How long the host link's QR stays up for a phone. */
@@ -266,6 +267,9 @@ export default defineComponent({
     },
     deleted(): boolean {
       return isDeleted(this.state);
+    },
+    endReason(): string {
+      return endReasonText(this.state.endReason);
     },
     liveFiles(): boolean {
       return this.state.files === "live";

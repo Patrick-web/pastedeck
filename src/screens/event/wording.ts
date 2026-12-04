@@ -3,6 +3,7 @@
  * Ported from the prototype's mock-event.ts wording.
  */
 import type { EventConnectionState } from "../../events/connection";
+import type { EndReason } from "../../../shared/eventMessages";
 import type { PlanLimits } from "../../../shared/plans";
 import type { ListedPaste } from "../../pastes/types";
 import type { IconName } from "../../ui/icons";
@@ -14,7 +15,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 export type EventView = "host" | "attendee";
-type StatusState = Pick<EventConnectionState, "status" | "event" | "attendees" | "refusal" | "attempt">;
+type StatusState = Pick<EventConnectionState, "status" | "event" | "attendees" | "refusal" | "attempt"> & Partial<Pick<EventConnectionState, "endReason">>;
 type ExpiryState = Pick<EventConnectionState, "status" | "event" | "expiresAt">;
 
 /** The event's heading: a named event's name as words, or "Event". */
@@ -23,18 +24,42 @@ export const eventTitle = ({ name }: { name?: string }) => (name ? phraseWords(n
 /** Gone for good: deleted by the host or past its expiry. */
 export const isDeleted = (state: Pick<EventConnectionState, "status" | "event">) => state.status === "expired" || state.event === "expired";
 
+/** Why an expired event ended, as the event said. */
+const END_REASONS: Record<EndReason, string> = {
+	deleted: "Deleted by the host",
+	"timed-out": "Time's up · deleted",
+	"taken-down": "Taken down for breaking the rules",
+};
+
+/** The deleted panel's sentence: why the event ended, or "" if the event didn't say. */
+export function endReasonText(reason: EndReason | null | undefined): string {
+	switch (reason) {
+		case "deleted":
+			return "The host deleted this event and everything in it.";
+		case "timed-out":
+			return "This event's time is up: its posts and files have been deleted.";
+		case "taken-down":
+			return "This event was taken down for breaking the acceptable use rules.";
+		default:
+			return "";
+	}
+}
+
+/** An event is kept as an "expired" record for 30 days; after that its link finds nothing. */
+export const NOT_FOUND = "No event at this link, or it ended over 30 days ago";
+
 const STATUS: Partial<Record<EventConnectionState["status"], string>> = {
 	connecting: "Connecting…",
 	reconnecting: "Reconnecting…",
 	closed: "Left the event",
 	"wrong-host-link": "Host link doesn't match",
-	"not-found": "No event at this link",
+	"not-found": NOT_FOUND,
 	full: "Full · try again soon",
 };
 
 /** The one-line status under the event's title. */
 export function statusLine(state: StatusState, view: EventView): string {
-	if (isDeleted(state)) return "Deleted";
+	if (isDeleted(state)) return state.endReason ? END_REASONS[state.endReason] : "Deleted";
 	if (state.status === "refused") {
 		return state.refusal === "not-allowed"
 			? "This site can't open events. Open Paste Deck from its own address"

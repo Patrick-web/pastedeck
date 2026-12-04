@@ -8,7 +8,9 @@
           <span class="pd-num">{{ formatBytes(f.size) }}</span>
           <template v-if="f.status === 'missed'"> · Shared live, not kept</template>
           <template v-else-if="f.live && f.status === 'failed'"> · Didn't arrive</template>
-          <template v-else-if="f.status === 'failed'"> · Save stopped</template>
+          <template v-else-if="f.status === 'failed' && f.error === 'gone'"> · No longer available</template>
+          <template v-else-if="f.status === 'failed' && f.error === 'damaged'"> · Damaged or changed, can't be opened</template>
+          <template v-else-if="f.status === 'failed'"> · Couldn't save</template>
           <template v-else-if="f.status === 'downloading'"> · {{ f.live ? "Receiving" : "Saving" }} {{ percent(f) }}</template>
         </span>
         <span v-if="f.status === 'downloading'" class="meter" role="progressbar" :aria-label="`Saving ${f.name}`"
@@ -48,7 +50,8 @@ export default defineComponent({
     },
     /** Live files can't be fetched again: they were only ever sent to who was connected. */
     canDownload(f: RemoteFile) {
-      return f.status !== "downloading" && f.status !== "missed" && !(f.live && f.status === "failed");
+      if (f.status === "failed" && (f.live || f.error === "gone" || f.error === "damaged")) return false;
+      return f.status !== "downloading" && f.status !== "missed";
     },
   },
 });

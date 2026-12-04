@@ -25,10 +25,11 @@ import type { EventSession } from "../events/session";
 import type { Timeline } from "../timeline/timeline";
 import EventAttendee from "./event/EventAttendee.vue";
 import EventHost from "./event/EventHost.vue";
+import { NOT_FOUND } from "./event/wording";
 
 const FINAL: Partial<Record<EventConnectionState["status"], string>> = {
   "wrong-host-link": "Host link doesn't match",
-  "not-found": "No event at this link",
+  "not-found": NOT_FOUND,
   full: "Full · try again soon",
 };
 

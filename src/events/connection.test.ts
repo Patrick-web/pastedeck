@@ -144,6 +144,17 @@ describe("event connection", () => {
 		expect(host.state).toMatchObject({ event: "ended", expiresAt: 99, status: "connected" });
 	});
 
+	it("remembers why the event ended", () => {
+		const connection = connect();
+		socket().open();
+		say({ type: "welcome", host: false, state: "live", expiresAt: 5, attendees: 0 });
+		expect(connection.state.endReason).toBeNull();
+
+		say({ type: "state", state: "expired", expiresAt: 5, reason: "deleted" });
+
+		expect(connection.state.endReason).toBe("deleted");
+	});
+
 	it("stops for good once the event has expired", () => {
 		const connection = connect();
 		socket().open();
@@ -250,15 +261,60 @@ describe("event connection", () => {
 		expect(received).toEqual([[item], [item]]);
 	});
 
-	it("posts only once connected as host", () => {
+	it("posts only once connected as host", async () => {
 		const connection = connect(newSecret());
 		const item = { id: crypto.randomUUID(), data: "abc" };
-		expect(connection.post(item)).toBe(false);
+		expect(await connection.post(item)).toBe("not-connected");
 
 		socket().open();
 		say({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0 });
 
-		expect(connection.post(item)).toBe(true);
+		const result = connection.post(item);
 		expect(socket().sent.at(-1)).toEqual({ type: "post", item });
+		say({ type: "item", item: { ...item, at: 2 } });
+		expect(await result).toBe("posted");
+	});
+
+	describe("a post the event refuses", () => {
+		function host() {
+			const connection = connect(newSecret());
+			socket().open();
+			say({ type: "welcome", host: true, state: "live", expiresAt: 1, attendees: 0 });
+			return connection;
+		}
+
+		it.each([
+			["too-many-posts", "full"],
+			["event-ended", "ended"],
+			["rate-limited", "rate-limited"],
+			["too-big", "too-big"],
+			["bad-message", "failed"],
+		] as const)("answers %s as %s, instead of a notice after the fact", async (error, outcome) => {
+			const connection = host();
+			const result = connection.post({ id: crypto.randomUUID(), data: "abc" });
+
+			say({ type: "error", error });
+
+			expect(await result).toBe(outcome);
+			expect(connection.state.notice).toBe("");
+		});
+
+		it("says failed if the connection drops before the event answers", async () => {
+			const connection = host();
+			const result = connection.post({ id: crypto.randomUUID(), data: "abc" });
+
+			socket().drop();
+
+			expect(await result).toBe("failed");
+		});
+
+		it("says failed if the event never answers", async () => {
+			const connection = host();
+			const result = connection.post({ id: crypto.randomUUID(), data: "abc" });
+
+			vi.advanceTimersByTime(30_000);
+
+			expect(await result).toBe("failed");
+		});
 	});
 });
