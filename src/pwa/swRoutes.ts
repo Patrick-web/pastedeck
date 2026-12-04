@@ -16,3 +16,12 @@ export function routeFor(request: { url: string; method: string; mode: string },
 	if (request.mode === "navigate") return "page";
 	return "file";
 }
+
+/**
+ * Only the system share sheet (Sec-Fetch-Site: none) or the app itself may share in. Any
+ * website could post a form to /share and fill someone's composer; those are refused.
+ */
+export function shareAllowed(headers: Headers): boolean {
+	const site = headers.get("Sec-Fetch-Site");
+	return site === "none" || site === "same-origin";
+}
