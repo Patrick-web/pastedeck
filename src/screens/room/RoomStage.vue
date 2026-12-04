@@ -52,7 +52,7 @@
 
       <div class="seats" role="radiogroup" aria-label="Send to">
         <button type="button" role="radio" class="chip" :class="{ on: everyone, pulse: pulsing }" :aria-checked="everyone" data-test="everyone"
-          :aria-label="`Everyone: send to all ${devices.length} devices. This is you, ${selfName}.`"
+          :aria-label="everyoneLabel"
           :style="box(chip.x, chip.y, chip.half * 2, chip.half * 2)" @click="pick('everyone')">
           <span class="pin1" aria-hidden="true"></span>
           <span class="chip-you">YOU</span>
@@ -193,6 +193,10 @@ export default defineComponent({
     timers: [] as Array<ReturnType<typeof setTimeout>>,
   }),
   computed: {
+    everyoneLabel(): string {
+      const n = this.devices.length;
+      return `Everyone: send to ${n === 1 ? "the other device" : `all ${n} devices`}. This is you, ${this.selfName}.`;
+    },
     alone(): boolean {
       return this.devices.length === 0 && this.ghosts.length === 0;
     },
