@@ -1,19 +1,38 @@
 <template>
-  <main class="start">
-    <!-- The board: your device wired to empty slots. Left half on wide screens, a strip on top on phones. -->
-    <div class="art pd-grid"><StartBoard /></div>
+  <main class="start" :style="{ '--sig': SIG[way] }">
+    <header class="top" data-test="start-header">
+      <img class="logo" src="/favicon.svg" alt="" width="28" height="28" />
+      <h1>Paste Deck</h1>
+      <button v-if="lastRoom" type="button" class="rejoin rejoin-top" data-test="rejoin" @click="$emit('join', lastRoom)">
+        <span class="rejoin-over">Last room</span>
+        <span class="rejoin-name">{{ spaced(lastRoom) }}</span>
+        <span class="rejoin-go">Rejoin <span aria-hidden="true">→</span></span>
+      </button>
+      <button type="button" class="icon-btn settings" data-test="open-settings" aria-label="Settings" @click="$emit('settings')">
+        <PIcon name="settings" :size="20" />
+      </button>
+    </header>
 
-    <div class="side">
-      <div class="col">
-        <header class="head">
-          <h1>Paste Deck</h1>
-          <p class="tag">Send anything between your devices.</p>
-        </header>
+    <div class="main">
+      <!-- The board picks the way in. On phones it's a bar at the bottom, with Rejoin just above it. -->
+      <div class="board-col pd-grid">
+        <button v-if="lastRoom" type="button" class="rejoin rejoin-dock" data-test="rejoin" @click="$emit('join', lastRoom)">
+          <span class="rejoin-over">Last room</span>
+          <span class="rejoin-name">{{ spaced(lastRoom) }}</span>
+          <span class="rejoin-go">Rejoin <span aria-hidden="true">→</span></span>
+        </button>
+        <StartLanes v-model="way" :self-icon="selfIcon" panel-id="way-panel" />
+      </div>
 
+      <section id="way-panel" class="panel" role="tabpanel" :aria-labelledby="`way-${way}`">
         <p v-if="note" class="note" role="status" data-test="start-note">{{ note }}</p>
+        <div class="panel-head">
+          <span class="panel-icon" aria-hidden="true"><PIcon :name="ICON[way]" :size="26" /></span>
+          <h2>{{ TITLE[way] }}</h2>
+        </div>
 
         <!-- Naming a new room or event (random words to keep or change) -->
-        <form v-if="naming" class="stack" data-test="new-name-form" @submit.prevent="submitName">
+        <form v-if="naming === way" class="stack" data-test="new-name-form" @submit.prevent="submitName">
           <WordInput ref="name" v-model="nameWords" data-test="new-name" :label="naming === 'room' ? 'New room' : 'Host an event'"
             :invalid="!!nameError" @submit="submitName" />
           <p v-if="suggested" class="fine" data-test="name-hint">Random words. Type your own, or keep them.</p>
@@ -27,64 +46,45 @@
             </button>
           </div>
           <p v-if="nameError" data-test="name-error" role="alert" class="error">{{ nameError }}</p>
-          <template v-if="naming === 'event'">
-            <p v-if="hostError" data-test="host-error" role="alert" class="error">{{ hostError }}</p>
-            <a data-test="acceptable-use" class="fine" href="/acceptable-use.html" target="_blank" rel="noopener">Acceptable use</a>
-          </template>
+          <p v-if="naming === 'event' && hostError" data-test="host-error" role="alert" class="error">{{ hostError }}</p>
         </form>
 
-        <!-- Joining an event by its name, opened from the events row -->
-        <form v-else-if="joiningEvent" class="stack" data-test="join-event-form" @submit.prevent="joinEvent">
-          <WordInput ref="eventName" v-model="eventWords" data-test="event-name-input" label="Join an event" placeholder="Event name"
-            :invalid="!!eventError" @submit="joinEvent" />
-          <div class="row">
-            <button type="button" class="btn" data-test="cancel-event" @click="closeJoinEvent">Cancel</button>
-            <button type="submit" class="btn primary grow" data-test="join-event">Join event</button>
-          </div>
-          <p v-if="eventError" data-test="event-name-error" role="alert" class="error">{{ eventError }}</p>
-        </form>
+        <template v-else-if="way === 'nearby'">
+          <p class="lede">Open Paste Deck on your other devices while they're on the same Wi-Fi and they'll show up here.</p>
+          <button type="button" class="btn primary big" data-test="open-nearby" @click="$emit('nearby')">Open Nearby</button>
+          <p class="fine">Anyone else on the Wi-Fi gets a random name. You have to accept what they send before you see it.</p>
+        </template>
 
-        <template v-else>
-          <!-- In the order people need them: back to the last room, a new one, then one someone else made -->
-          <div class="stack">
-            <button v-if="lastRoom" type="button" class="rejoin" data-test="rejoin" @click="$emit('join', lastRoom)">
-              <span class="rejoin-over">Rejoin</span>
-              <span class="rejoin-name">{{ spaced(lastRoom) }}</span>
-              <PIcon name="send" :size="18" />
-            </button>
-            <button type="button" class="btn primary big" data-test="create-room" @click="startNaming('room')">New room</button>
-            <!-- Nearby: the devices on this network show up on their own, no words to type -->
-            <button type="button" class="nearby" data-test="open-nearby" @click="$emit('nearby')">
-              <PIcon name="users" :size="20" />
-              <span class="nearby-text"><b>Nearby</b><span>Devices on the same Wi-Fi, no words</span></span>
-            </button>
-          </div>
-
+        <template v-else-if="way === 'room'">
+          <p class="lede">Use a room if your devices are on different networks. It gives you a name to type in on the other device.</p>
+          <button type="button" class="btn big" :class="{ primary: !typed.length }" data-test="create-room" @click="startNaming('room')">New room</button>
           <form class="stack" data-test="join-form" @submit.prevent="join">
-            <WordInput v-model="typed" data-test="room-code-input" label="Or join a room" placeholder="Room name"
+            <WordInput v-model="typed" data-test="room-code-input" label="Already have a room name?" placeholder="Room name"
               :invalid="!!error" @submit="join" />
             <button type="submit" class="btn" :class="{ primary: typed.length }" data-test="join">Join</button>
             <p v-if="error" id="room-code-error" data-test="room-code-error" role="alert" class="error">{{ error }}</p>
           </form>
         </template>
 
-        <!-- Events: one quiet row -->
-        <footer v-if="!naming && !joiningEvent" class="events" data-test="event-row">
-          <p class="events-line">
-            <span class="events-label">Events</span>
-            <button type="button" class="link" data-test="open-join-event" @click="openJoinEvent">Join one</button>
-            <span aria-hidden="true">·</span>
-            <button type="button" class="link" data-test="host-event" :disabled="hosting" @click="startNaming('event')">{{ hosting ? "Creating…" : "Host one" }}</button>
-          </p>
+        <template v-else>
+          <p class="lede">Share one feed with a whole audience, like at a talk or a class. Posts get deleted after the event.</p>
+          <form class="stack" data-test="join-event-form" @submit.prevent="joinEvent">
+            <WordInput v-model="eventWords" data-test="event-name-input" label="Have an event name?" placeholder="Event name"
+              :invalid="!!eventError" @submit="joinEvent" />
+            <button type="submit" class="btn" :class="{ primary: eventWords.length }" data-test="join-event">Join</button>
+            <p v-if="eventError" data-test="event-name-error" role="alert" class="error">{{ eventError }}</p>
+          </form>
+          <button type="button" class="btn" data-test="host-event" :disabled="hosting" @click="startNaming('event')">
+            {{ hosting ? "Creating…" : "Host your own" }}
+          </button>
           <p v-if="hostError" data-test="host-error" role="alert" class="error">{{ hostError }}</p>
-          <a data-test="acceptable-use" class="fine" href="/acceptable-use.html" target="_blank" rel="noopener">Acceptable use</a>
-        </footer>
-      </div>
-    </div>
+        </template>
 
-    <button type="button" class="icon-btn settings" data-test="open-settings" aria-label="Settings" @click="$emit('settings')">
-      <PIcon name="settings" :size="20" />
-    </button>
+        <a v-if="way === 'event'" data-test="acceptable-use" class="read" href="/acceptable-use.html" target="_blank" rel="noopener">
+          Read acceptable use <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </a>
+      </section>
+    </div>
   </main>
 </template>
 
@@ -92,14 +92,19 @@
 import { defineComponent, type PropType } from "vue";
 import { newRoomCode } from "../../../shared/roomCode";
 import { normalizePhrase, phraseWords } from "../../../shared/phrase";
+import { guessDeviceKind } from "../../room/device";
 import PIcon from "../../ui/PIcon.vue";
 import WordInput from "../../ui/WordInput.vue";
-import StartBoard from "./StartBoard.vue";
+import type { IconName } from "../../ui/icons";
+import { deviceIcon } from "../room/roomModel";
+import StartLanes, { SIG, type Way } from "./StartLanes.vue";
 
 const NAME_RULE = "1 to 6 words, no # / ? % \\.";
+const TITLE: Record<Way, string> = { nearby: "Nearby", room: "Room", event: "Events" };
+const ICON: Record<Way, IconName> = { nearby: "wifi", room: "lock", event: "users" };
 
 export default defineComponent({
-  components: { PIcon, StartBoard, WordInput },
+  components: { PIcon, StartLanes, WordInput },
   props: {
     /** Why the last attempt to host an event failed, if it did. */
     hostError: { type: String, default: "" },
@@ -123,8 +128,11 @@ export default defineComponent({
     /** Show the devices on this network. */
     nearby: () => true,
   },
+  setup: () => ({ SIG, TITLE, ICON }),
   data() {
     return {
+      /** The way in that's picked: Nearby first, or where a shortcut or a failed host left off. */
+      way: (this.startWith ?? (this.hostError ? "event" : "nearby")) as Way,
       /** The words typed under Join a room. */
       typed: [] as string[],
       error: "",
@@ -137,12 +145,13 @@ export default defineComponent({
       /** The words typed under Join an event. */
       eventWords: [] as string[],
       eventError: "",
-      /** The event name box is open (from the events row). */
-      joiningEvent: false,
     };
   },
   computed: {
     /** The name is still the random words offered. */
+    selfIcon(): "phone" | "tablet" | "laptop" {
+      return deviceIcon(guessDeviceKind(navigator.userAgent));
+    },
     suggested(): boolean {
       return this.nameWords.length === this.rolled.length && this.nameWords.every((w, i) => w === this.rolled[i]);
     },
@@ -160,19 +169,10 @@ export default defineComponent({
     },
     startNaming(kind: "room" | "event") {
       this.naming = kind;
+      this.way = kind;
       this.nameError = "";
       this.reroll();
       void this.$nextTick(() => (this.$refs.name as InstanceType<typeof WordInput> | undefined)?.focus());
-    },
-    openJoinEvent() {
-      this.joiningEvent = true;
-      this.eventError = "";
-      void this.$nextTick(() => (this.$refs.eventName as InstanceType<typeof WordInput> | undefined)?.focus());
-    },
-    closeJoinEvent() {
-      this.joiningEvent = false;
-      this.eventWords = [];
-      this.eventError = "";
     },
     reroll() {
       this.rolled = phraseWords(newRoomCode());
@@ -212,69 +212,209 @@ export default defineComponent({
 </script>
 
 <style scoped>
-/* Phone: the board as a strip on top, the form under it. Wide: board on the left half, form on the right. */
+/* Wide: header, then the board (left) and the picked way's panel (right). Tall tablets: board above.
+   Phones: the panel, with the three ways as a bar at the bottom and Rejoin just above it. */
 .start {
-  position: relative;
   min-height: 100%;
   display: flex;
   flex-direction: column;
 }
-.art {
+.top {
   flex: none;
-  height: 132px;
-  padding: max(16px, env(safe-area-inset-top)) 24px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) 16px 12px 24px;
   border-bottom: 1px solid var(--pd-color-border-strong);
 }
-.side {
-  flex: 1;
-  display: flex;
+.logo {
+  flex: none;
 }
-.col {
-  width: 100%;
-  max-width: 420px;
-  margin: 0 auto;
-  padding: 28px 20px max(32px, env(safe-area-inset-bottom));
+h1 {
+  margin: 0 auto 0 0;
+  flex: none;
+  white-space: nowrap;
+  font-size: 20px;
+  font-weight: 700;
+}
+.rejoin {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 14px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
+  color: var(--pd-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rejoin:hover {
+  border-color: var(--pd-color-text);
+}
+.rejoin-top {
+  max-width: min(440px, 60%);
+}
+.rejoin-over {
+  flex: none;
+  font-size: 13px;
+  color: var(--pd-color-text-secondary);
+}
+.rejoin-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--pd-font-display);
+  font-weight: 700;
+}
+.rejoin-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.rejoin-dock {
+  display: none;
+}
+.settings {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+}
+.board-col {
+  display: grid;
+  place-items: center;
+  padding: 48px;
+  border-right: 1px solid var(--pd-color-border-strong);
+}
+.panel {
+  align-self: center;
+  justify-self: center;
+  width: min(440px, 100% - 64px);
+  margin: 48px 0;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 18px;
 }
-@media (min-width: 840px) {
-  .start {
-    flex-direction: row;
-    height: 100%;
-  }
-  .art {
-    width: 50%;
-    height: auto;
-    padding: 64px;
-    border-bottom: 0;
-    border-right: 1px solid var(--pd-color-border-strong);
-    display: grid;
-    place-items: center;
-  }
-  .art :deep(.start-board) {
-    max-width: 520px;
-    height: auto;
-  }
-  .side {
-    width: 50%;
-    overflow-y: auto;
-  }
-  .col {
-    margin: auto;
-    padding: 48px 40px;
-  }
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
-.head h1 {
+.panel-icon {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--sig) 60%, transparent);
+  background: color-mix(in srgb, var(--sig) 12%, var(--pd-color-surface));
+  color: var(--sig);
+}
+h2 {
   margin: 0;
-  font-size: 34px;
-  line-height: 1.1;
+  font-size: 40px;
+  line-height: 1.05;
   font-weight: 700;
-  letter-spacing: -0.01em;
 }
-.tag {
-  margin: 6px 0 0;
+.lede {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.45;
+}
+/* The picked way's colour, see-through, on its main key */
+.panel .btn.btn.btn.primary {
+  background: color-mix(in srgb, var(--sig) 22%, var(--pd-color-surface));
+  border-color: var(--sig);
+  color: var(--pd-color-text);
+}
+.read {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  min-height: 44px;
   color: var(--pd-color-text-secondary);
+  font-size: 14px;
+}
+.read:hover {
+  color: var(--pd-color-text);
+}
+
+@media (max-width: 1000px) and (min-width: 761px) and (orientation: landscape) {
+  h2 {
+    font-size: 32px;
+  }
+  .board-col {
+    padding: 32px;
+  }
+}
+@media (min-width: 761px) and (orientation: portrait) {
+  .main {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .board-col {
+    border-right: 0;
+    border-bottom: 1px solid var(--pd-color-border-strong);
+    padding: 32px 24px;
+  }
+  .panel {
+    align-self: start;
+    width: min(520px, 100% - 48px);
+  }
+}
+@media (max-width: 760px) {
+  .top {
+    padding: max(10px, env(safe-area-inset-top)) 8px 10px 16px;
+  }
+  .rejoin-top {
+    display: none;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+  }
+  .panel {
+    order: 1;
+    flex: 1;
+    width: auto;
+    margin: 24px 16px;
+    align-self: stretch;
+  }
+  h2 {
+    font-size: 32px;
+  }
+  .board-col {
+    order: 2;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+    border-right: 0;
+    border-top: 1px solid var(--pd-color-border-strong);
+    background-color: var(--pd-color-bg);
+  }
+  .rejoin-dock {
+    display: flex;
+    width: 100%;
+  }
 }
 .stack {
   display: flex;
@@ -314,112 +454,6 @@ export default defineComponent({
   opacity: 0.6;
   cursor: default;
 }
-/* Rejoin: the last room, as a card you can tap */
-.nearby {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 8px 14px;
-  border: 1px solid var(--pd-color-border-strong);
-  background: var(--pd-color-surface);
-  color: var(--pd-color-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.nearby:hover {
-  border-color: var(--pd-color-text);
-}
-.nearby-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.nearby-text b {
-  font-family: var(--pd-font-display);
-  font-weight: 700;
-}
-.nearby-text span {
-  font-size: var(--pd-type-footnote-size, 13px);
-  color: var(--pd-color-text-secondary);
-}
-.rejoin {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 2px 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--pd-color-border-strong);
-  background: var(--pd-color-surface);
-  color: var(--pd-color-text);
-  text-align: left;
-  cursor: pointer;
-}
-.rejoin:hover {
-  border-color: var(--pd-color-text);
-}
-.rejoin-over {
-  grid-column: 1;
-  font-family: var(--pd-font-display);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--pd-color-text-secondary);
-}
-.rejoin-name {
-  grid-column: 1;
-  font-family: var(--pd-font-display);
-  font-size: 17px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.rejoin :deep(svg) {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-}
-/* Events: one quiet line at the bottom */
-.events {
-  margin-top: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--pd-color-border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.events-line {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  color: var(--pd-color-text-secondary);
-}
-.events-label {
-  font-family: var(--pd-font-display);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin-right: 4px;
-}
-.link {
-  min-height: 44px;
-  padding: 0 2px;
-  border: 0;
-  background: none;
-  color: var(--pd-color-text);
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.link:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
 .fine {
   margin: 0;
   font-size: 13px;
@@ -437,15 +471,5 @@ export default defineComponent({
   margin: 0;
   font-size: 14px;
   color: var(--pd-color-danger);
-}
-.settings {
-  position: absolute;
-  top: max(12px, env(safe-area-inset-top));
-  right: 12px;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
 }
 </style>
