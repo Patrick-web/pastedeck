@@ -20,8 +20,7 @@
             <PListItem mode="inline" title="Light / dark">
               <template #leading><PIcon name="desktop" :size="18" /></template>
               <template #trailing>
-                <span v-if="fixedScheme" class="state-word" data-test="scheme-fixed">{{ fixedScheme === "dark" ? "Dark" : "Light" }}</span>
-                <Jumpers v-else layout="row" label="Light / dark" :options="schemeOptions" :model-value="settings.scheme"
+                <Jumpers layout="row" label="Light / dark" :options="schemeOptions" :model-value="settings.scheme"
                   @update:model-value="setScheme" />
               </template>
             </PListItem>
@@ -94,8 +93,18 @@
       </template>
 
       <!-- ===== Theme ===== -->
-      <div v-else-if="page === 'theme'" class="section">
-        <Jumpers refs label="Theme" :options="themeOptions" :model-value="settings.theme" @update:model-value="setTheme" />
+      <div v-else-if="page === 'theme'" class="section theme-page">
+        <ThemePreview class="pinned" :theme-id="previewing ?? settings.theme" :scheme="scheme" :hue="settings.hue" :contrast-more="env.contrastMore" />
+        <div class="scheme-line">
+          <span class="eyebrow">Light / dark</span>
+          <Jumpers layout="row" label="Light / dark" :options="schemeOptions" :model-value="settings.scheme" @update:model-value="setScheme" />
+        </div>
+        <ThemeGrid label="Theme" :options="themeTiles" :model-value="settings.theme" @update:model-value="setTheme" @preview="setPreview" />
+        <PList v-if="settings.theme === 'hue'" inset size="dense">
+          <PListItem as="button" mode="inline" title="Colour" :value="hueName(settings.hue)" data-test="theme-colour-row" @select="go('colour')">
+            <template #leading><span class="swatch" :style="{ background: hueColour(settings.hue) }"></span></template>
+          </PListItem>
+        </PList>
       </div>
 
       <!-- ===== Colour ===== -->
@@ -140,7 +149,7 @@
 
 <script lang="ts">
 /**
- * Settings: theme (a jumper list, J1–J5), light / dark (a jumper row), colour for the
+ * Settings: theme (tiles showing each theme light and dark, J1–J8, under a pinned live preview), light / dark (a jumper row), colour for the
  * signature theme, this device's name, the remembered last room (Forget, with Undo for
  * 10 s), Privacy with "Forget everything", and About.
  * Emits `close`, `device-name(name)` when the name changes and `last-room(code | null)`
@@ -152,10 +161,12 @@ import PIcon from "../ui/PIcon.vue";
 import PList from "../ui/PList.vue";
 import PListItem from "../ui/PListItem.vue";
 import Jumpers, { type JumperOption } from "./settings/Jumpers.vue";
-import { themeSettings } from "../design/applyTheme";
+import { themeEnv, themeSettings } from "../design/applyTheme";
 import { appInstaller } from "../pwa/installer";
 import InstallSteps from "../pwa/InstallSteps.vue";
-import { DEFAULT_THEME, THEME_ORDER, THEMES, themeFor, type ThemeId } from "../design/theme";
+import { DEFAULT_THEME, resolveScheme, THEME_ORDER, THEMES, themeFor, themeVariables, type ThemeId } from "../design/theme";
+import ThemeGrid, { type ThemeTile } from "./settings/ThemeGrid.vue";
+import ThemePreview from "./settings/ThemePreview.vue";
 import { forgetLastRoom, readLastRoom, saveLastRoom } from "./start/lastRoom";
 import { DEVICE_NAME_MAX, forgetEverything, readDeviceName, saveDeviceName } from "./settings/storage";
 
@@ -182,16 +193,18 @@ const PRIVACY: [string, string, string][] = [
 
 export default defineComponent({
   directives: { trapFocus },
-  components: { PIcon, PList, PListItem, Jumpers, InstallSteps },
+  components: { PIcon, PList, PListItem, Jumpers, InstallSteps, ThemeGrid, ThemePreview },
   emits: {
     close: () => true,
     "device-name": (name: string) => typeof name === "string",
     "last-room": (code: string | null) => code === null || typeof code === "string",
   },
-  setup: () => ({ settings: themeSettings, PAGE_TITLE, PRIVACY, DEVICE_NAME_MAX, installer: appInstaller() }),
+  setup: () => ({ settings: themeSettings, env: themeEnv, PAGE_TITLE, PRIVACY, DEVICE_NAME_MAX, installer: appInstaller() }),
   data() {
     return {
       page: "main" as Page,
+      /** The theme a tile is focused or hovered on, shown in the preview instead of the picked one. */
+      previewing: null as ThemeId | null,
       name: readDeviceName(navigator.userAgent),
       nameDraft: "",
       editingName: false,
@@ -212,19 +225,15 @@ export default defineComponent({
       const outcome = this.installer.state.outcome;
       return outcome === "installed" ? "Installed" : outcome === "dismissed" ? "Not installed" : outcome === "failed" ? "Couldn't install" : "";
     },
-    fixedScheme(): "light" | "dark" | null {
-      return THEMES[this.settings.theme].scheme;
+    /** The light or dark the app is in now. */
+    scheme(): "light" | "dark" {
+      return resolveScheme(this.settings, this.env.systemDark);
     },
-    themeOptions(): JumperOption[] {
+    themeTiles(): ThemeTile[] {
+      const env = { systemDark: false, contrastMore: this.env.contrastMore, pointer: "fine" as const };
       return THEME_ORDER.map((id) => {
-        const fixed = THEMES[id].scheme;
-        return {
-          id,
-          label: this.themeLabel(id),
-          value: fixed === "dark" ? "Dark only" : fixed === "light" ? "Light only" : "Light / dark",
-          swatch: this.swatch(id),
-          test: `theme-${id}`,
-        };
+        const at = (scheme: "light" | "dark") => themeVariables({ theme: id, scheme, hue: this.settings.hue }, env);
+        return { id, label: THEMES[id].label, blurb: THEMES[id].blurb, light: at("light"), dark: at("dark") };
       });
     },
     schemeOptions(): JumperOption[] {
@@ -242,13 +251,12 @@ export default defineComponent({
   },
   methods: {
     themeLabel(id: ThemeId): string {
-      return id === "mono" ? "Mono" : id === "phosphor" ? "Phosphor" : id === "hue" ? "Signature" : THEMES[id].label;
+      return THEMES[id].label;
     },
-    /** The theme's page and its lit colour, split on the diagonal. */
+    /** The theme's light and dark pages on the diagonal, with its lit colour across the middle. */
     swatch(id: ThemeId): string {
-      const t = themeFor(id, THEMES[id].scheme ?? "light", this.settings.hue);
-      const [base, ink] = [t.surface.base, t.surface.inverse];
-      return `linear-gradient(135deg, ${base} 50%, ${ink} 50%)`;
+      const [light, dark] = [themeFor(id, "light", this.settings.hue), themeFor(id, "dark", this.settings.hue)];
+      return `linear-gradient(135deg, ${light.surface.base} 38%, ${light.surface.inverse} 38% 50%, ${dark.surface.inverse} 50% 62%, ${dark.surface.base} 62%)`;
     },
     hueColour(h: number): string {
       return `oklch(0.62 0.17 ${h})`;
@@ -266,14 +274,22 @@ export default defineComponent({
     },
     go(page: Page) {
       this.page = page;
+      this.previewing = null;
       this.$nextTick(() => {
         const sheet = this.$refs.sheet as HTMLElement | undefined;
-        const target = page === "main" ? null : sheet?.querySelector<HTMLElement>('[role="radio"][tabindex="0"], .privacy table');
-        (target ?? (this.$refs.title as HTMLElement | undefined))?.focus();
+        // The picked theme tile first (the theme page also has the light/dark switch), then any picked radio.
+        const target =
+          page === "main"
+            ? null
+            : (sheet?.querySelector<HTMLElement>('.grid [role="radio"][tabindex="0"]') ?? sheet?.querySelector<HTMLElement>('[role="radio"][tabindex="0"], .privacy table'));
+        (target ?? (this.$refs.title as HTMLElement | undefined))?.focus({ preventScroll: page === "theme" });
       });
     },
     setTheme(id: string) {
       if (id in THEMES) this.settings.theme = id as ThemeId;
+    },
+    setPreview(id: string | null) {
+      this.previewing = id !== null && id in THEMES ? (id as ThemeId) : null;
     },
     setScheme(id: string) {
       if (id === "system" || id === "light" || id === "dark") this.settings.scheme = id;
@@ -430,6 +446,27 @@ h2 {
   width: 16px;
   height: 16px;
   border: 1px solid var(--pd-color-border-strong);
+}
+.theme-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+/* The preview stays in view under the bar while the tiles scroll past. */
+.pinned {
+  position: sticky;
+  top: 60px;
+  z-index: 1;
+  padding: 12px 0 10px;
+  margin-top: -12px;
+  background-color: var(--pd-color-surface-overlay);
+  border-bottom: 1px solid var(--pd-color-border-subtle);
+}
+.scheme-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .state-word {
   font-family: var(--pd-font-display);

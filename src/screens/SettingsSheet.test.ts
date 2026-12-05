@@ -30,35 +30,54 @@ describe("SettingsSheet", () => {
 		expect(wrapper.emitted("close")).toHaveLength(3);
 	});
 
-	it("picks a theme from the jumper list, J1 to J5", async () => {
+	it("picks a theme from tiles that show it in light and dark", async () => {
 		const wrapper = setup();
 		await wrapper.find("[data-test=theme-row]").trigger("click");
-
-		const options = wrapper.findAll("[role=radio]");
-		expect(options.map((o) => o.text().slice(-2))).toEqual(["J1", "J2", "J3", "J4", "J5"]);
+		const tiles = wrapper.findAll("[data-test^=theme-][role=radio]");
+		expect(tiles).toHaveLength(8);
 		expect(wrapper.find("[data-test=theme-mono]").attributes("aria-checked")).toBe("true");
+		const copper = wrapper.find("[data-test=theme-copper]");
+		expect((copper.find("[data-test=half-light]").element as HTMLElement).style.getPropertyValue("--pd-color-bg")).not.toBe(
+			(copper.find("[data-test=half-dark]").element as HTMLElement).style.getPropertyValue("--pd-color-bg"),
+		);
 
 		await wrapper.find("[data-test=theme-paper]").trigger("click");
 		expect(themeSettings.theme).toBe("paper");
 		expect(wrapper.find("[data-test=theme-paper]").attributes("aria-checked")).toBe("true");
 
-		await wrapper.find("[data-test=theme-paper]").trigger("keydown", { key: "ArrowDown" });
-		expect(themeSettings.theme).toBe("hue");
-
+		await wrapper.find("[data-test=theme-paper]").trigger("keydown", { key: "ArrowRight" });
+		expect(themeSettings.theme).toBe("copper");
 		await wrapper.find("[data-test=back]").trigger("click");
-		expect(wrapper.find("[data-test=theme-row]").text()).toContain("Signature");
+		expect(wrapper.find("[data-test=theme-row]").text()).toContain("Copper");
 	});
 
-	it("sets light or dark on a jumper row, unless the theme fixes it", async () => {
+	it("previews the theme being looked at, in the light or dark chosen there", async () => {
+		const wrapper = setup();
+		await wrapper.find("[data-test=theme-row]").trigger("click");
+		expect(wrapper.find("[data-test=theme-preview] figcaption").text()).toBe("Mono · Light");
+
+		await wrapper.find("[data-test=theme-vfd]").trigger("focus");
+		expect(wrapper.find("[data-test=theme-preview] figcaption").text()).toBe("VFD · Light");
+		await wrapper.find("[data-test=scheme-dark]").trigger("click");
+		expect(themeSettings.scheme).toBe("dark");
+		expect(wrapper.find("[data-test=theme-preview] figcaption").text()).toBe("VFD · Dark");
+
+		await wrapper.find("[data-test=theme-vfd]").trigger("blur");
+		expect(wrapper.find("[data-test=theme-preview] figcaption").text()).toBe("Mono · Dark");
+	});
+
+	it("sets light or dark in every theme", async () => {
 		const wrapper = setup();
 		await wrapper.find("[data-test=scheme-dark]").trigger("click");
 		expect(themeSettings.scheme).toBe("dark");
 		expect(wrapper.find("[data-test=scheme-dark]").attributes("aria-checked")).toBe("true");
 
-		themeSettings.theme = "graphite";
-		await flushPromises();
-		expect(wrapper.find("[data-test=scheme-dark]").exists()).toBe(false);
-		expect(wrapper.find("[data-test=scheme-fixed]").text()).toBe("Dark");
+		for (const theme of ["graphite", "phosphor", "paper"] as const) {
+			themeSettings.theme = theme;
+			await flushPromises();
+			await wrapper.find("[data-test=scheme-light]").trigger("click");
+			expect(themeSettings.scheme, theme).toBe("light");
+		}
 	});
 
 	it("offers a colour only for the signature theme", async () => {

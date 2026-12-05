@@ -19,67 +19,69 @@
  * fill: selected chips, main keys); four status colours; eight device colours; four paste-kind
  * colours. The page, text and lines stay near-neutral, so the colour means something where it shows.
  */
-import { codeColors, codeVariables } from "./codeColors";
-import { buildPalette, type Palette, type PaletteInput } from "./palette";
+import { buildPalette, type ContrastLevel, type Palette, type ThemeSeed } from "./palette";
+import { codeVariables } from "./codeColors";
 import { cssVariables, skinTokens, type ColorSet, type Scheme, type SkinTokens } from "./tokens";
 
 export interface TerminalTheme extends Palette {
   label: string;
-  /** null: follows the light/dark setting. */
-  scheme: "light" | "dark" | null;
 }
 
-/** Mono keeps its pure black and white page and ink; status, device and kind colours come from the generator. */
-const MONO_SURFACES = {
-  dark: {
-    surface: { base: "#000000", raised: "#0c0c0c", overlay: "#161616", sunken: "#000000", inverse: "#f2f2f2" },
-    line: { subtle: "#262626", default: "#4d4d4d", strong: "#8c8c8c" },
-    ink: { primary: "#f2f2f2", secondary: "#a6a6a6", muted: "#5c5c5c", onInverse: "#000000" },
-    accent: "#f2f2f2",
-    onAccent: "#000000",
-  },
-  light: {
-    surface: { base: "#ffffff", raised: "#ffffff", overlay: "#ffffff", sunken: "#f0f0f0", inverse: "#000000" },
-    line: { subtle: "#e3e3e3", default: "#a8a8a8", strong: "#000000" },
-    ink: { primary: "#000000", secondary: "#575757", muted: "#9e9e9e", onInverse: "#ffffff" },
-    accent: "#000000",
-    onAccent: "#ffffff",
-  },
-} as const;
-
-function mono(scheme: "light" | "dark"): TerminalTheme {
-  const generated = buildPalette({ scheme, neutral: { hue: 0, chroma: 0 }, accent: null, base: scheme === "dark" ? 0.13 : 1 });
-  return { ...generated, ...MONO_SURFACES[scheme], label: "Mono", scheme: null };
+/** What the picker says about a theme. */
+export interface ThemeInfo {
+  label: string;
+  /** A few words on where the look comes from. */
+  blurb: string;
 }
 
-/** The coloured themes' inputs: a hue for the neutrals, an accent, and how light the page is. */
-const RECIPES: Record<"graphite" | "phosphor" | "paper", PaletteInput> = {
-  /** Blue-grey, with a clear blue for what's lit. */
-  graphite: { scheme: "dark", neutral: { hue: 255, chroma: 0.016 }, accent: { hue: 255, chroma: 0.15 }, base: 0.19 },
-  /** A terminal green, kept to what's lit; the rest is a green-tinged grey. */
-  phosphor: { scheme: "dark", neutral: { hue: 160, chroma: 0.014 }, accent: { hue: 150, chroma: 0.19 }, base: 0.16 },
-  /** Warm paper with a vermilion stamp. */
-  paper: { scheme: "light", neutral: { hue: 85, chroma: 0.016 }, accent: { hue: 35, chroma: 0.17 }, base: 0.965 },
-};
-
-export const THEMES: Record<"mono" | "graphite" | "phosphor" | "paper" | "hue", { label: string; scheme: "light" | "dark" | null }> = {
-  mono: { label: "Mono (black and white)", scheme: null },
-  graphite: { label: "Graphite", scheme: "dark" },
-  phosphor: { label: "Phosphor green", scheme: "dark" },
-  paper: { label: "Paper", scheme: "light" },
-  hue: { label: "Signature colour", scheme: null },
-};
+/**
+ * The themes, in picker order. Each is a seed (palette.ts) that gives both light and dark,
+ * so the light/dark setting works in all of them. Signature colour's seed comes from its hue.
+ */
+export const THEMES = {
+  mono: { label: "Mono", blurb: "Black and white, nothing else" },
+  graphite: { label: "Graphite", blurb: "Blue-grey, with a clear blue" },
+  phosphor: { label: "Phosphor", blurb: "A green terminal; light is green-bar paper" },
+  paper: { label: "Paper", blurb: "Warm paper and a vermilion stamp; dark is carbon" },
+  copper: { label: "Copper", blurb: "Copper traces on a green circuit board" },
+  vfd: { label: "VFD", blurb: "The teal glow of a vacuum fluorescent display" },
+  ultraviolet: { label: "Ultraviolet", blurb: "The violet of a chip's erase window" },
+  hue: { label: "Signature", blurb: "Any colour you pick" },
+} satisfies Record<string, ThemeInfo>;
 export type ThemeId = keyof typeof THEMES;
 export const THEME_ORDER = Object.keys(THEMES) as ThemeId[];
 
-export function themeFor(id: ThemeId, scheme: "light" | "dark", hue = 0): TerminalTheme {
-  if (id === "mono") return mono(scheme);
-  if (id === "hue") {
-    const palette = buildPalette({ scheme, neutral: { hue, chroma: 0.012 }, accent: { hue, chroma: 0.15 } });
-    return { ...palette, label: THEMES.hue.label, scheme: null };
-  }
-  const recipe = RECIPES[id];
-  return { ...buildPalette(recipe), label: THEMES[id].label, scheme: recipe.scheme };
+const SEEDS: Record<Exclude<ThemeId, "hue">, ThemeSeed> = {
+  /** Pure black or white pages; the accent is the ink itself. Code keeps a familiar red-first spread. */
+  mono: { neutral: { hue: 0, chroma: 0 }, accent: null, pure: true, base: { dark: 0.13, light: 1 }, code: { hue: 25 } },
+  graphite: { neutral: { hue: 255, chroma: 0.016 }, accent: { hue: 255, chroma: 0.15 }, base: { dark: 0.19, light: 0.975 }, code: { hue: 255 } },
+  /** Greens for most of the code, with cyan and yellow so the roles still separate. */
+  phosphor: {
+    neutral: { hue: 160, chroma: 0.014 },
+    accent: { hue: 150, chroma: 0.19 },
+    base: { dark: 0.16, light: 0.975 },
+    code: { hue: 150, turns: { keyword: 45, string: 0, number: -65, title: 115, type: 80, attr: -30, meta: -110 } },
+  },
+  /** Ink colours, like a printed listing. */
+  paper: {
+    neutral: { hue: 85, chroma: 0.016 },
+    accent: { hue: 35, chroma: 0.17 },
+    base: { dark: 0.2, light: 0.965 },
+    code: { hue: 25, turns: { keyword: 0, string: 115, number: 235, title: 290, type: 50, attr: 190, meta: 65 } },
+  },
+  copper: { neutral: { hue: 165, chroma: 0.018 }, accent: { hue: 55, chroma: 0.13 }, base: { dark: 0.18, light: 0.97 }, code: { hue: 55 } },
+  vfd: { neutral: { hue: 200, chroma: 0.016 }, accent: { hue: 190, chroma: 0.13 }, base: { dark: 0.15, light: 0.975 }, code: { hue: 190 } },
+  ultraviolet: { neutral: { hue: 300, chroma: 0.018 }, accent: { hue: 305, chroma: 0.17 }, base: { dark: 0.16, light: 0.975 }, code: { hue: 305 } },
+};
+
+/** A theme's seed; Signature colour's follows its hue. */
+export function seedFor(id: ThemeId, hue = 0): ThemeSeed {
+  if (id === "hue") return { neutral: { hue, chroma: 0.012 }, accent: { hue, chroma: 0.15 }, code: { hue } };
+  return SEEDS[id];
+}
+
+export function themeFor(id: ThemeId, scheme: Scheme, hue = 0, contrast: ContrastLevel = "normal"): TerminalTheme {
+  return { ...buildPalette({ seed: seedFor(id, hue), scheme, contrast }), label: THEMES[id].label };
 }
 
 const SANS = `"Google Sans Flex Variable", system-ui, sans-serif`;
@@ -134,7 +136,7 @@ export function hierarchyVars(theme: TerminalTheme): Record<string, string> {
 
 export interface ThemeSettings {
   theme: ThemeId;
-  /** Light/dark for themes that follow it. */
+  /** Light, dark, or as the system is. Every theme has both. */
   scheme: "system" | Scheme;
   /** The Signature colour's hue (theme "hue" only). */
   hue: number;
@@ -143,10 +145,8 @@ export interface ThemeSettings {
 /** New devices start in colour: Signature in blue, light or dark like the system. */
 export const DEFAULT_THEME: ThemeSettings = { theme: "hue", scheme: "system", hue: 240 };
 
-/** The light/dark a theme ends up in: fixed by Graphite, Phosphor and Paper, else the setting or the system's. */
+/** The light/dark the app ends up in: the setting, or the system's. */
 export function resolveScheme(settings: ThemeSettings, systemDark: boolean): Scheme {
-  const fixed = THEMES[settings.theme].scheme;
-  if (fixed) return fixed;
   if (settings.scheme !== "system") return settings.scheme;
   return systemDark ? "dark" : "light";
 }
@@ -158,8 +158,8 @@ export function themeVariables(
 ): Record<string, string> {
   const scheme = resolveScheme(settings, env.systemDark);
   const tokens = skinTokens("signature", { scheme, hue: settings.hue, contrastMore: env.contrastMore, pointer: env.pointer });
-  const theme = themeFor(settings.theme, scheme, settings.hue);
-  return { ...cssVariables(terminalTokens(tokens, theme)), ...hierarchyVars(theme), ...codeVariables(codeColors(settings.theme, scheme, settings.hue)) };
+  const theme = themeFor(settings.theme, scheme, settings.hue, env.contrastMore ? "more" : "normal");
+  return { ...cssVariables(terminalTokens(tokens, theme)), ...hierarchyVars(theme), ...codeVariables(theme.code) };
 }
 
 const KEY = "pd-theme";
@@ -170,8 +170,6 @@ export function loadThemeSettings(storage: Pick<Storage, "getItem"> = localStora
     const raw: unknown = JSON.parse(storage.getItem(KEY) ?? "null");
     if (!raw || typeof raw !== "object") return { ...DEFAULT_THEME };
     const v = raw as Record<string, unknown>;
-    // Amber was retired: it lives on as Signature colour in amber, dark.
-    if (v.theme === "amber") return { theme: "hue", scheme: "dark", hue: 60 };
     const theme = typeof v.theme === "string" && v.theme in THEMES ? (v.theme as ThemeId) : DEFAULT_THEME.theme;
     const scheme = v.scheme === "light" || v.scheme === "dark" || v.scheme === "system" ? v.scheme : DEFAULT_THEME.scheme;
     const hue = typeof v.hue === "number" && Number.isFinite(v.hue) ? ((Math.round(v.hue) % 360) + 360) % 360 : DEFAULT_THEME.hue;
