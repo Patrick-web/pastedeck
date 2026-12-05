@@ -81,8 +81,14 @@ export default defineComponent({
   cursor: pointer;
   min-height: var(--pd-size-target, 44px);
 }
-.interactive .p-row:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.interactive .p-row:active {
   background: var(--pd-color-surface-sunken);
+}
+@media (hover: hover) and (pointer: fine) {
+  .interactive .p-row:hover {
+    background: var(--pd-color-surface-sunken);
+  }
 }
 .interactive .p-row:focus-visible {
   outline: 2px solid var(--pd-color-focus, var(--pd-color-accent));

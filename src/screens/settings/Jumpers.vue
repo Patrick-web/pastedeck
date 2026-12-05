@@ -106,8 +106,14 @@ export default defineComponent({
   min-width: 52px;
   padding: 6px 4px;
 }
-.jp:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.jp:active {
   background: var(--pd-color-surface-sunken);
+}
+@media (hover: hover) and (pointer: fine) {
+  .jp:hover {
+    background: var(--pd-color-surface-sunken);
+  }
 }
 .jp[aria-checked="true"] {
   color: var(--pd-color-text);

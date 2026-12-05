@@ -734,8 +734,14 @@ export default defineComponent({
   text-decoration: none;
   cursor: pointer;
 }
-.btn:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.btn:active {
   border-color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    border-color: var(--pd-color-text);
+  }
 }
 .btn.icon {
   padding: 0 10px;

@@ -787,6 +787,12 @@ h1 {
   padding: 10px;
   font: 12px/1.4 ui-monospace, "SF Mono", monospace;
 }
+/* iOS zooms into any field under 16 px when it is focused */
+@media (pointer: coarse) {
+  .link-field {
+    font-size: 16px;
+  }
+}
 .warn-line {
   display: flex;
   gap: 8px;

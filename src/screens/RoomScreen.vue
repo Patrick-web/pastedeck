@@ -865,13 +865,23 @@ export default defineComponent({
   text-align: left;
   cursor: pointer;
 }
-.menu-item:hover,
 .menu-item:focus-visible {
   background: var(--pd-color-surface-sunken);
 }
-.icon-btn:hover {
-  outline: 1px solid var(--pd-color-border);
-  outline-offset: -1px;
+/* Pressed: the same feedback for a finger, the moment it lands */
+.menu-item:active {
+  background: var(--pd-color-surface-sunken);
+}
+@media (hover: hover) and (pointer: fine) {
+  .menu-item:hover {
+    background: var(--pd-color-surface-sunken);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover {
+    outline: 1px solid var(--pd-color-border);
+    outline-offset: -1px;
+  }
 }
 
 /* ---------- Feed first ---------- */
@@ -913,9 +923,16 @@ export default defineComponent({
   text-align: left;
   cursor: pointer;
 }
-.foot-btn:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.foot-btn:active {
   color: var(--pd-color-text);
   border-color: var(--pd-color-border);
+}
+@media (hover: hover) and (pointer: fine) {
+  .foot-btn:hover {
+    color: var(--pd-color-text);
+    border-color: var(--pd-color-border);
+  }
 }
 .feed-main {
   flex: 1;
@@ -1150,7 +1167,9 @@ export default defineComponent({
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 64px 16px 16px;
+  /* Clear of the bar, the notch and the home indicator */
+  padding: calc(64px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
 }
 .viewer img {
   max-width: 100%;
@@ -1198,8 +1217,14 @@ export default defineComponent({
 .words {
   text-transform: capitalize;
 }
-.auto:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.auto:active {
   border-color: var(--pd-color-text-secondary);
+}
+@media (hover: hover) and (pointer: fine) {
+  .auto:hover {
+    border-color: var(--pd-color-text-secondary);
+  }
 }
 /* What Auto-allow does: shown on hover or keyboard focus */
 .auto-tip {
@@ -1218,8 +1243,12 @@ export default defineComponent({
   line-height: 18px;
   visibility: hidden;
 }
-.auto:hover .auto-tip,
 .auto:focus-within .auto-tip {
   visibility: visible;
+}
+@media (hover: hover) and (pointer: fine) {
+  .auto:hover .auto-tip {
+    visibility: visible;
+  }
 }
 </style>

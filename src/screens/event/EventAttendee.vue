@@ -418,9 +418,16 @@ h1 {
   text-decoration: none;
   cursor: pointer;
 }
-.menu a:hover,
-.menu button:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.menu a:active,
+.menu button:active {
   background: var(--pd-color-surface-sunken);
+}
+@media (hover: hover) and (pointer: fine) {
+  .menu a:hover,
+  .menu button:hover {
+    background: var(--pd-color-surface-sunken);
+  }
 }
 .feed-col {
   flex: 1;

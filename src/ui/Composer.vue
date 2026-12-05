@@ -500,13 +500,24 @@ export default defineComponent({
   cursor: pointer;
   visibility: hidden;
 }
-.pkg:hover .pkg-x,
 .pkg:focus-within .pkg-x {
   visibility: visible;
 }
-.pkg-x:hover {
+@media (hover: hover) and (pointer: fine) {
+  .pkg:hover .pkg-x {
+    visibility: visible;
+  }
+}
+/* Pressed: the same feedback for a finger, the moment it lands */
+.pkg-x:active {
   background: var(--pd-color-danger);
   color: var(--pd-color-bg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pkg-x:hover {
+    background: var(--pd-color-danger);
+    color: var(--pd-color-bg);
+  }
 }
 .pkg-x:focus-visible {
   outline: 2px solid var(--pd-color-text);
@@ -564,8 +575,14 @@ export default defineComponent({
   background: transparent;
   color: var(--pd-color-text);
 }
-.square:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.square:active {
   background: var(--pd-color-surface-sunken);
+}
+@media (hover: hover) and (pointer: fine) {
+  .square:hover {
+    background: var(--pd-color-surface-sunken);
+  }
 }
 /* Send is the primary key: inverse, with the shortcut it answers to. */
 .send {

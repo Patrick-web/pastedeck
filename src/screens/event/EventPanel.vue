@@ -135,9 +135,16 @@ kbd {
   font-weight: 600;
   cursor: pointer;
 }
-.manage-btn:hover,
-.settings-btn:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.manage-btn:active,
+.settings-btn:active {
   color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .manage-btn:hover,
+  .settings-btn:hover {
+    color: var(--pd-color-text);
+  }
 }
 .settings-btn {
   margin-top: auto;
