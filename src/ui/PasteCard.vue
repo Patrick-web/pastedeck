@@ -614,23 +614,22 @@ export default defineComponent({
   color: var(--pd-color-text);
   text-decoration: underline;
 }
-.images {
-  max-width: 560px;
-}
+/* The image spans the card at its own shape, up to a height that keeps the feed moving; past
+   that it's cropped to fill (centred). View shows all of it. */
 .thumb {
   display: block;
   width: 100%;
-  max-height: 280px;
   padding: 0;
   border: 1px solid var(--pd-color-border);
   background: var(--pd-color-surface-sunken);
   cursor: zoom-in;
 }
 .thumb img {
-  width: 100%;
-  max-height: 278px;
-  object-fit: contain;
   display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(420px, 55vh);
+  object-fit: cover;
 }
 .file {
   display: flex;
