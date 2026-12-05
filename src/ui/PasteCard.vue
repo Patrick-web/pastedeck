@@ -4,6 +4,7 @@
     <header v-if="!grouped && !hideSender" class="head">
       <span class="who" :style="mine ? undefined : { '--who': deviceColourVar(entry.from) }" data-test="sender">{{ mine ? "You" : entry.fromName || "A device that left" }}</span>
       <span v-if="mine && toLabel" class="to">→ {{ toLabel }}</span>
+      <time class="when pd-num" :datetime="isoTime" data-test="time">{{ timeLabel }}</time>
     </header>
 
     <div class="body">
@@ -112,7 +113,7 @@ import { defineComponent, h, type PropType } from "vue";
 import PIcon from "./PIcon.vue";
 import { renderMarkdown } from "./markdown";
 import { textLook } from "./textKind";
-import { canResend, createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, type DeliveryLed, type DeliverySummary } from "./delivery";
+import { canResend, createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, relativeTime, type DeliveryLed, type DeliverySummary } from "./delivery";
 import { readout, type CardKind } from "./card/marks";
 import type { ListedFilePaste } from "../pastes/types";
 import type { TimelineEntry } from "../timeline/types";
@@ -146,6 +147,8 @@ export default defineComponent({
     entry: { type: Object as PropType<TimelineEntry>, required: true },
     /** Device names by id, for who your paste went to. */
     names: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
+    /** The time now (ms), ticked by the screen, for "now", "5 min" or the time of day. */
+    now: { type: Number, default: () => Date.now() },
     grouped: { type: Boolean, default: false },
     /** Every post on the screen is from the same sender (the host's own event): no header. */
     hideSender: { type: Boolean, default: false },
@@ -194,8 +197,14 @@ export default defineComponent({
       if (p.paste_type === "text") return textLook(p.text_content);
       return p.paste_type;
     },
+    timeLabel(): string {
+      return relativeTime(this.entry.at, this.now);
+    },
+    isoTime(): string {
+      return new Date(this.entry.at).toISOString();
+    },
     toLabel(): string {
-      if (this.entry.to === "everyone") return "Everyone";
+      if (this.entry.to === "everyone") return "";
       return this.names[this.entry.to] ?? "A device that left";
     },
     spacedCode(): string {
@@ -325,6 +334,13 @@ export default defineComponent({
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* When: pushed to the right, across from the sender */
+.when {
+  margin-left: auto;
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .body {
   position: relative;

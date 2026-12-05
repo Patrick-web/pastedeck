@@ -869,7 +869,7 @@ h1 {
   max-height: 88%;
   overflow-y: auto;
   padding: 0 var(--pd-size-margin, 16px) calc(20px + env(safe-area-inset-bottom));
-  background: var(--pd-color-surface-overlay);
+  background-color: var(--pd-color-surface-overlay);
   border-top: 1px solid var(--pd-color-border-strong);
 }
 .sheet-head {
@@ -891,7 +891,7 @@ h1 {
   position: relative;
   width: min(420px, 100%);
   padding: 20px;
-  background: var(--pd-color-surface-overlay);
+  background-color: var(--pd-color-surface-overlay);
   border: 1px solid var(--pd-color-border-strong);
   display: flex;
   flex-direction: column;

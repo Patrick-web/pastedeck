@@ -56,7 +56,7 @@
             <div ref="list" class="list" @scroll="onScroll">
               <p v-if="!count && !timeline.arrivals.length" class="item empty" data-test="empty-timeline">Paste or type below to send it to your other devices.</p>
               <div v-for="(e, i) in oldestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
-                <PasteCard :entry="e" :names="names" :grouped="isGrouped(oldestFirst, i)" :number="i + 1" :devices="Object.keys(names)" quiet-sent
+                <PasteCard :entry="e" :names="names" :grouped="isGrouped(oldestFirst, i)" :now="now" :number="i + 1" :devices="Object.keys(names)" quiet-sent
                   @open="viewing = $event" @retry="retry" />
               </div>
               <div v-for="a in timeline.arrivals" :key="`a-${a.id}`" class="item">
@@ -114,7 +114,7 @@
           <button ref="boardClose" type="button" class="icon-btn" aria-label="Close" data-test="board-close" @click="closeBoard"><PIcon name="x" :size="20" /></button>
         </header>
         <div class="board-box" :style="{ width: `${boardBox.w}px`, height: `${boardBox.h}px` }">
-          <RoomStage :devices="devices" :self-name="deviceName" :code="code" :recipient="recipient" :items="timeline.items"
+          <RoomStage :devices="devices" :self-name="deviceName" :self-kind="selfKind" :code="code" :recipient="recipient" :items="timeline.items"
             :arrivals="timeline.arrivals" :width="boardBox.w" :height="boardBox.h" :dense="!expanded" :offline="offline"
             @pick="pick" @focus="fromBoard" />
         </div>
@@ -173,6 +173,8 @@ import type { Shared } from "../pwa/share";
 import { pad } from "../ui/board/readout";
 import { relativeTime } from "../ui/delivery";
 import { devicesOf, statusLine, type StageDevice } from "./room/roomModel";
+import { guessDeviceKind } from "../room/device";
+import type { DeviceKind } from "../../shared/signaling";
 import type { ListedFilePaste, ListedPaste, Paste, SendResult } from "../pastes/types";
 import type { RoomSession } from "../room/session";
 import type { Timeline } from "../timeline/timeline";
@@ -261,8 +263,12 @@ export default defineComponent({
     pairing(): boolean {
       return this.alone && !this.count && !this.timeline.arrivals.length;
     },
-    stripProps(): { devices: StageDevice[]; selfName: string; recipient: string; items: TimelineEntry[]; arrivals: Arrival[]; offline: boolean } {
-      return { devices: this.devices, selfName: this.deviceName, recipient: this.recipient, items: this.timeline.items, arrivals: this.timeline.arrivals, offline: this.offline };
+    /** What kind of device this is, guessed from the browser as the room is told. */
+    selfKind(): DeviceKind {
+      return guessDeviceKind(globalThis.navigator?.userAgent ?? "");
+    },
+    stripProps(): { devices: StageDevice[]; selfName: string; selfKind: DeviceKind; recipient: string; items: TimelineEntry[]; arrivals: Arrival[]; offline: boolean } {
+      return { devices: this.devices, selfName: this.deviceName, selfKind: this.selfKind, recipient: this.recipient, items: this.timeline.items, arrivals: this.timeline.arrivals, offline: this.offline };
     },
     /** The header LED: the room's connection, then how the devices are linked. */
     led(): LedState {
@@ -856,7 +862,7 @@ export default defineComponent({
   position: relative;
   max-width: 420px;
   width: 100%;
-  background: var(--pd-color-surface-overlay);
+  background-color: var(--pd-color-surface-overlay);
   border: 1px solid var(--pd-color-border-strong);
 }
 .install-dialog {
@@ -892,7 +898,7 @@ export default defineComponent({
   position: relative;
   display: flex;
   flex-direction: column;
-  background: var(--pd-color-bg);
+  background-color: var(--pd-color-bg);
   border: 1px solid var(--pd-color-border-strong);
   animation: drop-in var(--pd-motion-medium, 200ms) var(--pd-motion-ease-enter, ease-out);
 }

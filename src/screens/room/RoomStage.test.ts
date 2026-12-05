@@ -4,8 +4,8 @@ import RoomStage from "./RoomStage.vue";
 import type { StageDevice } from "./roomModel";
 import type { TimelineEntry } from "../../timeline/types";
 
-const phone: StageDevice = { id: "a", name: "Phone", link: "direct" };
-const mac: StageDevice = { id: "b", name: "Mac", link: "relayed" };
+const phone: StageDevice = { id: "a", name: "Phone", link: "direct", kind: "phone" };
+const mac: StageDevice = { id: "b", name: "Mac", link: "relayed", kind: "computer" };
 const tablet: StageDevice = { id: "c", name: "Tablet", link: "connecting" };
 
 function stage(props: Record<string, unknown> = {}) {
@@ -32,6 +32,13 @@ describe("RoomStage", () => {
 		expect(words[2]).toContain("CONNECTING");
 		expect(wrapper.findAll("[data-test=via]")).toHaveLength(1);
 		expect(wrapper.find(".rats").exists()).toBe(true);
+	});
+
+	it("shows each device's type as an icon, and no arrow while sending to everyone", () => {
+		const wrapper = stage({ selfKind: "phone" });
+		expect(wrapper.findAll("[data-test=peer] [data-test=kind]").map((k) => k.attributes("data-kind"))).toEqual(["phone", "laptop", "laptop"]);
+		expect(wrapper.find("[data-test=everyone] [data-test=kind]").attributes("data-kind")).toBe("phone");
+		expect(wrapper.find("[data-test=everyone]").text()).not.toContain("→");
 	});
 
 	it("picks one device, and Everyone again when it is tapped twice", async () => {
