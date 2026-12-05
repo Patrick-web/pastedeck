@@ -7,6 +7,7 @@ import "./design/base.css";
 import "./design/board.css";
 import "./design/controls.css";
 import "./design/cuts.css";
+import "./design/motion.css";
 import { applyTheme } from "./design/applyTheme";
 import { highlightjs } from "./code/highlight";
 import { appInstaller } from "./pwa/installer";

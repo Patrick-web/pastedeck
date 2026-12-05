@@ -2,7 +2,7 @@
   <div class="app">
     <RoomPicker v-if="!roomCode && !event && !openingEvent" :host-error="hostError" :hosting="hosting" :last-room="lastRoom"
       :start-with="launchStart" :note="shareNote" @join="joinRoom" @nearby="openNearby"
-      @host-event="hostEvent" @join-event="joinEvent" @settings="showSettings = true" />
+      @host-event="hostEvent" @join-event="joinEvent" @open-link="openLink" @settings="showSettings = true" />
     <EventScreen v-else-if="event" :link="event.link" :session="event.session" :timeline="timeline" :origin="origin"
       :report-email="reportEmail" @leave="leaveRoom" @settings="showSettings = true" />
     <RoomScreen v-else-if="session && roomCode" :code="roomCode" :nearby="nearby" :session="session" :timeline="timeline"
@@ -129,6 +129,11 @@ export default defineComponent({
     /** Open an event by its name, as an attendee. */
     joinEvent(name: string) {
       history.pushState(null, "", `${location.pathname}${location.search}#e=${encodeURIComponent(name)}`);
+      this.openRoomFromLink();
+    },
+    /** Open a scanned Paste Deck link's #fragment (RoomPicker has checked it is a room, an event or Nearby). */
+    openLink(hash: string) {
+      history.pushState(null, "", `${location.pathname}${location.search}${hash}`);
       this.openRoomFromLink();
     },
     leaveRoom() {

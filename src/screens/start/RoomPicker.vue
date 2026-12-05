@@ -62,7 +62,13 @@
           <form class="stack" data-test="join-form" @submit.prevent="join">
             <WordInput v-model="typed" data-test="room-code-input" label="Already have a room name?" placeholder="Room name"
               :invalid="!!error" @submit="join" />
-            <button type="submit" class="btn" :class="{ primary: typed.length }" data-test="join">Join</button>
+            <div class="row">
+              <button type="submit" class="btn grow" :class="{ primary: typed.length }" data-test="join">Join</button>
+            <button v-if="scannable" type="button" class="btn" ref="scan" data-test="scan" aria-label="Scan a QR code" title="Scan a QR code"
+              @click="scanning = true">
+              <PIcon name="camera" :size="18" />
+            </button>
+            </div>
             <p v-if="error" id="room-code-error" data-test="room-code-error" role="alert" class="error">{{ error }}</p>
           </form>
         </template>
@@ -72,7 +78,13 @@
           <form class="stack" data-test="join-event-form" @submit.prevent="joinEvent">
             <WordInput v-model="eventWords" data-test="event-name-input" label="Have an event name?" placeholder="Event name"
               :invalid="!!eventError" @submit="joinEvent" />
-            <button type="submit" class="btn" :class="{ primary: eventWords.length }" data-test="join-event">Join</button>
+            <div class="row">
+              <button type="submit" class="btn grow" :class="{ primary: eventWords.length }" data-test="join-event">Join</button>
+            <button v-if="scannable" type="button" class="btn" ref="scan" data-test="scan" aria-label="Scan a QR code" title="Scan a QR code"
+              @click="scanning = true">
+              <PIcon name="camera" :size="18" />
+            </button>
+            </div>
             <p v-if="eventError" data-test="event-name-error" role="alert" class="error">{{ eventError }}</p>
           </form>
           <button type="button" class="btn" data-test="host-event" :disabled="hosting" @click="startNaming('event')">
@@ -86,11 +98,12 @@
         </a>
       </section>
     </div>
+    <QrScanner v-if="scanning" @found="onScan" @close="closeScanner" />
   </main>
 </template>
 
 <script lang="ts">
-import { defineComponent, type PropType } from "vue";
+import { defineAsyncComponent, defineComponent, type PropType } from "vue";
 import { newRoomCode } from "../../../shared/roomCode";
 import { normalizePhrase, phraseWords } from "../../../shared/phrase";
 import { guessDeviceKind } from "../../room/device";
@@ -98,6 +111,7 @@ import PIcon from "../../ui/PIcon.vue";
 import WordInput from "../../ui/WordInput.vue";
 import type { IconName } from "../../ui/icons";
 import { deviceIcon } from "../room/roomModel";
+import { canScan } from "../../scan/camera";
 import StartLanes, { SIG, type Way } from "./StartLanes.vue";
 
 /** Something a phone opens its keyboard for. */
@@ -113,7 +127,8 @@ const TITLE: Record<Way, string> = { nearby: "Nearby", room: "Room", event: "Eve
 const ICON: Record<Way, IconName> = { nearby: "wifi", room: "lock", event: "users" };
 
 export default defineComponent({
-  components: { PIcon, StartLanes, WordInput },
+  // The scanner (and the QR reader it loads) downloads the first time Scan is tapped.
+  components: { PIcon, StartLanes, WordInput, QrScanner: defineAsyncComponent(() => import("../../ui/QrScanner.vue")) },
   props: {
     /** Why the last attempt to host an event failed, if it did. */
     hostError: { type: String, default: "" },
@@ -136,6 +151,8 @@ export default defineComponent({
     settings: () => true,
     /** Show the devices on this network. */
     nearby: () => true,
+    /** Open a scanned Paste Deck link: its #fragment (a room, an event or Nearby), already checked. */
+    openLink: (hash: string) => hash.startsWith("#"),
   },
   setup: () => ({ SIG, TITLE, ICON }),
   data() {
@@ -158,6 +175,10 @@ export default defineComponent({
       typing: false,
       /** The view's height with no keyboard up. */
       fullHeight: 0,
+      /** This device can scan QR codes (a touch screen with a camera). */
+      scannable: canScan(),
+      /** The QR scanner is open. */
+      scanning: false,
     };
   },
   computed: {
@@ -178,6 +199,14 @@ export default defineComponent({
     (window.visualViewport ?? window).removeEventListener("resize", this.onResize);
   },
   methods: {
+    closeScanner() {
+      this.scanning = false;
+      void this.$nextTick(() => (this.$refs.scan as HTMLButtonElement | undefined)?.focus());
+    },
+    onScan(hash: string) {
+      this.scanning = false;
+      this.$emit("openLink", hash);
+    },
     onFocusIn(event: FocusEvent) {
       this.typing = isTextBox(event.target);
       if (this.typing) this.fullHeight = Math.max(this.fullHeight, viewHeight());

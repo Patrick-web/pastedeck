@@ -1,0 +1,46 @@
+/*
+ * Entrances for overlays, shared so every sheet, dialog and menu moves alike. Exits are
+ * instant: the overlay is gone the moment it is dismissed. Durations and curves come from
+ * the motion tokens (tokens.ts); base.css shortens them all under reduced motion.
+ *
+ *   pd-rise  bottom sheets on phones: up from the bottom edge.
+ *   pd-drop  centred dialogs and wide sheets: settle down a few pixels.
+ *   pd-lift  an inline notice that joins the layout (the install nudge).
+ *   pd-pop   menus: a stepped fade, like the board's signals; no movement.
+ */
+.pd-rise {
+  animation: pd-rise var(--pd-motion-medium, 200ms) var(--pd-motion-ease-enter, ease-out);
+}
+.pd-drop {
+  animation: pd-drop var(--pd-motion-medium, 200ms) var(--pd-motion-ease-enter, ease-out);
+}
+.pd-lift {
+  animation: pd-lift var(--pd-motion-medium, 200ms) var(--pd-motion-ease-enter, ease-out);
+}
+.pd-pop {
+  animation: pd-pop 120ms steps(2, end);
+}
+
+@keyframes pd-rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@keyframes pd-drop {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+@keyframes pd-lift {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+@keyframes pd-pop {
+  from {
+    opacity: 0;
+  }
+}

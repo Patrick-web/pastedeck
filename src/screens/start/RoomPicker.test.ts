@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { isRoomCode } from "../../../shared/roomCode";
 import RoomPicker from "./RoomPicker.vue";
+
+const device = vi.hoisted(() => ({ canScan: false }));
+vi.mock("../../scan/camera", () => ({ canScan: () => device.canScan }));
+afterEach(() => (device.canScan = false));
 
 /** Type into a WordInput's box, as a keyboard would. */
 async function type(wrapper: ReturnType<typeof mount>, scope: string, text: string) {
@@ -308,5 +312,60 @@ describe("RoomPicker: opened from a shortcut or a share", () => {
 	it("says where something shared will go", () => {
 		const wrapper = mount(RoomPicker, { props: { note: "Pick a room to send what you shared." } });
 		expect(wrapper.find("[data-test=start-note]").text()).toBe("Pick a room to send what you shared.");
+	});
+});
+
+describe("RoomPicker: scanning a QR code", () => {
+	const scanner = { template: "<div data-test=qr-scanner />", emits: ["found", "close"] };
+	const scanOn = (way: "room" | "event") => {
+		const wrapper = mount(RoomPicker, { global: { stubs: { QrScanner: scanner } } });
+		return wrapper.find(`[data-test=way-${way}]`).trigger("click").then(() => wrapper);
+	};
+
+	it("offers a Scan key beside Join on the Room and Events tabs, on devices that can scan", async () => {
+		device.canScan = true;
+		for (const way of ["room", "event"] as const) {
+			const wrapper = await scanOn(way);
+			const scan = wrapper.find("[data-test=scan]");
+			expect(scan.attributes("aria-label")).toBe("Scan a QR code");
+			expect(scan.element.closest(".row")?.querySelector(way === "room" ? "[data-test=join]" : "[data-test=join-event]")).not.toBeNull();
+		}
+	});
+
+	it("has no Scan key on laptops or where the camera can't be used", async () => {
+		expect((await scanOn("room")).find("[data-test=scan]").exists()).toBe(false);
+		expect((await scanOn("event")).find("[data-test=scan]").exists()).toBe(false);
+	});
+
+	it("opens the scanner, and opens what it scanned", async () => {
+		device.canScan = true;
+		const wrapper = await scanOn("room");
+		expect(wrapper.find("[data-test=qr-scanner]").exists()).toBe(false);
+		await wrapper.find("[data-test=scan]").trigger("click");
+		await wrapper.findComponent(scanner).vm.$emit("found", "#e=gdg-ke");
+		expect(wrapper.emitted("openLink")).toEqual([["#e=gdg-ke"]]);
+		await flushPromises();
+		expect(wrapper.find("[data-test=qr-scanner]").exists()).toBe(false);
+	});
+
+	it("closes the scanner without opening anything", async () => {
+		device.canScan = true;
+		const wrapper = await scanOn("event");
+		await wrapper.find("[data-test=scan]").trigger("click");
+		await wrapper.findComponent(scanner).vm.$emit("close");
+		await flushPromises();
+		expect(wrapper.find("[data-test=qr-scanner]").exists()).toBe(false);
+		expect(wrapper.emitted("openLink")).toBeUndefined();
+	});
+
+	it("puts focus back on the Scan key when the scanner closes", async () => {
+		device.canScan = true;
+		const wrapper = mount(RoomPicker, { attachTo: document.body, global: { stubs: { QrScanner: scanner } } });
+		await wrapper.find("[data-test=way-room]").trigger("click");
+		await wrapper.find("[data-test=scan]").trigger("click");
+		await wrapper.findComponent(scanner).vm.$emit("close");
+		await flushPromises();
+		expect(document.activeElement).toBe(wrapper.find("[data-test=scan]").element);
+		wrapper.unmount();
 	});
 });

@@ -17,6 +17,7 @@
 		"cf-types": "wrangler types worker/worker-configuration.d.ts"
 	},
 	"dependencies": {
+		"jsqr": "^1.4.0",
 		"@fontsource-variable/google-sans-flex": "^5.3.2",
 		"@fontsource-variable/space-grotesk": "^5.3.0",
 		"@scure/bip39": "^2.4.0",
@@ -39,7 +40,6 @@
 		"eslint-plugin-vue": "^10.13.0",
 		"globals": "^17.15.0",
 		"jsdom": "^31.0.1",
-		"jsqr": "^1.4.0",
 		"typescript": "~6.0.3",
 		"typescript-eslint": "^8.74",
 		"vite": "^8.4.1",

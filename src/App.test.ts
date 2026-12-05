@@ -438,6 +438,17 @@ describe("App", () => {
 			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/n/${named.eventId}$`));
 		});
 
+		it("opens a scanned link, a room or an event, from the start screen", async () => {
+			const named = await namedEvent("gdg-ke-2027");
+			const wrapper = mountApp();
+
+			await wrapper.findComponent(RoomPicker).vm.$emit("openLink", "#e=gdg-ke-2027");
+			await vi.waitFor(() => expect(FakeWebSocket.all.length).toBe(1));
+
+			expect(location.hash).toBe("#e=gdg-ke-2027");
+			expect(lastSocket().url).toMatch(new RegExp(`/ws/event/n/${named.eventId}$`));
+		});
+
 		it("shows the start screen for a broken event link, not a room", async () => {
 			history.replaceState(null, "", "/#e=a/b");
 			const wrapper = mountApp();
