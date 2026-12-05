@@ -31,6 +31,7 @@ export const ICONS = {
 	wifiOff: "M4 20v-2M9 20v-6M14 20V10M19 20V5M3 3l18 18",
 	chevronDown: "M6 9l6 6 6-6",
 	users: "M2 21v-6h12v6M5 4h6v7H5zM16 4h5v7h-5M17 15h5v6",
+	wifi: "M2 10l4-4h12l4 4M6 14l3-3h6l3 3M11 18h2v2h-2z",
 	/** Leave: a door frame with an arrow going out of it. */
 	leave: "M10 3H4v18h6M14 7l5 5-5 5M19 12H9",
 	/** Safari's Share button: a box with an arrow out of it. */

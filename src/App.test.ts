@@ -60,6 +60,7 @@ const roomSocket = () => vi.waitFor(lastSocket);
 
 /** Type a room's name under Join a room and press Enter. */
 async function joinByName(wrapper: ReturnType<typeof mountApp>, name: string) {
+	await wrapper.find("[data-test=way-room]").trigger("click");
 	const input = wrapper.find<HTMLInputElement>("[data-test=room-code-input] [data-test=word-draft]");
 	input.element.value = name;
 	await input.trigger("input");
@@ -83,7 +84,7 @@ describe("App", () => {
 	it("asks to create or join a room when the link has no room", () => {
 		const wrapper = mountApp();
 
-		expect(wrapper.find("[data-test=create-room]").exists()).toBe(true);
+		expect(wrapper.find("[data-test=start-header]").exists()).toBe(true);
 		expect(FakeWebSocket.all).toEqual([]);
 	});
 
@@ -267,7 +268,7 @@ describe("App", () => {
 		await wrapper.find("[data-test=leave-room]").trigger("click");
 
 		expect(location.hash).toBe("");
-		expect(wrapper.find("[data-test=create-room]").exists()).toBe(true);
+		expect(wrapper.find("[data-test=start-header]").exists()).toBe(true);
 	});
 
 	describe("Nearby", () => {
@@ -330,7 +331,7 @@ describe("App", () => {
 
 			await wrapper.find("[data-test=leave-room]").trigger("click");
 			expect(location.hash).toBe("");
-			expect(wrapper.find("[data-test=create-room]").exists()).toBe(true);
+			expect(wrapper.find("[data-test=start-header]").exists()).toBe(true);
 		});
 	});
 
@@ -350,6 +351,7 @@ describe("App", () => {
 
 		/** Host an event from the start screen, with these words (or the random ones it offers). */
 		async function hostNamed(wrapper: ReturnType<typeof mountApp>, words?: string[]) {
+			await wrapper.find("[data-test=way-event]").trigger("click");
 			await wrapper.find("[data-test=host-event]").trigger("click");
 			if (words) await wrapper.findComponent(WordInput).vm.$emit("update:modelValue", words);
 			await wrapper.find("[data-test=new-name-form]").trigger("submit");
@@ -439,7 +441,7 @@ describe("App", () => {
 		it("shows the start screen for a broken event link, not a room", async () => {
 			history.replaceState(null, "", "/#e=a/b");
 			const wrapper = mountApp();
-			await vi.waitFor(() => expect(wrapper.find("[data-test=create-room]").exists()).toBe(true));
+			await vi.waitFor(() => expect(wrapper.find("[data-test=start-header]").exists()).toBe(true));
 
 			expect(FakeWebSocket.all).toEqual([]);
 		});
@@ -584,7 +586,7 @@ describe("App", () => {
 			await wrapper.find("[data-test=leave-event]").trigger("click");
 
 			expect(location.hash).toBe("");
-			expect(wrapper.find("[data-test=create-room]").exists()).toBe(true);
+			expect(wrapper.find("[data-test=start-header]").exists()).toBe(true);
 		});
 	});
 });
