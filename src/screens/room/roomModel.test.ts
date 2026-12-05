@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityOf, chipsFor, deliveryStatesOf, devicesOf, incomingFor, justLanded, litSteps, outgoingFor, statusLine, stepsAlong, terseWord, withGhosts } from "./roomModel";
+import { activityOf, chipsFor, deliveryStatesOf, devicesOf, incomingFor, justLanded, deviceIcon, litSteps, outgoingFor, statusLine, stepsAlong, terseWord, withGhosts } from "./roomModel";
 import type { ListedPaste } from "../../pastes/types";
 import type { Arrival, Delivery, TimelineEntry } from "../../timeline/types";
 
@@ -198,5 +198,18 @@ describe("deliveryStatesOf and justLanded", () => {
 		const arrived = deliveryStatesOf([own("p", { a: d("arrived", 100) })]);
 		expect(justLanded(arrived, sending)).toEqual(["p:a"]);
 		expect(justLanded(arrived, sent)).toEqual([]);
+	});
+});
+
+describe("deviceIcon", () => {
+	it("draws phones and tablets as themselves, and computers (or unknown devices) as a laptop", () => {
+		expect(deviceIcon("phone")).toBe("phone");
+		expect(deviceIcon("tablet")).toBe("tablet");
+		expect(deviceIcon("computer")).toBe("laptop");
+		expect(deviceIcon(undefined)).toBe("laptop");
+	});
+
+	it("keeps each peer's kind on its device", () => {
+		expect(devicesOf([{ id: "a", name: "Pixel", kind: "phone" }, { id: "b", name: "" }], ["a"], []).map((d) => d.kind)).toEqual(["phone", undefined]);
 	});
 });

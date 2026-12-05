@@ -11,7 +11,7 @@
 
     <!-- Empty room: the chip is alone; the pairing card sits in a silkscreen frame -->
     <div v-if="alone" class="alone">
-      <p class="you-chip"><span class="pin1" aria-hidden="true"></span>YOU · <b>{{ selfName }}</b></p>
+      <p class="you-chip"><PIcon class="kind" :name="deviceIcon(selfKind)" :size="14" />YOU · <b>{{ selfName }}</b></p>
       <div class="socket">
         <Pairing :code="code" small />
       </div>
@@ -51,16 +51,15 @@
         <button type="button" role="radio" class="chip" :class="{ on: everyone, pulse: pulsing }" :aria-checked="everyone" data-test="everyone"
           :aria-label="everyoneLabel"
           :style="box(chip.x, chip.y, chip.half * 2, chip.half * 2)" @click="pick('everyone')">
-          <span class="pin1" aria-hidden="true"></span>
-          <span class="chip-you">YOU</span>
-          <span class="chip-to">{{ everyone ? "→ ALL" : `→ ${short(recipientName, dense ? 6 : 9)}` }}</span>
+          <span class="chip-you"><PIcon class="kind" :name="deviceIcon(selfKind)" :size="dense ? 14 : 16" :data-kind="deviceIcon(selfKind)" data-test="kind" />YOU</span>
+          <span v-if="!everyone" class="chip-to">→ {{ short(recipientName, dense ? 6 : 9) }}</span>
         </button>
 
         <button v-for="s in seats" :key="s.id" type="button" role="radio" class="pkg" :data-test="s.gone ? 'peer-gone' : 'peer'" :title="s.device.name"
           :class="[`tone-${s.act.tone}`, { on: s.chosen, dim: s.dim, gone: s.gone, fresh: fresh[s.id], flash: flash[s.id], waiting: s.device.link === 'connecting', bad: s.device.link === 'cant-connect' }]"
           :aria-checked="s.chosen" :aria-label="s.act.aria" :aria-hidden="s.gone || undefined" :tabindex="s.gone ? -1 : undefined"
           :style="{ ...box(s.x, s.y, s.w, s.h), '--dev': deviceColourVar(s.id) }" @click="!s.gone && pick(s.id)">
-          <span class="pkg-name">{{ short(s.device.name, s.max) }}</span>
+          <span class="pkg-name"><PIcon class="kind" :name="deviceIcon(s.device.kind)" :size="13" :data-kind="deviceIcon(s.device.kind)" data-test="kind" />{{ short(s.device.name, s.max) }}</span>
           <span v-if="s.act.word" class="pkg-state pd-num">{{ s.act.word }}</span>
         </button>
       </div>
@@ -93,8 +92,9 @@ import Pairing from "../../ui/Pairing.vue";
 import type { IconName } from "../../ui/icons";
 import type { Arrival, DeliveryState, TimelineEntry } from "../../timeline/types";
 import { deviceColourVar } from "../../room/deviceColour";
+import type { DeviceKind } from "../../../shared/signaling";
 import {
-  activityOf, deliveryStatesOf, incomingFor, justLanded, litSteps, outgoingFor, pointAtDist, polyLength, shortName, subPath, svgPoints, withGhosts,
+  activityOf, deliveryStatesOf, deviceIcon, incomingFor, justLanded, litSteps, outgoingFor, pointAtDist, polyLength, shortName, subPath, svgPoints, withGhosts,
   type Activity, type Ghost, type MarkerState, type Member, type Outgoing, type Point, type StageDevice,
 } from "./roomModel";
 
@@ -157,6 +157,8 @@ export default defineComponent({
   props: {
     devices: { type: Array as PropType<StageDevice[]>, required: true },
     selfName: { type: String, required: true },
+    /** What kind of device this is, for the icon on the You chip. */
+    selfKind: { type: String as PropType<DeviceKind>, default: undefined },
     code: { type: String, required: true },
     recipient: { type: String, default: "everyone" },
     items: { type: Array as PropType<TimelineEntry[]>, required: true },
@@ -378,6 +380,7 @@ export default defineComponent({
   },
   methods: {
     deviceColourVar,
+    deviceIcon,
     onMotion(e: MediaQueryListEvent) {
       this.reduced = e.matches;
     },
@@ -663,9 +666,7 @@ button {
   pointer-events: none;
 }
 .chip,
-/* Each device's own colour along the top of its chip (deviceColour.ts) */
 .pkg {
-  box-shadow: inset 0 3px 0 var(--dev, transparent);
   position: absolute;
   left: 0;
   top: 0;
@@ -704,15 +705,18 @@ button {
     outline-offset: 4px;
   }
 }
-.pin1 {
-  position: absolute;
-  left: 5px;
-  top: 5px;
-  width: 6px;
-  height: 6px;
-  background: currentColor;
+/* The kind of device (phone, tablet, laptop), drawn in that device's own colour (deviceColour.ts) */
+.kind {
+  flex: none;
+  color: var(--dev, currentColor);
+}
+.on .kind {
+  color: currentColor;
 }
 .chip-you {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 800;
   font-size: 15px;
   letter-spacing: 0.1em;
@@ -844,7 +848,10 @@ button {
 .you-chip {
   position: relative;
   margin: 0;
-  padding: 6px 12px 6px 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
   border: 2px solid var(--pd-color-text);
   background: var(--pd-color-bg);
   font-size: 12px;
@@ -852,10 +859,6 @@ button {
 }
 .you-chip b {
   color: var(--pd-color-text);
-}
-.you-chip .pin1 {
-  left: 6px;
-  top: 6px;
 }
 .socket {
   position: relative;

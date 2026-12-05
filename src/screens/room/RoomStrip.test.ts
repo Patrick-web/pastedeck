@@ -5,8 +5,8 @@ import type { StageDevice } from "./roomModel";
 import type { TimelineEntry } from "../../timeline/types";
 import { deviceColourVar } from "../../room/deviceColour";
 
-const phone: StageDevice = { id: "a", name: "Phone", link: "direct" };
-const mac: StageDevice = { id: "b", name: "Mac", link: "relayed" };
+const phone: StageDevice = { id: "a", name: "Phone", link: "direct", kind: "phone" };
+const mac: StageDevice = { id: "b", name: "Mac", link: "relayed", kind: "computer" };
 const tablet: StageDevice = { id: "c", name: "Tablet", link: "connecting" };
 
 function strip(props: Record<string, unknown> = {}) {
@@ -36,17 +36,19 @@ describe.each(["row", "column"] as const)("RoomStrip (%s)", (orientation) => {
 		expect(wrapper.findAll("[data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac", "Tablet"]);
 	});
 
-	it("edges each device's chip in that device's colour", () => {
-		const wrapper = strip({ orientation });
+	it("shows each device's type as an icon in its colour, with no LED dot", () => {
+		const wrapper = strip({ orientation, selfKind: "tablet" });
 		const peers = wrapper.findAll("[data-test=peer]");
+		expect(peers.map((p) => p.find("[data-test=kind]").attributes("data-kind"))).toEqual(["phone", "laptop", "laptop"]);
+		expect(wrapper.find("[data-test=everyone] [data-test=kind]").attributes("data-kind")).toBe("tablet");
 		expect(peers[0]!.attributes("style")).toContain(`--dev: ${deviceColourVar("a")}`);
-		expect(peers[1]!.attributes("style")).toContain(`--dev: ${deviceColourVar("b")}`);
+		expect(wrapper.find(".led").exists()).toBe(false);
+		expect(wrapper.find(".pin1").exists()).toBe(false);
 	});
 
-	it("shows each link with an LED and a word", () => {
+	it("shows each link with a word", () => {
 		const wrapper = strip({ orientation });
 		const peers = wrapper.findAll("[data-test=peer]");
-		expect(peers.map((p) => p.find(".led").attributes("data-led"))).toEqual(["live", "relay", "connecting"]);
 		expect(peers[2]!.text()).toContain(orientation === "row" ? "JOINING" : "CONNECTING");
 		expect(wrapper.findAll(".via")).toHaveLength(1);
 		expect(wrapper.find(".rats").exists()).toBe(true);
@@ -54,6 +56,7 @@ describe.each(["row", "column"] as const)("RoomStrip (%s)", (orientation) => {
 
 	it("picks a device, and everyone when it is tapped again", async () => {
 		const wrapper = strip({ orientation });
+		expect(wrapper.find("[data-test=everyone]").text()).not.toContain("→");
 		await wrapper.findAll("[data-test=peer]")[1]!.trigger("click");
 		expect(wrapper.emitted("pick")).toEqual([["b"]]);
 

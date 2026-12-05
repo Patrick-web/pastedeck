@@ -1,37 +1,39 @@
 /*
- * Cut edges for modals, sheets and dialogs: evenly spaced slits of one depth cut into every
- * edge, like the edge of a circuit board. The pattern is centred on each edge, so both ends
- * match. The slits go through the border into the surface; behind them shows whatever is
- * under the modal (the scrim). Add `pd-cut` to the modal's outer box.
+ * Cut corners for modals, sheets and dialogs: the top-left and bottom-right corners are sliced
+ * off at 45°, like a chamfered board. The clip removes the corner; a 1px line along each cut,
+ * drawn as the box's own background image (so it stays put when the box scrolls), carries the
+ * border round it. Add `pd-cut` to the modal's outer box, and give the box a `background-color`
+ * (not the `background` shorthand, which would wipe the lines).
  */
 .pd-cut {
-  --cut-w: 6px;
-  --cut-depth: 10px;
-  --cut-pitch: 22px;
-  --slit-x: repeating-linear-gradient(90deg, #0000 0 calc(var(--cut-pitch) - var(--cut-w)), #000 0 var(--cut-pitch));
-  --slit-y: repeating-linear-gradient(180deg, #0000 0 calc(var(--cut-pitch) - var(--cut-w)), #000 0 var(--cut-pitch));
-  /* Each slit layer is inset by a margin so the corners stay whole, and centred so both ends match. */
-  --cut-margin: 24px;
-  mask:
-    linear-gradient(#000 0 0) 0 0 / 100% 100% no-repeat,
-    var(--slit-x) 50% 0 / calc(100% - 2 * var(--cut-margin)) var(--cut-depth) no-repeat,
-    var(--slit-x) 50% 100% / calc(100% - 2 * var(--cut-margin)) var(--cut-depth) no-repeat,
-    var(--slit-y) 0 50% / var(--cut-depth) calc(100% - 2 * var(--cut-margin)) no-repeat,
-    var(--slit-y) 100% 50% / var(--cut-depth) calc(100% - 2 * var(--cut-margin)) no-repeat;
-  mask-composite: subtract, add, add, add, add;
+  --cut: 20px;
+  --cut-line: var(--pd-color-border-strong);
+  /* The diagonal of a corner square, drawn as a 1px line. */
+  --cut-diagonal: linear-gradient(to bottom right, #0000 calc(50% - 0.5px), var(--cut-line) calc(50% - 0.5px) calc(50% + 0.5px), #0000 calc(50% + 0.5px));
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  background-image: var(--cut-diagonal), var(--cut-diagonal);
+  background-position: top left, bottom right;
+  background-size: var(--cut) var(--cut);
+  background-repeat: no-repeat;
+  background-origin: border-box;
 }
 
-/* Sheets pinned to the bottom of a phone screen have no bottom edge to cut. */
+/* Sheets pinned to the bottom of a phone screen have no bottom edge: only the top-left corner is cut. */
 .pd-cut.pd-cut-open-bottom {
-  mask:
-    linear-gradient(#000 0 0) 0 0 / 100% 100% no-repeat,
-    var(--slit-x) 50% 0 / calc(100% - 2 * var(--cut-margin)) var(--cut-depth) no-repeat,
-    var(--slit-y) 0 50% / var(--cut-depth) calc(100% - 2 * var(--cut-margin)) no-repeat,
-    var(--slit-y) 100% 50% / var(--cut-depth) calc(100% - 2 * var(--cut-margin)) no-repeat;
-  mask-composite: subtract, add, add, add;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut));
+  background-image: var(--cut-diagonal);
 }
 
-/* The backdrop behind every modal is blurred, so what shows through the cuts reads as depth. */
+/* Mounting holes (MountHoles.vue) keep only the two whole corners. */
+.pd-cut .holes .tl,
+.pd-cut .holes .br {
+  display: none;
+}
+.pd-cut.pd-cut-open-bottom .holes .br {
+  display: block;
+}
+
+/* The backdrop behind every modal is blurred. */
 .scrim,
 .confirm-scrim,
 .board-scrim {

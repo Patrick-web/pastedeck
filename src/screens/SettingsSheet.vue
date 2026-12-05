@@ -358,7 +358,7 @@ export default defineComponent({
   max-height: 90%;
   overflow-y: auto;
   padding: 0 20px max(24px, env(safe-area-inset-bottom));
-  background: var(--pd-color-surface-overlay);
+  background-color: var(--pd-color-surface-overlay);
   border: 1px solid var(--pd-color-border-strong);
   border-bottom: 0;
   outline: none;
@@ -531,7 +531,7 @@ td:last-child {
 .dialog {
   width: min(420px, 100%);
   padding: 20px;
-  background: var(--pd-color-surface-overlay);
+  background-color: var(--pd-color-surface-overlay);
   border: 1px solid var(--pd-color-border-strong);
 }
 .dialog h3 {

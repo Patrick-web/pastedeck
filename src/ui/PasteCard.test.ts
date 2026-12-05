@@ -49,10 +49,18 @@ describe("PasteCard: who and when", () => {
 		expect(mountCard(entry(text("plain words"))).find("[data-test=paste-card]").attributes("style") ?? "").not.toContain("--kind");
 	});
 
-	it("shows the sender, without a time", () => {
+	it("shows the sender on the left and when it arrived on the right", () => {
 		const card = mountCard(entry(text("hi")));
 		expect(card.find("[data-test=sender]").text()).toBe("Phone");
-		expect(card.find("[data-test=time]").exists()).toBe(false);
+		expect(card.find("[data-test=time]").text()).toBe("5 min");
+		expect(card.find("[data-test=time]").attributes("datetime")).toBe(new Date(NOW - 5 * 60_000).toISOString());
+		expect(card.find(".head").element.lastElementChild?.getAttribute("data-test")).toBe("time");
+	});
+
+	it("doesn't say your paste went to everyone, only when it went to one device", () => {
+		const card = mountCard(entry(text("hi"), { from: "me", to: "everyone", delivery: {} }));
+		expect(card.find("[data-test=sender]").text()).toBe("You");
+		expect(card.text()).not.toMatch(/everyone|→/i);
 	});
 
 	it("shows your own pastes as yours, with who they went to", () => {

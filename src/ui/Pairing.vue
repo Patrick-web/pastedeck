@@ -110,23 +110,24 @@ h2 {
   color: var(--pd-color-text-secondary);
   font-size: var(--pd-type-footnote-size, 13px);
 }
-/* Board detail 18: the name's words as part numbers, one inverse box each. */
+/* The name's words as something to read and type, not to press: typed text in sunken boxes,
+   so they never look like the filled Share link button below. */
 .words {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
   margin: 12px 0;
-  font-family: var(--pd-font-display);
-  font-size: calc(var(--pd-type-title-size, 22px) * 0.85);
+  font-family: var(--pd-font-mono);
+  font-size: calc(var(--pd-type-title-size, 22px) * 0.8);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 .words span {
-  padding: 4px 8px;
-  background: var(--pd-color-surface-inverse);
-  color: var(--pd-color-on-inverse);
+  padding: 3px 8px;
+  background: var(--pd-color-surface-sunken);
+  border: 1px dashed var(--pd-color-border-strong);
+  color: var(--pd-color-text);
 }
 .waiting {
   display: inline-flex;

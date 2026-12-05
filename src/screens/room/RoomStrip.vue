@@ -4,8 +4,8 @@
     <div class="scroller" role="radiogroup" aria-label="Send to">
       <button type="button" role="radio" class="you" :class="{ on: everyone }" :aria-checked="everyone" :aria-label="youLabel"
         data-test="everyone" @click="pick('everyone')">
-        <span class="pin1" aria-hidden="true"></span>
-        <b>YOU</b><span class="to">{{ toWord(7) }}</span>
+        <span class="name"><PIcon class="kind" :name="deviceIcon(selfKind)" :size="13" :data-kind="deviceIcon(selfKind)" data-test="kind" /><b>YOU</b></span>
+        <span v-if="toWord(7)" class="to">{{ toWord(7) }}</span>
       </button>
       <template v-for="c in chips" :key="c.id">
         <svg class="hop" :class="[`p-${c.act.path}`, { chosen: c.chosen, dim: c.dim, gone: c.gone, sweep: !!sweeps[c.id] }]" width="26" height="12" aria-hidden="true">
@@ -19,7 +19,7 @@
         <button type="button" role="radio" class="dev" :class="chipClass(c)" :style="{ '--dev': deviceColourVar(c.id) }" :aria-checked="c.chosen" :aria-label="c.act.aria"
           :aria-hidden="c.gone || undefined" :tabindex="c.gone ? -1 : undefined" :title="c.device.name" :data-test="c.gone ? 'peer-gone' : 'peer'"
           @click="!c.gone && pick(c.id)">
-          <span class="name"><i class="led" :data-led="c.led" aria-hidden="true"></i>{{ short(c.device.name, 9) }}</span>
+          <span class="name"><PIcon class="kind" :name="deviceIcon(c.device.kind)" :size="13" :data-kind="deviceIcon(c.device.kind)" data-test="kind" />{{ short(c.device.name, 9) }}</span>
           <span v-if="c.terse" class="word">{{ c.terse }}</span>
         </button>
       </template>
@@ -56,15 +56,15 @@
       <div class="seats" role="radiogroup" aria-label="Send to">
         <button type="button" role="radio" class="you big" :class="{ on: everyone }" :aria-checked="everyone" :aria-label="youLabel"
           data-test="everyone" :style="{ top: `${OFF}px`, width: `${width}px`, height: `${YOU_H}px` }" @click="pick('everyone')">
-          <span class="pin1" aria-hidden="true"></span>
-          <b>YOU</b><span class="to">{{ toWord(12) }}</span>
+          <span class="name"><PIcon class="kind" :name="deviceIcon(selfKind)" :size="14" :data-kind="deviceIcon(selfKind)" data-test="kind" /><b>YOU</b></span>
+          <span v-if="toWord(12)" class="to">{{ toWord(12) }}</span>
         </button>
         <button v-for="t in geo.traces" :key="t.id" type="button" role="radio" class="dev big" :class="chipClass(t.chip)"
           :aria-checked="t.chip.chosen" :aria-label="t.chip.act.aria" :aria-hidden="t.chip.gone || undefined" :tabindex="t.chip.gone ? -1 : undefined"
           :title="t.chip.device.name" :data-test="t.chip.gone ? 'peer-gone' : 'peer'"
           :style="{ left: `${geo.left}px`, top: `${t.y - DEV_H / 2}px`, width: `${width - geo.left}px`, height: `${DEV_H}px`, '--dev': deviceColourVar(t.id) }"
           @click="!t.chip.gone && pick(t.id)">
-          <span class="name"><i class="led" :data-led="t.chip.gone ? 'connecting' : t.chip.led" aria-hidden="true"></i>{{ short(t.chip.device.name, geo.max) }}</span>
+          <span class="name"><PIcon class="kind" :name="deviceIcon(t.chip.device.kind)" :size="14" :data-kind="deviceIcon(t.chip.device.kind)" data-test="kind" />{{ short(t.chip.device.name, geo.max) }}</span>
           <span class="word pd-num">{{ railWord(t.chip) }}</span>
         </button>
       </div>
@@ -93,10 +93,11 @@
  */
 import { defineComponent, type PropType } from "vue";
 import PIcon from "../../ui/PIcon.vue";
+import type { DeviceKind } from "../../../shared/signaling";
 import type { Arrival, DeliveryState, TimelineEntry } from "../../timeline/types";
 import { deviceColourVar } from "../../room/deviceColour";
 import {
-  chipsFor, deliveryStatesOf, justLanded, polyLength, shortName, stepsAlong, svgPoints, withGhosts,
+  chipsFor, deliveryStatesOf, justLanded, deviceIcon, polyLength, shortName, stepsAlong, svgPoints, withGhosts,
   type ChipView, type Ghost, type Point, type StageDevice, type Step,
 } from "./roomModel";
 
@@ -132,6 +133,8 @@ export default defineComponent({
   props: {
     devices: { type: Array as PropType<StageDevice[]>, required: true },
     selfName: { type: String, required: true },
+    /** What kind of device this is, for the icon on the You chip. */
+    selfKind: { type: String as PropType<DeviceKind>, default: undefined },
     recipient: { type: String, default: "everyone" },
     items: { type: Array as PropType<TimelineEntry[]>, required: true },
     arrivals: { type: Array as PropType<Arrival[]>, required: true },
@@ -270,6 +273,7 @@ export default defineComponent({
   },
   methods: {
     deviceColourVar,
+    deviceIcon,
     onMotion(e: MediaQueryListEvent) {
       this.reduced = e.matches;
     },
@@ -289,7 +293,7 @@ export default defineComponent({
     },
     toWord(max: number): string {
       if (!this.devices.length) return "ALONE";
-      if (this.everyone) return "→ ALL";
+      if (this.everyone) return "";
       return `→ ${this.short(this.devices.find((d) => d.id === this.recipient)?.name ?? "all", max)}`;
     },
     short(name: string, max: number): string {
@@ -426,7 +430,6 @@ button:focus-visible {
 }
 .you {
   align-items: flex-start;
-  padding-left: 18px;
   border: 2px solid var(--pd-color-text);
   background: var(--pd-color-bg);
 }
@@ -443,20 +446,18 @@ button:focus-visible {
   font-weight: 600;
   letter-spacing: 0.04em;
 }
-.pin1 {
-  position: absolute;
-  left: 5px;
-  top: 5px;
-  width: 5px;
-  height: 5px;
-  background: currentColor;
+/* The kind of device (phone, tablet, laptop), drawn in that device's own colour (deviceColour.ts) */
+.kind {
+  flex: none;
+  color: var(--dev, currentColor);
 }
-/* Each device's own colour runs down the chip's left edge (deviceColour.ts) */
+.on .kind {
+  color: currentColor;
+}
 .dev {
   align-items: flex-start;
   gap: 1px;
   border: 1.5px solid var(--pd-color-border-strong);
-  box-shadow: inset 3px 0 0 var(--dev, transparent);
   transition: opacity var(--pd-motion-short);
 }
 .dev:hover {
@@ -531,25 +532,6 @@ button:focus-visible {
 .tone-warn .word {
   color: var(--pd-color-danger);
   font-weight: 700;
-}
-/* Link LED: green ■ direct, blue ▣ relay, blue □ joining, red ■ can't connect. Never blinks. */
-.led {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  box-sizing: border-box;
-  background: var(--pd-color-success);
-}
-.led[data-led="connecting"] {
-  background: none;
-  border: 1.5px solid var(--pd-color-info);
-}
-.led[data-led="relay"] {
-  border: 1.5px solid var(--pd-color-info);
-  background: linear-gradient(var(--pd-color-info), var(--pd-color-info)) center / 2px 2px no-repeat;
-}
-.led[data-led="offline"] {
-  background: var(--pd-color-danger);
 }
 .socket {
   flex-direction: row;

@@ -3,7 +3,7 @@
  * Pure functions over real data (room peers, the mesh's connected/relayed
  * lists, the timeline); the components keep the timers (landing, ghosts).
  */
-import type { PeerInfo } from "../../../shared/signaling";
+import type { DeviceKind, PeerInfo } from "../../../shared/signaling";
 import type { IconName } from "../../ui/icons";
 import type { PasteType } from "../../pastes/types";
 import type { RoomState } from "../../room/connection";
@@ -16,6 +16,13 @@ export interface StageDevice {
 	id: string;
 	name: string;
 	link: LinkState;
+	/** Phone, tablet or computer, as the device said when it joined (older apps don't say). */
+	kind?: DeviceKind;
+}
+
+/** The icon for a kind of device: computers, and devices that didn't say, are drawn as a laptop. */
+export function deviceIcon(kind: DeviceKind | undefined): "phone" | "tablet" | "laptop" {
+	return kind === "phone" || kind === "tablet" ? kind : "laptop";
 }
 
 export interface Point {
@@ -27,6 +34,7 @@ export function devicesOf(peers: PeerInfo[], connected: string[], relayed: strin
 	return peers.map((p) => ({
 		id: p.id,
 		name: p.name || "Unnamed device",
+		kind: p.kind,
 		link: !connected.includes(p.id) ? "connecting" : relayed.includes(p.id) ? "relayed" : "direct",
 	}));
 }
