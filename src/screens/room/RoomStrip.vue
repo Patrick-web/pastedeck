@@ -24,7 +24,7 @@
           <span v-if="c.terse" class="word">{{ c.terse }}</span>
         </button>
       </template>
-      <template v-if="!full">
+      <template v-if="canAdd">
         <svg class="hop" width="26" height="12" aria-hidden="true"><polyline class="rats" points="0,6 26,6" /></svg>
         <button type="button" class="socket" aria-label="Add a device" data-test="add-slot" @click="$emit('add')"><PIcon name="plus" :size="16" /></button>
       </template>
@@ -51,7 +51,7 @@
           </template>
           <rect v-if="t.via" class="via" :x="t.via.x - 5" :y="t.via.y - 5" width="10" height="10" />
         </g>
-        <polyline v-if="!full" class="rats" :points="geo.addTrace" />
+        <polyline v-if="canAdd" class="rats" :points="geo.addTrace" />
       </svg>
 
       <div class="seats" role="radiogroup" aria-label="Send to">
@@ -70,10 +70,10 @@
           <span class="word pd-num">{{ railWord(t.chip) }}</span>
         </button>
       </div>
-      <button v-if="!full" type="button" class="socket big" data-test="add-slot"
-        :style="{ left: `${geo.left}px`, top: `${geo.addY - DEV_H / 2}px`, width: `${width - geo.left}px`, height: `${DEV_H}px` }"
+      <button v-if="canAdd" type="button" class="socket big" data-test="add-slot" aria-label="Add a device" title="Add a device"
+        :style="{ left: `${geo.left}px`, top: `${geo.addY - DEV_H / 2}px`, width: `${DEV_H}px`, height: `${DEV_H}px` }"
         @click="$emit('add')">
-        <PIcon name="plus" :size="14" />Add a device
+        <PIcon name="plus" :size="16" />
       </button>
     </div>
   </div>
@@ -169,6 +169,10 @@ export default defineComponent({
   computed: {
     everyone(): boolean {
       return this.recipient === "everyone";
+    },
+    /** A socket to add another device: once someone has joined or the feed has something (until then the feed's empty state does it) and while there's room. */
+    canAdd(): boolean {
+      return (this.devices.length > 0 || this.items.length > 0) && !this.full;
     },
     full(): boolean {
       return this.devices.length >= MAX_OTHERS;
@@ -440,8 +444,8 @@ button:focus-visible {
   background: var(--pd-color-bg);
 }
 .you.on {
-  background: var(--pd-color-surface-inverse);
-  color: var(--pd-color-on-inverse);
+  background: var(--pd-color-surface);
+  color: var(--pd-color-text);
 }
 .you b {
   font-size: 12px;
@@ -553,7 +557,8 @@ button:focus-visible {
   color: var(--pd-color-text);
   border-color: var(--pd-color-text);
 }
-.offline :is(.drawing, .seats, .scroller) {
+/* Offline: the links fade; You stays readable */
+.offline :is(.drawing, .seats > :not(.you), .scroller > :not(.you)) {
   opacity: 0.45;
 }
 

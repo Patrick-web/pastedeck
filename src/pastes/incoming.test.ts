@@ -26,6 +26,12 @@ describe("readIncomingPaste", () => {
 		});
 	});
 
+	it("shows only images a browser displays as images; SVG and HEIC arrive as files", () => {
+		expect(read(filePaste({ paste_type: "image", file_type: "image/png" }))?.paste_type).toBe("image");
+		expect(read(filePaste({ paste_type: "image", file_type: "image/svg+xml" }))?.paste_type).toBe("file");
+		expect(read(filePaste({ paste_type: "image", file_type: "image/heic" }))?.paste_type).toBe("file");
+	});
+
 	it("accepts a well-formed file paste and measures its real size", () => {
 		const paste = read(filePaste({ file_size: "999 GB" })) as FilePaste;
 

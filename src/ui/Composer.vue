@@ -1,38 +1,49 @@
 <template>
   <form class="composer" data-test="composer" @submit.prevent="submit">
+    <!-- Files dragged over the page: the whole window is the drop target -->
+    <Teleport to="body">
+      <div v-if="dragging" class="drop-zone" data-test="drop-zone" aria-hidden="true">
+        <div class="drop-box"><PIcon name="attach" :size="28" /><span>Drop to attach</span></div>
+      </div>
+    </Teleport>
     <!-- Attachments as packages on a strip; remove sits where pin 1 would be. -->
     <ul v-if="selection.items.length" class="strip" aria-label="Attached">
       <li v-for="item in selection.items" :key="item.id" class="pkg" :class="{ over: item.skipped }" data-test="attached"
-        :title="item.skipped ? `${item.file.name}: over ${limitText}, not sent` : item.file.name">
+        :title="item.file.name">
         <button type="button" class="pkg-x" :aria-label="`Remove ${item.file.name}`" @click="selection.remove(item.id)">
-          <PIcon name="x" :size="10" />
+          <PIcon name="x" :size="16" />
         </button>
         <img v-if="item.previewUrl" :src="item.previewUrl" alt="" />
-        <PIcon v-else name="file" :size="18" class="pkg-icon" />
+        <PIcon v-else :name="fileIcon(item.file.name, item.file.type)" :size="18" class="pkg-icon" data-test="file-icon" />
         <span class="pkg-text">
           <span class="pkg-name">{{ item.file.name }}</span>
           <span class="pkg-size">{{ formatBytes(item.file.size, 1) }}<template v-if="item.skipped"> · TOO BIG</template></span>
         </span>
       </li>
+      <li class="limit" :class="{ over: selection.exceeded }" data-test="size-limit">Up to {{ limitText }} per file</li>
     </ul>
 
     <div class="row">
-      <button type="button" class="key square" data-test="attach" aria-label="Add photos or files" @click="pick">
-        <PIcon name="plus" :size="22" />
+      <button type="button" class="key square labelled" data-test="attach" aria-label="Attach photos or files" @click="pick">
+        <PIcon name="attach" :size="20" /><span class="key-word" aria-hidden="true">Attach</span>
       </button>
       <input ref="files" class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" data-test="file-input" @change="onPick" />
 
       <!-- The socket: a sunken well, tagged with what was typed once there is something. -->
       <div class="socket">
-        <button v-if="text.trim()" type="button" class="tag" data-test="kind" :aria-label="`Type: ${kindLabel}. Change`" @click="toggleKind">{{ tag }}</button>
-        <textarea ref="input" v-model="text" rows="1" placeholder="Paste or type" aria-label="Paste or type" data-test="composer-text"
-          :class="{ mono: kind === 'code', tagged: text.trim() }" @paste="onPaste" @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit"
-          @input="grow" />
+        <button v-if="text.trim() && tag !== 'TXT'" type="button" class="tag" data-test="kind" :aria-label="`Type: ${kindLabel}. Change`" @click="toggleKind">{{ tag }}</button>
+        <div class="editor">
+          <!-- Code: the same text, highlighted, drawn behind the (see-through) text box -->
+          <pre v-if="kind === 'code'" ref="mirror" v-highlightjs class="mirror mono" aria-hidden="true" data-test="code-mirror"><code>{{ shownCode }}{{ "\n" }}</code></pre>
+          <textarea ref="input" v-model="text" rows="1" placeholder="Paste or type" aria-label="Paste or type" data-test="composer-text"
+          :class="{ mono: kind === 'code', tagged: text.trim() && tag !== 'TXT' }" @paste="onPaste" @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit"
+          @input="grow" @scroll="syncScroll" />
+        </div>
       </div>
 
       <button type="submit" class="key send" data-test="send" :disabled="!!disabledReason" :aria-label="disabledReason ?? label"
         :title="disabledReason ?? `${label} (⌘↵)`">
-        <PIcon name="send" :size="20" />
+        <PIcon name="send" :size="20" class="send-wide" /><PIcon name="arrowUp" :size="22" class="send-phone" /><span class="key-word" aria-hidden="true">{{ label }}</span>
         <kbd class="hint" aria-hidden="true">⌘↵</kbd>
       </button>
     </div>
@@ -76,10 +87,13 @@
  * so keep it mounted through reconnects to keep the draft.
  */
 import { defineComponent, type PropType } from "vue";
+import { fileIcon } from "../pastes/fileKind";
 import PIcon from "./PIcon.vue";
+import { highlightjs } from "../code/highlight";
 import { looksLikeCode, textLook, type TextLook } from "./textKind";
 import { buildFilePaste, buildTextPaste } from "../pastes/build";
 import { MAX_SEND_BYTES } from "../pastes/limits";
+import { safeBlobType } from "../pastes/blobType";
 import { createSelection, type Selection } from "../pastes/selection";
 import type { Shared } from "../pwa/share";
 import type { Paste, SendResult } from "../pastes/types";
@@ -120,8 +134,18 @@ export function resultMessage(result: SendResult): string {
   }
 }
 
+/** A text box (other than ours) that a paste should go to as usual. */
+function editable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target.isContentEditable;
+}
+function hasFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
 export default defineComponent({
   components: { PIcon },
+  directives: { highlightjs },
   props: {
     send: { type: Function as PropType<ComposerSend>, required: true },
     label: { type: String, default: "Send" },
@@ -133,6 +157,8 @@ export default defineComponent({
     maxBytes: { type: Number, default: MAX_SEND_BYTES },
     /** Text and files shared from another app, to add to the draft (not sent until Send). */
     prefill: { type: Object as PropType<Shared | null>, default: null },
+    /** Take pastes and dropped files anywhere on the page (when no other text box has focus). */
+    global: { type: Boolean, default: false },
   },
   emits: {
     sent: () => true,
@@ -143,6 +169,13 @@ export default defineComponent({
   },
   data() {
     return {
+      /** The code drawn behind the text box: follows the text a moment later, so highlighting doesn't run on every key. */
+      shownCode: "",
+      codeTimer: null as ReturnType<typeof setTimeout> | null,
+      /** Files are being dragged over the page. */
+      dragging: false,
+      /** dragenter/dragleave pairs fire for every child; count them so the zone doesn't flicker. */
+      dragDepth: 0,
       text: "",
       /** A type picked by hand with the tag; null = detected from the text. Lasts one paste. */
       manualKind: null as "text" | "code" | null,
@@ -204,18 +237,45 @@ export default defineComponent({
     /** A cleared field starts over with detection. */
     text(value: string) {
       if (!value.trim()) this.manualKind = null;
+      if (this.codeTimer) clearTimeout(this.codeTimer);
+      // A big jump (a paste, a cleared box) shows at once, so the see-through box is never blank.
+      if (Math.abs(value.length - this.shownCode.length) > 20) this.shownCode = value;
+      this.codeTimer = setTimeout(() => {
+        this.shownCode = this.text;
+        this.$nextTick(this.syncScroll);
+      }, 120);
     },
   },
+  mounted() {
+    if (!this.global) return;
+    window.addEventListener("paste", this.onWindowPaste);
+    window.addEventListener("dragenter", this.onDragEnter);
+    window.addEventListener("dragover", this.onDragOver);
+    window.addEventListener("dragleave", this.onDragLeave);
+    window.addEventListener("drop", this.onDrop);
+  },
   beforeUnmount() {
+    window.removeEventListener("paste", this.onWindowPaste);
+    window.removeEventListener("dragenter", this.onDragEnter);
+    window.removeEventListener("dragover", this.onDragOver);
+    window.removeEventListener("dragleave", this.onDragLeave);
+    window.removeEventListener("drop", this.onDrop);
     this.selection.clear();
     if (this.timer) clearTimeout(this.timer);
+    if (this.codeTimer) clearTimeout(this.codeTimer);
   },
   methods: {
+    fileIcon,
     formatBytes,
     /** Megabytes (as formatBytes counts them) as a readout: one decimal under 10. */
     mb(bytes: number): string {
       const v = bytes / MiB;
       return v < 10 ? v.toFixed(1) : v.toFixed(0);
+    },
+    syncScroll() {
+      const box = this.$refs.input as HTMLTextAreaElement | undefined;
+      const mirror = this.$refs.mirror as HTMLElement | undefined;
+      if (box && mirror) mirror.scrollTop = box.scrollTop;
     },
     grow() {
       const el = this.$refs.input as HTMLTextAreaElement | undefined;
@@ -240,6 +300,47 @@ export default defineComponent({
         return;
       }
       this.$nextTick(this.grow);
+    },
+    /** A paste outside any text box goes to the composer: files attach, text joins the draft. */
+    onWindowPaste(event: ClipboardEvent) {
+      if (editable(event.target) || !event.clipboardData) return;
+      const data = event.clipboardData;
+      event.preventDefault();
+      if (data.files.length) {
+        this.selection.add(data.files);
+        return;
+      }
+      const pasted = data.getData("text/plain");
+      if (!pasted) return;
+      this.text = this.text ? `${this.text}\n${pasted}` : pasted;
+      this.$nextTick(() => {
+        this.grow();
+        (this.$refs.input as HTMLTextAreaElement | undefined)?.focus();
+      });
+    },
+    onDragEnter(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      this.dragDepth++;
+      this.dragging = true;
+    },
+    onDragOver(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    },
+    onDragLeave(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      this.dragDepth = Math.max(0, this.dragDepth - 1);
+      if (!this.dragDepth) this.dragging = false;
+    },
+    onDrop(event: DragEvent) {
+      this.dragDepth = 0;
+      this.dragging = false;
+      const files = event.dataTransfer?.files;
+      if (!files?.length) return;
+      event.preventDefault();
+      this.selection.add(files);
     },
     toggleKind() {
       this.manualKind = this.kind === "code" ? "text" : "code";
@@ -268,7 +369,7 @@ export default defineComponent({
         // Files sent together go as one batch, so the other devices can group them.
         const batch = files.length > 1 ? crypto.randomUUID() : undefined;
         for (const [i, file] of files.entries()) {
-          const paste = await buildFilePaste(file.type.startsWith("image/") ? "image" : "file", file);
+          const paste = await buildFilePaste(file.type.startsWith("image/") && safeBlobType(file.type) === file.type ? "image" : "file", file);
           result = await this.send(batch ? { ...paste, batch_id: batch } : paste);
           if (result !== "sent") {
             unsent = files.slice(NOTHING_SENT.includes(result) ? i : i + 1);
@@ -315,60 +416,35 @@ export default defineComponent({
   border-top: 1px solid var(--pd-color-border-strong);
 }
 
-/* Attachments: packages on a strip (a bus line runs behind them), pins top and bottom. */
+/* Attachments: plain cards in a row, the size limit at the end. */
 .strip {
-  position: relative;
   display: flex;
-  gap: 12px;
+  align-items: center;
+  gap: 8px;
   overflow-x: auto;
   margin: 0;
   padding: 8px 2px;
   list-style: none;
 }
-.strip::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  border-top: 1px solid var(--pd-color-border);
-}
 .pkg {
-  --pin: var(--pd-color-border-strong);
   position: relative;
   flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
   max-width: 220px;
-  height: 40px;
-  padding: 0 10px 0 24px;
+  height: 44px;
+  padding: 0 10px;
   border: 1px solid var(--pd-color-border-strong);
   background: var(--pd-color-surface);
+  overflow: hidden;
 }
 .pkg.over {
-  --pin: var(--pd-color-danger);
   border: 1px dashed var(--pd-color-danger);
 }
-/* Pins: 2 px ticks every 8 px, just outside the top and bottom edges. */
-.pkg::before,
-.pkg::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  height: 4px;
-  background: repeating-linear-gradient(90deg, var(--pin) 0 2px, transparent 2px 8px);
-}
-.pkg::before {
-  top: -5px;
-}
-.pkg::after {
-  bottom: -5px;
-}
 .pkg img {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   object-fit: cover;
   flex: none;
 }
@@ -398,30 +474,53 @@ export default defineComponent({
 .pkg.over .pkg-size {
   color: var(--pd-color-danger);
 }
-/* Remove: where pin 1 would be (top-left corner), drawn as the pin-1 square.
-   The hit area reaches past the square so it stays easy to tap. */
+/* Remove: the card's full height at its right edge, shown on hover or focus (always on touch). */
 .pkg-x {
   position: absolute;
-  top: -1px;
-  left: -1px;
-  width: 18px;
-  height: 18px;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 36px;
   display: grid;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--pd-color-border-strong);
-  background: var(--pd-color-surface-inverse);
-  color: var(--pd-color-on-inverse);
+  border: 0;
+  border-left: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface-sunken);
+  color: var(--pd-color-text);
   cursor: pointer;
+  visibility: hidden;
 }
-.pkg-x::after {
-  content: "";
-  position: absolute;
-  inset: -8px -6px -14px -6px;
+.pkg:hover .pkg-x,
+.pkg:focus-within .pkg-x {
+  visibility: visible;
+}
+.pkg-x:hover {
+  background: var(--pd-color-danger);
+  color: var(--pd-color-bg);
 }
 .pkg-x:focus-visible {
   outline: 2px solid var(--pd-color-text);
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+@media (hover: none) {
+  .pkg {
+    padding-right: 52px;
+  }
+  .pkg-x {
+    visibility: visible;
+    width: 44px;
+  }
+}
+.limit {
+  flex: none;
+  padding: 0 4px;
+  font-size: var(--pd-type-caption-size, 12px);
+  color: var(--pd-color-text-secondary);
+  white-space: nowrap;
+}
+.limit.over {
+  color: var(--pd-color-danger);
 }
 
 .row {
@@ -533,8 +632,46 @@ textarea {
 textarea.tagged {
   padding-left: 0;
 }
-textarea.mono {
+textarea.mono,
+.mirror {
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", monospace;
+}
+/* The text box and the highlighted copy behind it share font, size, padding and wrapping exactly. */
+.editor {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.mirror {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 8px 0 8px 0;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: max(16px, var(--pd-type-body-size, 16px));
+  line-height: var(--pd-type-body-line, 24px);
+  color: var(--pd-color-text);
+  background: transparent;
+}
+.mirror code {
+  font: inherit;
+  background: none;
+  padding: 0;
+}
+textarea.mono {
+  position: relative;
+  color: transparent;
+  caret-color: var(--pd-color-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+textarea.mono::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--pd-color-text) 25%, transparent);
 }
 
 /* Under the bar: the message on the left, the size counter on the right. */
@@ -577,5 +714,55 @@ textarea.mono {
 }
 .message.bad {
   color: var(--pd-color-danger);
+}
+.labelled {
+  padding: 0 14px 0 12px;
+}
+.key-word {
+  font-family: var(--pd-font-display);
+  font-size: 14px;
+  font-weight: 700;
+}
+.drop-zone {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--pd-color-bg) 80%, transparent);
+  pointer-events: none;
+}
+.drop-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 64px;
+  border: 2px dashed var(--pd-color-text);
+  background: var(--pd-color-surface);
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-display);
+  font-size: 20px;
+  font-weight: 700;
+}
+/* Phones: Attach and Send are icon-only keys (their names stay in aria-label) */
+.send-phone {
+  display: none;
+}
+@media (max-width: 600px) {
+  .send-phone {
+    display: block;
+  }
+  .key-word,
+  .send-wide,
+  .send .hint {
+    display: none;
+  }
+  .send {
+    padding: 0;
+  }
+  .labelled {
+    padding: 0;
+  }
 }
 </style>

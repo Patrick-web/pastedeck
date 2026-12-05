@@ -1,7 +1,7 @@
 <template>
   <ul v-if="files.length" class="files" aria-label="Files posted to the event" data-test="event-files">
     <li v-for="f in files" :key="f.id" class="file" :class="{ missed: f.status === 'missed' }" data-test="event-file">
-      <PIcon :name="f.kind === 'image' ? 'image' : 'file'" :size="20" class="icon" />
+      <PIcon :name="f.kind === 'image' ? 'image' : fileIcon(f.name, '')" :size="20" class="icon" />
       <span class="body">
         <span class="name" dir="auto">{{ f.name }}</span>
         <span class="meta">
@@ -28,6 +28,7 @@
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
 import type { RemoteFile } from "../../events/session";
+import { fileIcon } from "../../pastes/fileKind";
 import PIcon from "../../ui/PIcon.vue";
 import { formatBytes } from "../../utils/index";
 import { meterCells, METER_CELLS } from "./wording";
@@ -41,6 +42,7 @@ export default defineComponent({
   emits: { download: (id: string) => typeof id === "string" },
   data: () => ({ CELLS: METER_CELLS }),
   methods: {
+    fileIcon,
     formatBytes,
     lit(f: RemoteFile) {
       return meterCells(f.received, f.size || 1);

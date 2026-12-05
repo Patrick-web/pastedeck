@@ -27,6 +27,9 @@
           </button>
           <div v-if="menuOpen" class="menu-catch" @click="menuOpen = false"></div>
           <div v-if="menuOpen" class="menu" role="menu" data-test="room-menu-list">
+            <button v-if="!pairing" type="button" role="menuitem" class="menu-item" data-test="menu-add-device" @click="menuOpen = false; openAdd()">
+              <PIcon name="qr" :size="18" />Add device
+            </button>
             <button type="button" role="menuitem" class="menu-item" data-test="open-settings" @click="menuAction('settings')">
               <PIcon name="settings" :size="18" />Settings
             </button>
@@ -93,7 +96,7 @@
               @install="installFromNudge" @dismiss="dismissInstall" />
             <StatusToast :text="notice" data-test="room-notice" />
             <!-- One composer for both layouts, so the draft survives a resize or a reconnect -->
-            <Composer v-if="showComposer" class="composer-slot" :send="sendPaste" :blocked="blocked" :status="composerStatus"
+            <Composer v-if="showComposer" global class="composer-slot" :send="sendPaste" :blocked="blocked" :show-blocked="!roomDown" :status="composerStatus"
               :status-action="composerAction" :prefill="shared" @status-action="pick('everyone')" @sent="onSent" @prefilled="$emit('shared-taken')" />
           </div>
         </div>
@@ -332,6 +335,10 @@ export default defineComponent({
     },
     recipientGone(): boolean {
       return this.recipient !== "everyone" && !this.devices.some((d) => d.id === this.recipient);
+    },
+    /** The room connection itself is down: the status strip at the bottom already says so, not the composer. */
+    roomDown(): boolean {
+      return this.session.state.room.status !== "connected";
     },
     blocked(): string | null {
       const room = this.session.state.room;
@@ -863,8 +870,6 @@ export default defineComponent({
   margin: auto;
   width: 100%;
   max-width: 720px;
-  border: 1px solid var(--pd-color-border-strong);
-  background: var(--pd-color-surface);
   padding-top: 20px;
 }
 .pair-ref {
