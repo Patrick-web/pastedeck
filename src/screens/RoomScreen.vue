@@ -811,12 +811,15 @@ export default defineComponent({
   -webkit-line-clamp: 3;
   line-clamp: 3;
 }
-/* The words are joined by hyphens (copying gives the code), drawn as spaces. */
+/* The words are joined by hyphens (copying gives the code), drawn as spaces. The hyphen takes no
+   width and the gap sits after the word before it, so a wrapped line starts flush, not indented. */
 .sep {
-  display: inline-block;
-  width: 0.3em;
+  font-size: 0;
   color: transparent;
   user-select: all;
+}
+.words > span:has(+ .sep) {
+  margin-right: 0.3em;
 }
 .icon-btn {
   width: 44px;
