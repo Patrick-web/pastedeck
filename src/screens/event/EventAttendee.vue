@@ -21,7 +21,7 @@
               <button type="button" class="icon-btn" aria-label="More" aria-haspopup="menu" :aria-expanded="menu" data-test="event-menu" @click.stop="menu = !menu">
                 <PIcon name="more" :size="22" />
               </button>
-              <div v-if="menu" class="menu" role="menu" @keydown.esc="menu = false" @click.stop>
+              <div v-if="menu" class="menu pd-pop" role="menu" @keydown.esc="menu = false" @click.stop>
                 <button type="button" role="menuitem" data-test="settings" @click="menuSettings">Settings</button>
                 <a v-if="report" role="menuitem" :href="report" data-test="report-event" @click="menu = false">Report this event</a>
                 <a role="menuitem" href="/acceptable-use.html" target="_blank" rel="noopener" data-test="acceptable-use" @click="menu = false">Acceptable use</a>

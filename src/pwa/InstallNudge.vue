@@ -1,6 +1,6 @@
 <template>
   <!-- One quiet line, after the first paste: the moment Paste Deck has just been useful. -->
-  <div class="nudge" role="region" aria-label="Install Paste Deck" data-test="install-nudge">
+  <div class="nudge pd-lift" role="region" aria-label="Install Paste Deck" data-test="install-nudge">
     <PIcon name="save" :size="16" class="mark" />
     <p class="text">{{ steps ? "Add Paste Deck to your " + (method === "mac" ? "Dock" : "Home Screen") + " to open it in one tap." : "Install Paste Deck to open it like an app, in one step." }}</p>
     <button type="button" class="go" :aria-disabled="busy ? 'true' : undefined" data-test="nudge-install" @click="!busy && $emit('install')">

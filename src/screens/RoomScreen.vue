@@ -26,7 +26,7 @@
             <PIcon name="more" :size="20" />
           </button>
           <div v-if="menuOpen" class="menu-catch" @click="menuOpen = false"></div>
-          <div v-if="menuOpen" class="menu" role="menu" data-test="room-menu-list">
+          <div v-if="menuOpen" class="menu pd-pop" role="menu" data-test="room-menu-list">
             <button v-if="!pairing" type="button" role="menuitem" class="menu-item" data-test="menu-add-device" @click="menuOpen = false; openAdd()">
               <PIcon name="qr" :size="18" />Add device
             </button>
@@ -117,7 +117,7 @@
     </StatusStrip>
 
     <div v-if="showAdd" class="scrim" @click.self="closeAdd">
-      <div v-trap-focus class="dialog pd-cut" role="dialog" aria-modal="true" aria-label="Add a device" data-test="add-dialog">
+      <div v-trap-focus class="dialog pd-cut pd-drop" role="dialog" aria-modal="true" aria-label="Add a device" data-test="add-dialog">
         <MountHoles />
         <button ref="addClose" type="button" class="icon-btn close" aria-label="Close" @click="closeAdd"><PIcon name="x" :size="20" /></button>
         <NearbyHelp v-if="nearby" small :name="deviceName" :others="devices.length" />
@@ -127,7 +127,7 @@
 
     <!-- Safari: how to add Paste Deck to the Home Screen or the Dock -->
     <div v-if="showInstall" class="scrim" @click.self="closeInstall">
-      <div v-trap-focus class="dialog install-dialog pd-cut" role="dialog" aria-modal="true" aria-labelledby="install-title" data-test="install-dialog">
+      <div v-trap-focus class="dialog install-dialog pd-cut pd-drop" role="dialog" aria-modal="true" aria-labelledby="install-title" data-test="install-dialog">
         <MountHoles />
         <button ref="installClose" type="button" class="icon-btn close" aria-label="Close" @click="closeInstall"><PIcon name="x" :size="20" /></button>
         <h2 id="install-title" class="install-title">{{ installer.state.method === "mac" ? "Add to Dock" : "Add to Home Screen" }}</h2>
@@ -137,7 +137,7 @@
 
     <!-- The whole board: a panel on wide screens, a bottom sheet on phones -->
     <div v-if="showBoard" class="scrim board-scrim" @click.self="closeBoard">
-      <section v-trap-focus class="board-sheet pd-pads pd-cut" :class="{ 'pd-cut-open-bottom': !expanded }" role="dialog" aria-modal="true" aria-label="The board" data-test="board-panel">
+      <section v-trap-focus class="board-sheet pd-pads pd-cut" :class="expanded ? 'pd-drop' : 'pd-cut-open-bottom pd-rise'" role="dialog" aria-modal="true" aria-label="The board" data-test="board-panel">
         <header class="board-head pd-legend">
           <b>Board</b>
           <button ref="boardClose" type="button" class="icon-btn" aria-label="Close" data-test="board-close" @click="closeBoard"><PIcon name="x" :size="20" /></button>
@@ -1130,12 +1130,10 @@ export default defineComponent({
   flex-direction: column;
   background-color: var(--pd-color-bg);
   border: 1px solid var(--pd-color-border-strong);
-  animation: drop-in var(--pd-motion-medium, 200ms) var(--pd-motion-ease-enter, ease-out);
 }
 .compact .board-sheet {
   border-width: 1px 0 0;
   padding-bottom: env(safe-area-inset-bottom);
-  animation-name: rise;
 }
 .board-head {
   height: 52px;
@@ -1149,18 +1147,6 @@ export default defineComponent({
 .board-box {
   position: relative;
   overflow: hidden;
-}
-@keyframes drop-in {
-  from {
-    transform: translateY(-8px);
-    opacity: 0;
-  }
-}
-@keyframes rise {
-  from {
-    transform: translateY(24px);
-    opacity: 0;
-  }
 }
 .viewer {
   position: absolute;
@@ -1211,11 +1197,6 @@ export default defineComponent({
   cursor: pointer;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .board-sheet {
-    animation: none;
-  }
-}
 /* Room names show each word capitalised; links and storage keep them lower case */
 .words {
   text-transform: capitalize;

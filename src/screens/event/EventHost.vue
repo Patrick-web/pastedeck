@@ -99,7 +99,7 @@
 
     <!-- Phone: the panel in a sheet -->
     <div v-if="sheetShown" class="scrim bottom" @click.self="closeSheet">
-      <div v-trap-focus class="sheet pd-cut pd-cut-open-bottom" role="dialog" aria-label="Event" aria-modal="true" data-test="panel-sheet">
+      <div v-trap-focus class="sheet pd-cut pd-cut-open-bottom pd-rise" role="dialog" aria-label="Event" aria-modal="true" data-test="panel-sheet">
         <MountHoles />
         <div class="sheet-head pd-pads"><b class="pd-caps">Event</b><button type="button" class="icon-btn" aria-label="Close" @click="closeSheet"><PIcon name="x" :size="20" /></button></div>
         <EventPanel v-bind="panelProps" @present="present" @manage="openManage" @settings="openSettings" @notify="notify" />
@@ -108,7 +108,7 @@
 
     <!-- Manage: the rare actions, one tap away. A dialog when wide, a bottom sheet on a phone. -->
     <div v-if="manageShown" class="scrim" :class="{ bottom: !expanded }" @click.self="closeManage">
-      <div v-trap-focus ref="manageBox" class="pd-cut" :class="expanded ? 'dialog manage' : 'sheet pd-cut-open-bottom'" role="dialog" aria-modal="true"
+      <div v-trap-focus ref="manageBox" class="pd-cut" :class="expanded ? 'dialog manage pd-drop' : 'sheet pd-cut-open-bottom pd-rise'" role="dialog" aria-modal="true"
         aria-label="Manage event" tabindex="-1" data-test="manage-sheet">
         <MountHoles />
         <div class="sheet-head pd-pads"><b class="pd-caps">Manage</b><button type="button" class="icon-btn" aria-label="Close" @click="closeManage"><PIcon name="x" :size="20" /></button></div>
@@ -118,7 +118,7 @@
 
     <!-- Confirmations: focus starts on Cancel -->
     <div v-if="confirming" class="scrim" @click.self="confirming = null" @keydown.esc="confirming = null">
-      <div v-trap-focus class="dialog pd-cut" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-body" data-test="confirm">
+      <div v-trap-focus class="dialog pd-cut pd-drop" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-body" data-test="confirm">
         <MountHoles />
         <template v-if="confirming === 'end'">
           <h2 id="cf-title">End the event?</h2>
@@ -148,7 +148,7 @@
 
     <!-- Post from your phone: a private reveal, never on the projector -->
     <div v-if="phone" class="scrim" @click.self="closePhone" @keydown.esc="closePhone">
-      <div v-trap-focus ref="phoneDialog" class="dialog phone pd-cut" role="dialog" aria-modal="true" aria-labelledby="ph-title" tabindex="-1" data-test="phone-dialog">
+      <div v-trap-focus ref="phoneDialog" class="dialog phone pd-cut pd-drop" role="dialog" aria-modal="true" aria-labelledby="ph-title" tabindex="-1" data-test="phone-dialog">
         <MountHoles />
         <h2 id="ph-title">Post from your phone</h2>
         <template v-if="phone === 'warn'">

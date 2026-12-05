@@ -1,6 +1,6 @@
 <template>
   <div class="scrim" data-test="settings" @click.self="$emit('close')" @keydown.esc="$emit('close')">
-    <section v-trap-focus ref="sheet" class="sheet pd-cut" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
+    <section v-trap-focus ref="sheet" class="sheet pd-cut pd-rise" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
       <header class="bar">
         <button v-if="page !== 'main'" type="button" class="back" data-test="back" @click="go('main')">‹ Settings</button>
         <h2 id="settings-title" ref="title" tabindex="-1">{{ PAGE_TITLE[page] }}</h2>
@@ -135,7 +135,7 @@
     </section>
 
     <div v-if="confirmAll" class="confirm-scrim" @click.self="confirmAll = false" @keydown.esc.stop="confirmAll = false">
-      <div v-trap-focus class="dialog pd-cut" role="alertdialog" aria-modal="true" aria-labelledby="fa-title" aria-describedby="fa-body">
+      <div v-trap-focus class="dialog pd-cut pd-drop" role="alertdialog" aria-modal="true" aria-labelledby="fa-title" aria-describedby="fa-body">
         <h3 id="fa-title">Forget everything on this device?</h3>
         <p id="fa-body">Name, last room, theme and saved host links.</p>
         <div class="row-btns">
@@ -386,6 +386,8 @@ export default defineComponent({
   .sheet {
     border-bottom: 1px solid var(--pd-color-border-strong);
     padding-bottom: 24px;
+    /* Centred here, so it settles in like the other dialogs (motion.css) instead of rising. */
+    animation-name: pd-drop;
   }
 }
 .bar {
