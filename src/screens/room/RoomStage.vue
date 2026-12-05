@@ -737,8 +737,14 @@ button {
   background: var(--pd-color-surface);
   transition: opacity var(--pd-motion-short);
 }
-.pkg:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.pkg:active {
   border-color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pkg:hover {
+    border-color: var(--pd-color-text);
+  }
 }
 .pkg.on {
   background: var(--pd-color-surface-inverse);

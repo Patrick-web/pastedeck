@@ -47,7 +47,8 @@
         <kbd class="hint" aria-hidden="true">⌘↵</kbd>
       </button>
     </div>
-    <div v-if="message || status || shownBlocked || selection.items.length" class="foot">
+    <!-- Always there, one line tall, so a message coming and going never moves the feed above -->
+    <div class="foot" data-test="composer-foot">
       <p v-if="message" class="message" :class="{ bad: !ok }" role="status" data-test="send-result">{{ message }}</p>
       <p v-else-if="status || shownBlocked" class="message" role="status" data-test="composer-status">
         {{ status || shownBlocked }}
@@ -499,13 +500,24 @@ export default defineComponent({
   cursor: pointer;
   visibility: hidden;
 }
-.pkg:hover .pkg-x,
 .pkg:focus-within .pkg-x {
   visibility: visible;
 }
-.pkg-x:hover {
+@media (hover: hover) and (pointer: fine) {
+  .pkg:hover .pkg-x {
+    visibility: visible;
+  }
+}
+/* Pressed: the same feedback for a finger, the moment it lands */
+.pkg-x:active {
   background: var(--pd-color-danger);
   color: var(--pd-color-bg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pkg-x:hover {
+    background: var(--pd-color-danger);
+    color: var(--pd-color-bg);
+  }
 }
 .pkg-x:focus-visible {
   outline: 2px solid var(--pd-color-text);
@@ -563,8 +575,14 @@ export default defineComponent({
   background: transparent;
   color: var(--pd-color-text);
 }
-.square:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.square:active {
   background: var(--pd-color-surface-sunken);
+}
+@media (hover: hover) and (pointer: fine) {
+  .square:hover {
+    background: var(--pd-color-surface-sunken);
+  }
 }
 /* Send is the primary key: inverse, with the shortcut it answers to. */
 .send {
@@ -687,10 +705,12 @@ textarea.mono::selection {
   display: flex;
   align-items: baseline;
   gap: 12px;
+  min-height: 20px;
 }
 .message {
   flex: 1;
   margin: 0;
+  line-height: 20px;
   font-family: var(--pd-font-display);
   font-size: var(--pd-type-footnote-size, 13px);
   color: var(--pd-color-text-secondary);
@@ -708,9 +728,10 @@ textarea.mono::selection {
 .counter.over {
   color: var(--pd-color-danger);
 }
+/* One line tall like the message; the ::before gives it a 44 px tall target */
 .link {
+  position: relative;
   margin-left: 8px;
-  min-height: 32px;
   border: 0;
   background: none;
   padding: 0;
@@ -719,6 +740,11 @@ textarea.mono::selection {
   font-weight: 700;
   text-decoration: underline;
   cursor: pointer;
+}
+.link::before {
+  content: "";
+  position: absolute;
+  inset: -12px -4px;
 }
 .message.bad {
   color: var(--pd-color-danger);

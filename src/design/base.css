@@ -10,6 +10,18 @@ body,
 	margin: 0;
 	height: 100%;
 }
+/* The app shell tracks the visible area as the browser's bars show and hide. */
+#app {
+	height: 100dvh;
+	/* Landscape on a notched phone: keep the screens clear of the notch at the side */
+	padding-left: env(safe-area-inset-left, 0px);
+	padding-right: env(safe-area-inset-right, 0px);
+}
+/* An app with its own scrolling feed: no pull-to-refresh or page rubber band behind it. */
+html,
+body {
+	overscroll-behavior: none;
+}
 html {
 	background: var(--pd-color-bg);
 	color: var(--pd-color-text);
@@ -41,6 +53,26 @@ textarea,
 select {
 	font: inherit;
 	color: inherit;
+}
+
+/* Controls answer at once (no wait for a double-tap zoom) and a long press doesn't select their label. */
+button,
+a,
+label,
+summary,
+[role="button"],
+[role="radio"],
+[role="menuitem"] {
+	touch-action: manipulation;
+}
+button,
+summary,
+[role="button"],
+[role="radio"],
+[role="menuitem"] {
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
 }
 
 h1,
@@ -98,4 +130,9 @@ kbd,
 		animation-iteration-count: 1 !important;
 		transition-duration: 1ms !important;
 	}
+}
+
+/* Pictures inside controls (a pasted image's thumbnail) keep the long-press menu, to save or share them. */
+button img {
+	-webkit-touch-callout: default;
 }

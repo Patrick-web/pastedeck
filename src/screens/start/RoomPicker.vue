@@ -251,8 +251,14 @@ h1 {
   text-align: left;
   cursor: pointer;
 }
-.rejoin:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.rejoin:active {
   border-color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .rejoin:hover {
+    border-color: var(--pd-color-text);
+  }
 }
 .rejoin-top {
   max-width: min(440px, 60%);
@@ -350,8 +356,14 @@ h2 {
   color: var(--pd-color-text-secondary);
   font-size: 14px;
 }
-.read:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.read:active {
   color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .read:hover {
+    color: var(--pd-color-text);
+  }
 }
 
 @media (max-width: 1000px) and (min-width: 761px) and (orientation: landscape) {

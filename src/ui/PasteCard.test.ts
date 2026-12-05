@@ -260,3 +260,35 @@ describe("PasteCard: delivery of your pastes", () => {
 		expect(mountCard(entry(text("hi"))).find("[data-test=delivery]").exists()).toBe(false);
 	});
 });
+
+describe("PasteCard: long text", () => {
+	/** jsdom has no layout: make every clamped box report more text than it shows. */
+	function overflowing(more: boolean) {
+		vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(more ? 400 : 100);
+		vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+	}
+
+	it("offers Show all when the text is cut off, and opens it", async () => {
+		overflowing(true);
+		const card = mountCard(entry(text("long words ".repeat(400))));
+		await flushPromises();
+		const more = card.find("[data-test=show-all]");
+		expect(more.text()).toBe("Show all");
+		expect(more.attributes("aria-expanded")).toBe("false");
+		await more.trigger("click");
+		expect(card.find("[data-test=paste-text]").classes()).toContain("open");
+		expect(card.find("[data-test=show-all]").text()).toBe("Show less");
+	});
+
+	it("doesn't offer Show all when everything fits", async () => {
+		overflowing(false);
+		const card = mountCard(entry(text("short")));
+		await flushPromises();
+		expect(card.find("[data-test=show-all]").exists()).toBe(false);
+	});
+
+	it("shortens a long file name in the middle, keeping its end", () => {
+		const card = mountCard(entry(file("file", "Q3-2027 Northwind board pack FINAL v12 reviewed by legal.pdf")));
+		expect(card.find(".file-name").text()).toMatch(/^Q3-2027.*….*legal\.pdf$/);
+	});
+});

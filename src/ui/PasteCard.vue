@@ -36,7 +36,10 @@
       </div>
 
       <!-- Formatted text -->
-      <div v-else-if="kind === 'markdown'" class="md box clamp" dir="auto" data-test="paste-text"><MarkdownView :source="text" /></div>
+      <div v-else-if="kind === 'markdown'" class="md box">
+        <div ref="clampEl" class="clamp" :class="{ open: showAll }" dir="auto" data-test="paste-text"><MarkdownView :source="text" /></div>
+        <button v-if="clamped" class="more" type="button" data-test="show-all" :aria-expanded="showAll ? 'true' : 'false'" @click="showAll = !showAll">{{ showAll ? "Show less" : "Show all" }}</button>
+      </div>
 
       <!-- Image -->
       <div v-else-if="kind === 'image' && file" class="images">
@@ -50,7 +53,7 @@
         <div class="file" data-test="paste-file">
           <span class="file-icon"><PIcon :name="fileIcon(file.file_name, file.file_type)" :size="22" data-test="file-icon" /></span>
           <span class="file-text">
-            <span class="file-name" :title="file.file_name">{{ middle(file.file_name) }}</span>
+            <span class="file-name" :title="file.file_name">{{ middleOfName(file.file_name, 34) }}</span>
             <span class="file-meta pd-num"><template v-if="ext !== '?'">{{ ext }} · </template>{{ readout(formatBytes(file.file_size)) }}</span>
           </span>
         </div>
@@ -58,7 +61,11 @@
       </template>
 
       <!-- Plain text -->
-      <p v-else class="text box clamp" dir="auto" data-test="paste-text">{{ text }}</p>
+      <div v-else class="box">
+        <p ref="clampEl" class="text clamp" :class="{ open: showAll }" dir="auto" data-test="paste-text">{{ text }}</p>
+        <!-- Past eight lines the box is cut off; this opens the rest (Copy always takes all of it) -->
+        <button v-if="clamped" class="more" type="button" data-test="show-all" :aria-expanded="showAll ? 'true' : 'false'" @click="showAll = !showAll">{{ showAll ? "Show less" : "Show all" }}</button>
+      </div>
     </div>
 
     <footer v-if="hasFoot" class="foot" :class="{ split: showDelivery }">
@@ -114,6 +121,7 @@
  */
 import { defineComponent, h, type PropType } from "vue";
 import { fileIcon } from "../pastes/fileKind";
+import { middleOfName } from "../pastes/fileName";
 import PIcon from "./PIcon.vue";
 import FilePreview from "./preview/FilePreview.vue";
 import { renderMarkdown } from "./markdown";
@@ -171,7 +179,7 @@ export default defineComponent({
     open: (entry: TimelineEntry) => Boolean(entry),
     retry: (entry: TimelineEntry) => Boolean(entry),
   },
-  data: () => ({ copied: false, copyFailed: false, STEPS, LED_STEPS }),
+  data: () => ({ copied: false, copyFailed: false, STEPS, LED_STEPS, showAll: false, clamped: false, sizeWatch: null as ResizeObserver | null }),
   watch: {
     // Learn the board's places even before any of your pastes needs them.
     devices: {
@@ -180,6 +188,17 @@ export default defineComponent({
       },
       immediate: true,
     },
+  },
+  mounted() {
+    this.measure();
+    const el = this.$refs.clampEl as HTMLElement | undefined;
+    if (el && typeof ResizeObserver !== "undefined") {
+      this.sizeWatch = new ResizeObserver(() => this.measure());
+      this.sizeWatch.observe(el);
+    }
+  },
+  beforeUnmount() {
+    this.sizeWatch?.disconnect();
   },
   computed: {
     mine(): boolean {
@@ -275,11 +294,12 @@ export default defineComponent({
     deviceColourVar,
     formatBytes,
     readout,
-    middle(name: string): string {
-      if (name.length <= 34) return name;
-      const dot = name.lastIndexOf(".");
-      const tail = dot > 0 ? name.slice(dot - 6) : name.slice(-10);
-      return `${name.slice(0, 34 - tail.length - 1)}…${tail}`;
+    middleOfName,
+    /** Whether the clamped text shows less than all of itself (kept while it is open). */
+    measure() {
+      const el = this.$refs.clampEl as HTMLElement | undefined;
+      if (!el || this.showAll) return;
+      this.clamped = el.scrollHeight > el.clientHeight + 1;
     },
     async copy() {
       try {
@@ -333,7 +353,12 @@ export default defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* "You" never shrinks; the device it went to does */
+.mine .who {
+  flex: none;
+}
 .to {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -435,11 +460,36 @@ export default defineComponent({
     transition: none;
   }
 }
+/* Eight lines, cut inside the box's padding so no part of a ninth line shows */
 .clamp {
   display: -webkit-box;
   -webkit-line-clamp: 8;
+  line-clamp: 8;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.clamp.open {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+}
+.more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-mono);
+  font-size: var(--pd-type-caption-size);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 .text {
   margin: 0;
@@ -529,6 +579,10 @@ export default defineComponent({
   display: inline;
   background: none;
   padding: 0;
+}
+/* Long emails and links in formatted text wrap rather than run past the box */
+.md {
+  overflow-wrap: anywhere;
 }
 .md :deep(h3),
 .md :deep(h4),
@@ -680,8 +734,14 @@ export default defineComponent({
   text-decoration: none;
   cursor: pointer;
 }
-.btn:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.btn:active {
   border-color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    border-color: var(--pd-color-text);
+  }
 }
 .btn.icon {
   padding: 0 10px;

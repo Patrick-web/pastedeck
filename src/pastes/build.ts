@@ -1,4 +1,8 @@
+import { limitFileName } from "./fileName";
 import type { FilePaste, FilePasteType, TextPaste, TextPasteType } from "./types";
+
+/** The longest file name the other side accepts (transfer/protocol.ts). */
+const MAX_FILE_NAME = 255;
 
 export type BuildTextResult = { paste: TextPaste; error?: undefined } | { paste?: undefined; error: "empty" };
 
@@ -25,8 +29,8 @@ export async function buildFilePaste(type: FilePasteType, file: File): Promise<F
 	return {
 		id: crypto.randomUUID(),
 		paste_type: type,
-		text_content: file.name,
-		file_name: file.name,
+		text_content: limitFileName(file.name, MAX_FILE_NAME),
+		file_name: limitFileName(file.name, MAX_FILE_NAME),
 		file_type: file.type,
 		file_size: file.size,
 		file_buffer: await file.arrayBuffer(),

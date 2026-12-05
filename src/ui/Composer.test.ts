@@ -25,6 +25,24 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe("Composer: the line under the bar", () => {
+	it("keeps its place when there is nothing to say, so a message never pushes the feed", async () => {
+		vi.useFakeTimers();
+		const { wrapper } = setup(["no-peers"]);
+		expect(wrapper.find("[data-test=composer-foot]").exists()).toBe(true);
+		const box = wrapper.find("[data-test=composer-text]");
+		(box.element as HTMLTextAreaElement).value = "hi";
+		await box.trigger("input");
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+		expect(wrapper.find("[data-test=send-result]").exists()).toBe(true);
+		vi.advanceTimersByTime(5000);
+		await flushPromises();
+		expect(wrapper.find("[data-test=send-result]").exists()).toBe(false);
+		expect(wrapper.find("[data-test=composer-foot]").exists()).toBe(true);
+	});
+});
+
 describe("Composer", () => {
 	it("lights Send while a phone keyboard is still composing the first word (Android)", async () => {
 		const { wrapper } = setup();

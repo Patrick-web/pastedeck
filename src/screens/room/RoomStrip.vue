@@ -470,8 +470,14 @@ button:focus-visible {
   border: 1.5px solid var(--pd-color-border-strong);
   transition: opacity var(--pd-motion-short);
 }
-.dev:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.dev:active {
   border-color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dev:hover {
+    border-color: var(--pd-color-text);
+  }
 }
 .dev.on {
   background: var(--pd-color-surface-inverse);
@@ -553,9 +559,16 @@ button:focus-visible {
   font-size: 11px;
   font-weight: 700;
 }
-.socket:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.socket:active {
   color: var(--pd-color-text);
   border-color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .socket:hover {
+    color: var(--pd-color-text);
+    border-color: var(--pd-color-text);
+  }
 }
 /* Offline: the links fade; You stays readable */
 .offline :is(.drawing, .seats > :not(.you), .scroller > :not(.you)) {
@@ -668,8 +681,14 @@ button:focus-visible {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.board-link:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.board-link:active {
   border-color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .board-link:hover {
+    border-color: var(--pd-color-text);
+  }
 }
 .rail-body {
   position: relative;

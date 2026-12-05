@@ -17,6 +17,9 @@ applyTheme();
 appInstaller();
 startUpdates();
 
-const app = createApp(App);
+// Dev only: `?data=demo|worst|empty|one|many` opens a room filled with test data (src/dev/).
+const devData = import.meta.env.DEV && new URLSearchParams(location.search).has("data");
+const root = devData ? (await import("./dev/DevRoom.vue")).default : App;
+const app = createApp(root);
 app.directive("highlightjs", highlightjs);
 app.mount("#app");

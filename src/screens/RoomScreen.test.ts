@@ -113,6 +113,21 @@ describe("RoomScreen: a device that can't be reached", () => {
 	});
 });
 
+describe("RoomScreen: first paint", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it("lays out for its real width straight away, not the phone layout first", async () => {
+		vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} unobserve() {} });
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1440, height: 900 } as DOMRect);
+		const { wrapper } = setup();
+		await flushPromises();
+		expect(wrapper.find("[data-test=room-screen]").classes()).toContain("expanded");
+	});
+});
+
 describe("RoomScreen: header", () => {
 	it("shows a chosen name as its words, with any number of them", () => {
 		const { wrapper } = setup(undefined, { code: "gdg-ke-2027-café-x" });
@@ -120,6 +135,20 @@ describe("RoomScreen: header", () => {
 
 		expect(header.text()).toBe("gdg-ke-2027-café-x");
 		expect(header.attributes("title")).toBe("gdg ke 2027 café x");
+	});
+
+	it("sets a long name smaller, so all six words fit on a phone", () => {
+		const long = setup(undefined, { code: "northwind-holdings-quarterly-engineering-offsite-reykjavík" }).wrapper;
+		expect(long.find("[data-test=room-code]").classes()).toContain("long");
+		const short = setup(undefined, { code: "maple-river-tiger-cloud" }).wrapper;
+		expect(short.find("[data-test=room-code]").classes()).not.toContain("long");
+	});
+
+	it("keeps the status words apart from Try now, so a long status can't push it off", () => {
+		const { wrapper } = setup(fakeSession({ status: "reconnecting", offline: true }));
+		const status = wrapper.find("[data-test=room-status]");
+		expect(status.find(".st-text").exists()).toBe(true);
+		expect(status.find(".st-text [data-test=retry-now]").exists()).toBe(false);
 	});
 
 	it("shows the room code and who is here", async () => {
@@ -631,6 +660,21 @@ describe("RoomScreen: installing", () => {
 		await wrapper.find("[data-test=nudge-dismiss]").trigger("click");
 		expect(wrapper.find("[data-test=install-nudge]").exists()).toBe(false);
 		expect(JSON.parse(localStorage.getItem("pd-install") ?? "{}").dismissals).toBe(1);
+	});
+
+	it("doesn't pop in later on its own: it waits for the next paste, which moves the feed anyway", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper, timeline } = setup(session);
+		timeline.addReceived({ id: "t", paste_type: "text", text_content: "hi", live_paste: true }, "a", "Phone");
+		await flushPromises();
+		appInstaller().state.method = "prompt";
+		await flushPromises();
+		expect(wrapper.find("[data-test=install-nudge]").exists()).toBe(false);
+
+		timeline.addReceived({ id: "u", paste_type: "text", text_content: "again", live_paste: true }, "a", "Phone");
+		await flushPromises();
+		expect(wrapper.find("[data-test=install-nudge]").exists()).toBe(true);
 	});
 
 	it("shows the Add to Home Screen steps on iPhone, with the room's link to copy", async () => {

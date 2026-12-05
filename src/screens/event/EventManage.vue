@@ -140,8 +140,14 @@ h3 {
   font-size: var(--pd-type-footnote-size);
   cursor: pointer;
 }
-.btn:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.btn:active {
   background: var(--pd-color-surface-sunken);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    background: var(--pd-color-surface-sunken);
+  }
 }
 .off {
   opacity: 0.45;

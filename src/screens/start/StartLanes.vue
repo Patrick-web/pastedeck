@@ -166,9 +166,16 @@ export default defineComponent({
   text-align: left;
   color: var(--pd-color-text-secondary);
 }
-.card.way:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.card.way:active {
   border-color: var(--pd-color-text-secondary);
   color: var(--pd-color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .card.way:hover {
+    border-color: var(--pd-color-text-secondary);
+    color: var(--pd-color-text);
+  }
 }
 .card.way.on {
   border-color: var(--sig);

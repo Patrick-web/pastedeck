@@ -24,11 +24,16 @@
   border-color: var(--pd-color-border);
   border-bottom-color: var(--pd-color-border-strong);
 }
-:root :is(.btn.btn, .event-btn.event-btn, .icon-btn.icon-btn):not(:disabled):hover {
-  background: var(--pd-color-surface-sunken);
-  border-color: var(--pd-color-border-strong);
+/* Hover only with a mouse or trackpad: on touch it would stick after the tap. */
+@media (hover: hover) and (pointer: fine) {
+  :root :is(.btn.btn, .event-btn.event-btn, .icon-btn.icon-btn):not(:disabled):hover {
+    background: var(--pd-color-surface-sunken);
+    border-color: var(--pd-color-border-strong);
+  }
 }
+/* Pressed, the moment a finger lands: every input gets this. */
 :root :is(.btn.btn, .event-btn.event-btn, .icon-btn.icon-btn):not(:disabled):active {
+  background: var(--pd-color-surface-sunken);
   translate: 0 1px;
   border-bottom-width: 2px;
 }
@@ -44,10 +49,15 @@
   border-color: var(--pd-color-surface-inverse);
   border-bottom-color: color-mix(in oklab, var(--pd-color-surface-inverse) 55%, var(--pd-color-bg));
 }
-:root .btn.btn.primary:not(:disabled):hover {
+:root .btn.btn.primary:not(:disabled):active {
   background: color-mix(in oklab, var(--pd-color-surface-inverse) 88%, var(--pd-color-text));
-  border-color: var(--pd-color-surface-inverse);
-  border-bottom-color: color-mix(in oklab, var(--pd-color-surface-inverse) 55%, var(--pd-color-bg));
+}
+@media (hover: hover) and (pointer: fine) {
+  :root .btn.btn.primary:not(:disabled):hover {
+    background: color-mix(in oklab, var(--pd-color-surface-inverse) 88%, var(--pd-color-text));
+    border-color: var(--pd-color-surface-inverse);
+    border-bottom-color: color-mix(in oklab, var(--pd-color-surface-inverse) 55%, var(--pd-color-bg));
+  }
 }
 /* The hint is decoration: the alt text after "/" keeps screen readers from reading it. */
 :root .btn.btn.primary::after {
@@ -81,13 +91,22 @@
   color: var(--pd-color-danger);
   border-color: var(--pd-color-danger);
 }
-:root .btn.btn:is(.destructive, .danger):not(:disabled):is(:hover, :focus-visible),
-:root .p-item.danger > .p-row:is(:hover, :focus-visible) {
+:root .btn.btn:is(.destructive, .danger):not(:disabled):is(:focus-visible, :active),
+:root .p-item.danger > .p-row:is(:focus-visible, :active) {
   /* Hard-stop hatching at 45°, not a gradient. */
   background: repeating-linear-gradient(-45deg,
     color-mix(in oklab, var(--pd-color-danger) 30%, transparent) 0 1.5px,
     transparent 1.5px 6px);
   border-color: var(--pd-color-danger);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root .btn.btn:is(.destructive, .danger):not(:disabled):hover,
+  :root .p-item.danger > .p-row:hover {
+    background: repeating-linear-gradient(-45deg,
+      color-mix(in oklab, var(--pd-color-danger) 30%, transparent) 0 1.5px,
+      transparent 1.5px 6px);
+    border-color: var(--pd-color-danger);
+  }
 }
 :root .btn.btn:is(.destructive, .danger):focus-visible {
   outline-color: var(--pd-color-danger);

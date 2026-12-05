@@ -409,6 +409,9 @@ export default defineComponent({
     },
   },
   mounted() {
+    // Measure now, before the first paint, so a wide screen never shows the phone layout first.
+    const width = (this.$refs.root as HTMLElement | undefined)?.getBoundingClientRect().width;
+    if (width) this.width = width;
     if (typeof ResizeObserver !== "undefined") {
       this.observer = new ResizeObserver(([entry]) => {
         if (entry) this.width = entry.contentRect.width;
@@ -783,6 +786,12 @@ h1 {
   background: var(--pd-color-bg);
   padding: 10px;
   font: 12px/1.4 ui-monospace, "SF Mono", monospace;
+}
+/* iOS zooms into any field under 16 px when it is focused */
+@media (pointer: coarse) {
+  .link-field {
+    font-size: 16px;
+  }
 }
 .warn-line {
   display: flex;

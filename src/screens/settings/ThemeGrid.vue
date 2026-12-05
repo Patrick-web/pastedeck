@@ -98,8 +98,14 @@ export default defineComponent({
   text-align: left;
   cursor: pointer;
 }
-.tile:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.tile:active {
   background: var(--pd-color-surface-sunken);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tile:hover {
+    background: var(--pd-color-surface-sunken);
+  }
 }
 .tile[aria-checked="true"] {
   border-color: var(--pd-color-surface-inverse);

@@ -417,8 +417,14 @@ th {
   background: #fff;
   cursor: zoom-in;
 }
-.pdf-page:hover {
+/* Pressed: the same feedback for a finger, the moment it lands */
+.pdf-page:active {
   border-color: var(--pd-color-border-strong);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pdf-page:hover {
+    border-color: var(--pd-color-border-strong);
+  }
 }
 .pdf-page:focus-visible {
   outline: 2px solid var(--pd-color-text);
