@@ -863,8 +863,6 @@ export default defineComponent({
   margin: auto;
   width: 100%;
   max-width: 720px;
-  border: 1px solid var(--pd-color-border-strong);
-  background: var(--pd-color-surface);
   padding-top: 20px;
 }
 .pair-ref {
