@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import raw from "../public/site.webmanifest?raw";
 import { readLaunch } from "./pwa/launch";
@@ -47,6 +48,14 @@ describe("web app manifest", () => {
 			}
 		}
 		expect(manifest.screenshots.length).toBeLessThanOrEqual(8);
+	});
+
+	it("declares each screenshot at the size the image really is", () => {
+		for (const shot of manifest.screenshots) {
+			// A PNG keeps its width and height at bytes 16–23 of the file.
+			const png = readFileSync(`public${shot.src}`);
+			expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, shot.src).toBe(shot.sizes);
+		}
 	});
 
 	it("has shortcuts the app understands", () => {
