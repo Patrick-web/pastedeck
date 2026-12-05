@@ -107,7 +107,7 @@ describe("RoomScreen: header", () => {
 		expect(header.find("[data-test=open-settings]").exists()).toBe(false);
 		expect(header.find("[data-test=leave-room]").exists()).toBe(false);
 		expect(header.text()).not.toMatch(/^room/i);
-		expect(header.find("[data-test=add-device]").text()).toBe("Add device");
+		expect(header.find("[data-test=add-device]").exists()).toBe(false);
 		expect(wrapper.find("[data-test=status-strip] [data-test=room-status]").exists()).toBe(true);
 	});
 
@@ -171,7 +171,7 @@ describe("RoomScreen: header", () => {
 		await flushPromises();
 		expect(wrapper.find("[data-test=room-pairing]").exists()).toBe(false);
 		expect(wrapper.text()).toContain("still here");
-		await wrapper.find("[data-test=add-device]").trigger("click");
+		await wrapper.find("[data-test=add-slot]").trigger("click");
 		expect(wrapper.find("[data-test=add-dialog] [data-test=pairing]").exists()).toBe(true);
 	});
 
@@ -180,7 +180,7 @@ describe("RoomScreen: header", () => {
 		phoneAndMac(session);
 		const { wrapper } = setup(session);
 
-		await wrapper.find("[data-test=add-device]").trigger("click");
+		await wrapper.find("[data-test=add-slot]").trigger("click");
 
 		expect(wrapper.find("[data-test=add-dialog] [data-test=pairing]").exists()).toBe(true);
 		expect(wrapper.find("[data-test=add-dialog] [data-test=pair-status]").text()).toBe("3 devices here");
@@ -632,11 +632,18 @@ describe("RoomScreen: Nearby", () => {
 		expect(wrapper.find("[data-test=pair-words]").exists()).toBe(false);
 	});
 
+	it("shows it's listening for devices on the board while alone, not in the card", () => {
+		const { wrapper } = nearby();
+		expect(wrapper.find("[data-test=listening]").text()).toBe("Listening");
+		expect(wrapper.find("[data-test=nearby-help]").text()).not.toContain("Looking");
+		expect(wrapper.find("[data-test=room-pairing] .pd-pads").exists()).toBe(false);
+	});
+
 	it("explains the same from Add device", async () => {
 		const session = fakeSession();
 		strangers(session);
 		const { wrapper } = nearby(session);
-		await wrapper.find("[data-test=add-device]").trigger("click");
+		await wrapper.find("[data-test=add-slot]").trigger("click");
 		expect(wrapper.find("[data-test=add-dialog] [data-test=nearby-help]").exists()).toBe(true);
 	});
 
@@ -731,6 +738,7 @@ describe("RoomScreen: Nearby", () => {
 			expect(wrapper.find("[data-paste]").exists()).toBe(false);
 
 			await toggle.setValue(true);
+			await flushPromises();
 			expect(wrapper.find("[data-test=nearby-request]").exists()).toBe(false);
 			expect(wrapper.find("[data-paste]").text()).toContain("owl");
 			timeline.addReceived(text("seal says hi"), "b", "Lucky Seal");

@@ -315,4 +315,8 @@ export default defineComponent({
   font-size: 13px;
   color: var(--pd-color-danger);
 }
+.word .text,
+.draft {
+  text-transform: capitalize;
+}
 </style>

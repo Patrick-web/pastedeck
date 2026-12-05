@@ -303,9 +303,6 @@ export default defineComponent({
   gap: 8px;
   min-width: 0;
 }
-.card.mine {
-  border-left: 3px solid var(--pd-color-text);
-}
 /* Same device as the paste above: 12px instead of the feed's 24px, so a run reads as one */
 .card.grouped {
   margin-top: -12px;
@@ -545,7 +542,6 @@ export default defineComponent({
   padding-left: 1.3em;
 }
 .md :deep(blockquote) {
-  border-left: 3px solid var(--pd-color-border);
   padding-left: 10px;
   color: var(--pd-color-text-secondary);
 }
@@ -567,7 +563,6 @@ export default defineComponent({
   max-height: 280px;
   padding: 0;
   border: 1px solid var(--pd-color-border);
-  border-left: 3px solid var(--kind);
   background: var(--pd-color-surface-sunken);
   cursor: zoom-in;
 }

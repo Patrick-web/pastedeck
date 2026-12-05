@@ -4,8 +4,9 @@
     <div class="scroller" role="radiogroup" aria-label="Send to">
       <button type="button" role="radio" class="you" :class="{ on: everyone }" :aria-checked="everyone" :aria-label="youLabel"
         data-test="everyone" @click="pick('everyone')">
-        <span class="name"><PIcon class="kind" :name="deviceIcon(selfKind)" :size="13" :data-kind="deviceIcon(selfKind)" data-test="kind" /><b>YOU</b></span>
-        <span v-if="toWord(7)" class="to">{{ toWord(7) }}</span>
+        <span class="name"><PIcon class="kind" :name="deviceIcon(selfKind)" :size="13" :data-kind="deviceIcon(selfKind)" data-test="kind" /><b>YOU</b><span v-if="listening" class="self" data-test="nearby-self" :title="selfName"> · {{ selfName }}<template v-if="selfCode"> · {{ selfCode }}</template></span></span>
+        <span v-if="toWord(7) && !(listening && !devices.length)" class="to">{{ toWord(7) }}</span>
+        <span v-if="listening && !devices.length" class="listen" data-test="listening" role="status"><i></i><i></i><i></i><b class="listen-word">Listening</b></span>
       </button>
       <template v-for="c in chips" :key="c.id">
         <svg class="hop" :class="[`p-${c.act.path}`, { chosen: c.chosen, dim: c.dim, gone: c.gone, sweep: !!sweeps[c.id] }]" width="26" height="12" aria-hidden="true">
@@ -56,8 +57,9 @@
       <div class="seats" role="radiogroup" aria-label="Send to">
         <button type="button" role="radio" class="you big" :class="{ on: everyone }" :aria-checked="everyone" :aria-label="youLabel"
           data-test="everyone" :style="{ top: `${OFF}px`, width: `${width}px`, height: `${YOU_H}px` }" @click="pick('everyone')">
-          <span class="name"><PIcon class="kind" :name="deviceIcon(selfKind)" :size="14" :data-kind="deviceIcon(selfKind)" data-test="kind" /><b>YOU</b></span>
-          <span v-if="toWord(12)" class="to">{{ toWord(12) }}</span>
+          <span class="name"><PIcon class="kind" :name="deviceIcon(selfKind)" :size="14" :data-kind="deviceIcon(selfKind)" data-test="kind" /><b>YOU</b><span v-if="listening" class="self" data-test="nearby-self" :title="selfName"> · {{ selfName }}<template v-if="selfCode"> · {{ selfCode }}</template></span></span>
+          <span v-if="toWord(12) && !(listening && !devices.length)" class="to">{{ toWord(12) }}</span>
+        <span v-if="listening && !devices.length" class="listen" data-test="listening" role="status"><i></i><i></i><i></i><b class="listen-word">Listening</b></span>
         </button>
         <button v-for="t in geo.traces" :key="t.id" type="button" role="radio" class="dev big" :class="chipClass(t.chip)"
           :aria-checked="t.chip.chosen" :aria-label="t.chip.act.aria" :aria-hidden="t.chip.gone || undefined" :tabindex="t.chip.gone ? -1 : undefined"
@@ -141,6 +143,10 @@ export default defineComponent({
     orientation: { type: String as PropType<"row" | "column">, default: "row" },
     width: { type: Number, default: 248 },
     offline: { type: Boolean, default: false },
+    /** Nearby: waiting for other devices on the network, shown as a signal on the You chip. */
+    listening: { type: Boolean, default: false },
+    /** Nearby: this device's short code, shown after its name on the You chip. */
+    selfCode: { type: String, default: "" },
   },
   emits: {
     pick: (recipient: string) => Boolean(recipient),
@@ -717,5 +723,44 @@ button:focus-visible {
   .silk.gone {
     animation-duration: 1ms;
   }
+}
+/* Listening (Nearby, alone): three bars that rise in turn, like a signal being searched for */
+.listen {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.listen-word {
+  margin-left: 6px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+.listen i {
+  width: 3px;
+  height: 4px;
+  background: currentColor;
+  animation: pd-listen 1.2s steps(1) infinite;
+}
+.listen i:nth-child(2) { height: 8px; animation-delay: 0.2s; }
+.listen i:nth-child(3) { height: 12px; animation-delay: 0.4s; }
+@keyframes pd-listen {
+  0%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .listen i { animation: none; }
+}
+.reduced .listen i { animation: none; }
+.self {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 </style>
