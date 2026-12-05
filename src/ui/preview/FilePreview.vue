@@ -433,7 +433,8 @@ th {
 .pdf-viewer {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  /* Over everything the app shows, the update notice (60) and settings (60) included; Turnstile (100) stays on top. */
+  z-index: 80;
   background: #000;
   display: flex;
   align-items: center;
