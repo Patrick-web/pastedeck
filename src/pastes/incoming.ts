@@ -1,4 +1,5 @@
 import { safeBlobType } from "./blobType";
+import { limitFileName } from "./fileName";
 import type { FilePasteType, Paste, TextPasteType } from "./types";
 
 const TEXT_TYPES: ReadonlySet<unknown> = new Set<TextPasteType>(["text", "code"]);
@@ -35,7 +36,7 @@ export function readIncomingPaste(raw: unknown, { maxBytes }: { maxBytes: number
 		if (!buffer || buffer.byteLength > maxBytes) return null;
 		if (typeof raw.file_name !== "string" || !raw.file_name) return null;
 
-		const fileName = raw.file_name.slice(0, MAX_NAME_LENGTH);
+		const fileName = limitFileName(raw.file_name, MAX_NAME_LENGTH);
 		const fileType = typeof raw.file_type === "string" ? raw.file_type : "";
 		// Only images the browser shows from a safe blob (blobType.ts); SVG, HEIC and the like are files.
 		const isImage = type === "image" && fileType.startsWith("image/") && safeBlobType(fileType) === fileType;

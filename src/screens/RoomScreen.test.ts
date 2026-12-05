@@ -122,6 +122,20 @@ describe("RoomScreen: header", () => {
 		expect(header.attributes("title")).toBe("gdg ke 2027 café x");
 	});
 
+	it("sets a long name smaller, so all six words fit on a phone", () => {
+		const long = setup(undefined, { code: "northwind-holdings-quarterly-engineering-offsite-reykjavík" }).wrapper;
+		expect(long.find("[data-test=room-code]").classes()).toContain("long");
+		const short = setup(undefined, { code: "maple-river-tiger-cloud" }).wrapper;
+		expect(short.find("[data-test=room-code]").classes()).not.toContain("long");
+	});
+
+	it("keeps the status words apart from Try now, so a long status can't push it off", () => {
+		const { wrapper } = setup(fakeSession({ status: "reconnecting", offline: true }));
+		const status = wrapper.find("[data-test=room-status]");
+		expect(status.find(".st-text").exists()).toBe(true);
+		expect(status.find(".st-text [data-test=retry-now]").exists()).toBe(false);
+	});
+
 	it("shows the room code and who is here", async () => {
 		const session = fakeSession();
 		phoneAndMac(session);

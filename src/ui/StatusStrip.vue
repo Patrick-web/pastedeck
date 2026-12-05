@@ -58,6 +58,15 @@ export default defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The state's words give way (with "…"); the LED and Try now never do */
+.status-strip :deep(.st-text) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-strip :deep(.st-left > :not(.st-text)) {
+  flex: none;
+}
 .status-strip :deep(.st-item) {
   color: var(--pd-color-text);
 }

@@ -82,3 +82,11 @@ describe("readIncomingPaste", () => {
 		expect(paste?.paste_type).toBe("file");
 	});
 });
+
+describe("readIncomingPaste: long file names", () => {
+	it("shortens a name past 255 characters but keeps its extension", () => {
+		const paste = read(filePaste({ file_name: `${"Board pack ".repeat(30)}.pdf` })) as FilePaste;
+		expect(paste.file_name.length).toBe(255);
+		expect(paste.file_name.endsWith(".pdf")).toBe(true);
+	});
+});

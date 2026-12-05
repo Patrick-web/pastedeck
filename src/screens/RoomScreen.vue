@@ -7,7 +7,7 @@
           <template v-if="nearby">
             <h1 class="words" data-test="nearby-title">Nearby</h1>
           </template>
-          <h1 v-else class="words" data-test="room-code" :title="words.join(' ')">
+          <h1 v-else class="words" :class="{ long: longName }" data-test="room-code" :title="words.join(' ')">
             <template v-for="(w, i) in words" :key="i"><span v-if="i" class="sep">-</span><span>{{ w }}</span></template>
           </h1>
         </div>
@@ -88,7 +88,7 @@
               </div>
               <div v-for="a in shownArrivals" :key="`a-${a.id}`" class="item">
                 <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
-                  <span class="arr-name">{{ a.name }}</span>
+                  <span class="arr-name" :title="a.name">{{ middleOfName(a.name, 48) }}</span>
                   <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
                   <BoardMeter class="arr-meter" :used="a.received" :max="a.size" :label="`Receiving ${a.name}`" :text="arrivalWord(a)" :tone="a.failed ? 'danger' : 'info'" />
                   <span class="arr-word pd-readout">{{ arrivalWord(a) }}</span>
@@ -111,7 +111,7 @@
 
     <!-- Status strip, shared with the event host: the room's state on the left, Try now when it's down -->
     <StatusStrip status-test="room-status" :wide="expanded" data-test="status-strip">
-      <Led :state="led" data-test="room-led" /> {{ statusRest }}
+      <Led :state="led" data-test="room-led" /> <span class="st-text" :title="statusRest">{{ statusRest }}</span>
       <button v-if="offline" type="button" class="st-action" data-test="retry-now" @click="session.retryNow()">Try now</button>
       <button v-else-if="unreachable.length" type="button" class="st-action" data-test="retry-peers" @click="retryUnreachable">Try again</button>
     </StatusStrip>
@@ -182,6 +182,7 @@
 import { defineComponent, type PropType } from "vue";
 import { canResend } from "../ui/delivery";
 import { trapFocus } from "../ui/trapFocus";
+import { middleOfName } from "../pastes/fileName";
 import { phraseLink, phraseWords } from "../../shared/phrase";
 import PIcon from "../ui/PIcon.vue";
 import PasteCard from "../ui/PasteCard.vue";
@@ -290,6 +291,10 @@ export default defineComponent({
     },
     words(): string[] {
       return phraseWords(this.code);
+    },
+    /** Past about 32 characters the name is set smaller, so even six long words fit a phone. */
+    longName(): boolean {
+      return this.words.join(" ").length > 32;
     },
     devices(): StageDevice[] {
       const s = this.session.state;
@@ -486,6 +491,7 @@ export default defineComponent({
     document.removeEventListener("keydown", this.onKey);
   },
   methods: {
+    middleOfName,
     /** The empty feed's board slot came or went: size the board to it (a phone-sized guess where it can't be measured). */
     observeEmptyBoard(el: unknown) {
       // Called on every render: act only when the slot itself comes or goes.
@@ -787,6 +793,13 @@ export default defineComponent({
   line-clamp: 2;
   overflow: hidden;
 }
+/* Long names (up to six words, 80 characters): smaller, and three lines on a phone */
+.words.long {
+  font-size: 17px;
+  line-height: 22px;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
 /* The words are joined by hyphens (copying gives the code), drawn as spaces. */
 .sep {
   display: inline-block;
@@ -987,7 +1000,7 @@ export default defineComponent({
 }
 .arrival {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   gap: 4px 12px;
   padding: 10px 14px;
   background: var(--pd-color-surface);
@@ -1002,8 +1015,12 @@ export default defineComponent({
   text-overflow: ellipsis;
 }
 .arr-from {
+  max-width: 40vw;
   color: var(--pd-color-text-secondary);
   text-align: right;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .arr-meter {
   align-self: center;
