@@ -166,6 +166,17 @@ describe("PasteCard: images and files", () => {
 		const card = mountCard(entry(file("file", "mine.pdf"), { from: "me", delivery: {} }));
 		expect(card.find("[data-test=save]").exists()).toBe(false);
 	});
+
+	it("puts a labelled Save next to View on images, yours too, not only in the viewer", () => {
+		for (const from of ["zz", "me"]) {
+			const card = mountCard(entry(file("image", "photo.jpg"), { from, delivery: {} }));
+			const save = card.find("[data-test=save]");
+			expect(save.exists(), from).toBe(true);
+			expect(save.text()).toBe("Save");
+			expect(save.attributes("download")).toBe("photo.jpg");
+			expect(card.find("[data-test=view]").exists()).toBe(true);
+		}
+	});
 });
 
 describe("PasteCard: board marks", () => {

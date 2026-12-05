@@ -91,9 +91,9 @@
         <button v-if="kind === 'image'" class="btn" type="button" data-test="view" @click="$emit('open', entry)">
           <PIcon name="image" :size="16" /> View
         </button>
-        <a v-if="file && !mine" class="btn" :class="{ icon: kind === 'image' }" data-test="save" :href="file.file_url"
-          :download="file.file_name" :aria-label="kind === 'image' ? `Save ${file.file_name}` : undefined">
-          <PIcon name="save" :size="16" /><template v-if="kind !== 'image'"> Save</template>
+        <!-- Images: Save on the card as well as in the viewer, yours too. Other files: only ones you received. -->
+        <a v-if="file && (kind === 'image' || !mine)" class="btn" data-test="save" :href="file.file_url" :download="file.file_name">
+          <PIcon name="save" :size="16" /> Save
         </a>
       </div>
     </footer>
@@ -745,14 +745,13 @@ export default defineComponent({
 .file + .file-preview {
   margin-top: 12px;
 }
-/* Phones: a file's Save spans the card, easy to hit */
+/* Phones: the card's keys (View, Save, Open, Send again) fill the width, shared equally; icon keys keep their size */
 @media (max-width: 600px) {
-  .foot:has([data-test=save]:only-child) .actions,
-  .actions:has(> [data-test=save]:only-child) {
-    flex: 1;
+  .actions {
+    flex: 1 1 180px;
   }
-  .actions > [data-test=save]:only-child {
-    flex: 1;
+  .actions > .btn:not(.icon) {
+    flex: 1 1 0;
     justify-content: center;
   }
 }
