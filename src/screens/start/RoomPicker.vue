@@ -462,7 +462,6 @@ h2 {
 .note {
   margin: 0 0 16px;
   padding: 8px 12px;
-  border-left: 3px solid var(--pd-color-info, var(--pd-color-border-strong));
   background: var(--pd-color-surface-sunken);
   font-size: 14px;
   line-height: 20px;
@@ -471,5 +470,8 @@ h2 {
   margin: 0;
   font-size: 14px;
   color: var(--pd-color-danger);
+}
+.rejoin-name {
+  text-transform: capitalize;
 }
 </style>

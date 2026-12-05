@@ -176,4 +176,7 @@ h2 {
     justify-content: flex-start;
   }
 }
+.words span {
+  text-transform: capitalize;
+}
 </style>

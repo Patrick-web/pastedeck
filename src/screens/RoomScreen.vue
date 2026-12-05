@@ -6,19 +6,19 @@
         <div class="title">
           <template v-if="nearby">
             <h1 class="words" data-test="nearby-title">Nearby</h1>
-            <p class="near-self" data-test="nearby-self">You appear as <b>{{ deviceName }}</b><span v-if="selfCode" class="code" title="Your code: others see it next to your name"> · {{ selfCode }}</span></p>
-            <label class="auto" title="Show what every device on this network sends, without asking. Blocked devices stay hidden.">
-              <input type="checkbox" data-test="auto-allow" :checked="autoAllow" @change="setAutoAllow(($event.target as HTMLInputElement).checked)" />
-              Auto-allow
-            </label>
           </template>
           <h1 v-else class="words" data-test="room-code" :title="words.join(' ')">
             <template v-for="(w, i) in words" :key="i"><span v-if="i" class="sep">-</span><span>{{ w }}</span></template>
           </h1>
         </div>
-        <button v-if="!pairing" type="button" class="add-btn" aria-haspopup="dialog" data-test="add-device" @click="openAdd">
-          <PIcon name="qr" :size="18" />Add device
-        </button>
+        <!-- Nearby: Auto-allow at the right end of the header -->
+        <template v-if="nearby">
+            <label class="auto" aria-describedby="auto-tip">
+              <input type="checkbox" data-test="auto-allow" :checked="autoAllow" @change="setAutoAllow(($event.target as HTMLInputElement).checked)" />
+              Auto-allow
+              <span id="auto-tip" class="auto-tip" role="tooltip">Show what every device on this Wi-Fi sends without asking first. Devices you blocked stay hidden.</span>
+            </label>
+        </template>
         <!-- Phone: Settings and Leave room in a small menu (wide screens have them at the bottom of the rail) -->
         <div v-if="!expanded" class="menu-wrap">
           <button ref="menuBtn" type="button" class="icon-btn" aria-label="More" aria-haspopup="menu" :aria-expanded="menuOpen ? 'true' : 'false'"
@@ -54,8 +54,7 @@
         <div class="feed-main">
           <!-- Empty room: the pairing card sits where the feed will be -->
           <div v-if="pairing" class="pair-slot" data-test="room-pairing">
-            <div class="pair-card pd-pads">
-              <MountHoles />
+            <div class="pair-card">
               <NearbyHelp v-if="nearby" :name="deviceName" />
               <Pairing v-else :code="code" />
             </div>
@@ -304,10 +303,10 @@ export default defineComponent({
     selfKind(): DeviceKind {
       return guessDeviceKind(globalThis.navigator?.userAgent ?? "");
     },
-    stripProps(): { devices: StageDevice[]; selfName: string; selfKind: DeviceKind; recipient: string; items: TimelineEntry[]; arrivals: Arrival[]; offline: boolean } {
+    stripProps(): { devices: StageDevice[]; selfName: string; selfKind: DeviceKind; recipient: string; items: TimelineEntry[]; arrivals: Arrival[]; offline: boolean; listening: boolean; selfCode: string} {
       // Nearby: a device you haven't allowed shows no activity on the board either.
       const items = this.nearby ? this.timeline.items.filter((e) => this.shows(e.from)) : this.timeline.items;
-      return { devices: this.devices, selfName: this.deviceName, selfKind: this.selfKind, recipient: this.recipient, items, arrivals: this.shownArrivals, offline: this.offline };
+      return { devices: this.devices, selfName: this.deviceName, selfKind: this.selfKind, recipient: this.recipient, items, arrivals: this.shownArrivals, offline: this.offline, listening: this.nearby, selfCode: this.nearby ? this.selfCode : "" };
     },
     /** The header LED: the room's connection, then how the devices are linked. */
     led(): LedState {
@@ -660,15 +659,6 @@ export default defineComponent({
   position: relative;
   z-index: 4;
 }
-.near-self {
-  margin: 2px 0 0;
-  font-family: var(--pd-font-mono);
-  font-size: 12px;
-  color: var(--pd-color-text-secondary);
-}
-.near-self b {
-  color: var(--pd-color-text);
-}
 /* Nearby: a device waiting for you to allow it */
 .request {
   display: flex;
@@ -685,10 +675,15 @@ export default defineComponent({
   min-width: 0;
 }
 .auto {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
   font-family: var(--pd-font-display);
   font-size: 12px;
   font-weight: 600;
@@ -754,28 +749,6 @@ export default defineComponent({
   color: var(--pd-color-text);
   cursor: pointer;
   flex: none;
-}
-.add-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--pd-color-border-strong);
-  background: transparent;
-  color: var(--pd-color-text);
-  font-family: var(--pd-font-display);
-  font-weight: 600;
-  cursor: pointer;
-  flex: none;
-  white-space: nowrap;
-}
-.add-btn:hover {
-  border-color: var(--pd-color-text);
-}
-.compact .add-btn {
-  min-height: 36px;
-  padding: 0 10px;
 }
 /* Phone: the small menu under the ⋯ button */
 .menu-wrap {
@@ -1127,5 +1100,33 @@ export default defineComponent({
   .board-sheet {
     animation: none;
   }
+}
+/* Room names show each word capitalised; links and storage keep them lower case */
+.words {
+  text-transform: capitalize;
+}
+.auto:hover {
+  border-color: var(--pd-color-text-secondary);
+}
+/* What Auto-allow does: shown on hover or keyboard focus */
+.auto-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  width: 240px;
+  padding: 10px 12px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface-raised, var(--pd-color-surface));
+  color: var(--pd-color-text);
+  font-family: var(--pd-font-body, inherit);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  visibility: hidden;
+}
+.auto:hover .auto-tip,
+.auto:focus-within .auto-tip {
+  visibility: visible;
 }
 </style>

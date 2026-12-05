@@ -38,7 +38,6 @@ export default defineComponent({
   gap: 10px;
   padding: 8px 12px;
   border: 1px solid var(--pd-color-border);
-  border-left: 3px solid var(--pd-color-info, var(--pd-color-border-strong));
   background: var(--pd-color-bg);
   font-size: 13px;
   line-height: 18px;
