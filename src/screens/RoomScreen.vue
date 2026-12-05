@@ -6,7 +6,7 @@
         <div class="title">
           <template v-if="nearby">
             <h1 class="words" data-test="nearby-title">Nearby</h1>
-            <p class="near-self" data-test="nearby-self">You appear as <b>{{ deviceName }}</b></p>
+            <p class="near-self" data-test="nearby-self">You appear as <b>{{ deviceName }}</b><span v-if="selfCode" class="code" title="Your code: others see it next to your name"> · {{ selfCode }}</span></p>
           </template>
           <h1 v-else class="words" data-test="room-code" :title="words.join(' ')">
             <template v-for="(w, i) in words" :key="i"><span v-if="i" class="sep">-</span><span>{{ w }}</span></template>
@@ -67,7 +67,7 @@
               <!-- Nearby: a device you haven't allowed yet, and what it is waiting to show you -->
               <div v-for="r in requests" :key="`r-${r.from}`" class="item">
                 <div class="request" data-test="nearby-request">
-                  <p class="req-text"><b>{{ r.name }}</b> wants to send you {{ r.count }} {{ r.count === 1 ? "thing" : "things" }}<span class="req-what">{{ r.what }}</span></p>
+                  <p class="req-text"><b>{{ r.name }}</b> <span class="code" title="This device's code: check it matches before you allow">{{ r.code }}</span> wants to send you {{ r.count }} {{ r.count === 1 ? "thing" : "things" }}<span class="req-what">{{ r.what }}</span></p>
                   <div class="req-actions">
                     <button type="button" class="btn" data-test="block-sender" @click="blockSender(r.from)">Block</button>
                     <button type="button" class="btn primary" data-test="allow-sender" @click="allowSender(r.from)">Allow</button>
@@ -175,6 +175,7 @@ import PasteCard from "../ui/PasteCard.vue";
 import Composer from "../ui/Composer.vue";
 import Pairing from "../ui/Pairing.vue";
 import NearbyHelp from "./room/NearbyHelp.vue";
+import { nearbyCode } from "../room/nearby";
 import RoomStage from "./room/RoomStage.vue";
 import RoomStrip from "./room/RoomStrip.vue";
 import BoardMeter from "../ui/board/BoardMeter.vue";
@@ -298,7 +299,9 @@ export default defineComponent({
       return guessDeviceKind(globalThis.navigator?.userAgent ?? "");
     },
     stripProps(): { devices: StageDevice[]; selfName: string; selfKind: DeviceKind; recipient: string; items: TimelineEntry[]; arrivals: Arrival[]; offline: boolean } {
-      return { devices: this.devices, selfName: this.deviceName, selfKind: this.selfKind, recipient: this.recipient, items: this.timeline.items, arrivals: this.timeline.arrivals, offline: this.offline };
+      // Nearby: a device you haven't allowed shows no activity on the board either.
+      const items = this.nearby ? this.timeline.items.filter((e) => this.shows(e.from)) : this.timeline.items;
+      return { devices: this.devices, selfName: this.deviceName, selfKind: this.selfKind, recipient: this.recipient, items, arrivals: this.shownArrivals, offline: this.offline };
     },
     /** The header LED: the room's connection, then how the devices are linked. */
     led(): LedState {
@@ -363,7 +366,12 @@ export default defineComponent({
       return this.nearby ? this.timeline.arrivals.filter((a) => this.shows(a.from)) : this.timeline.arrivals;
     },
     /** Nearby: one request per device that sent something you haven't allowed or blocked yet. */
-    requests(): Array<{ from: string; name: string; count: number; what: string }> {
+    /** Nearby: this device's code, to compare with what the others see. */
+    selfCode(): string {
+      const id = this.session.state.room.selfId;
+      return this.nearby && id ? nearbyCode(id) : "";
+    },
+    requests(): Array<{ from: string; name: string; code: string; count: number; what: string }> {
       if (!this.nearby) return [];
       const waiting = new Map<string, TimelineEntry[]>();
       for (const e of this.oldestFirst) {
@@ -373,6 +381,8 @@ export default defineComponent({
       return [...waiting].map(([from, entries]) => ({
         from,
         name: this.names[from] ?? entries[0]?.fromName ?? "A device",
+        // Anyone can pick any name; the id comes from a key only that device holds.
+        code: nearbyCode(from),
         count: entries.length,
         what: whatIsWaiting(entries),
       }));
@@ -662,6 +672,11 @@ export default defineComponent({
 .req-text {
   margin: 0;
   min-width: 0;
+}
+.code {
+  font-family: var(--pd-font-mono);
+  font-size: 12px;
+  color: var(--pd-color-text-secondary);
 }
 .req-what {
   color: var(--pd-color-text-secondary);
