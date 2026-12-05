@@ -45,7 +45,7 @@
   border-bottom-color: color-mix(in oklab, var(--pd-color-surface-inverse) 55%, var(--pd-color-bg));
 }
 :root .btn.btn.primary:not(:disabled):hover {
-  background: color-mix(in oklab, var(--pd-color-surface-inverse) 88%, var(--pd-color-bg));
+  background: color-mix(in oklab, var(--pd-color-surface-inverse) 88%, var(--pd-color-text));
   border-color: var(--pd-color-surface-inverse);
   border-bottom-color: color-mix(in oklab, var(--pd-color-surface-inverse) 55%, var(--pd-color-bg));
 }

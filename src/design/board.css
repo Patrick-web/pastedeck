@@ -115,3 +115,13 @@
 .pd-circuit > * {
 	position: relative;
 }
+
+/* With more contrast, the board pattern is decoration that text would sit on: leave it out. */
+@media (prefers-contrast: more) {
+	.pd-circuit {
+		background-color: var(--pd-color-bg);
+	}
+	.pd-circuit::before {
+		display: none;
+	}
+}

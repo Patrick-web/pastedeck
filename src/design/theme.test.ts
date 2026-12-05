@@ -14,23 +14,36 @@ describe("theme settings", () => {
 		expect(resolveScheme(DEFAULT_THEME, false)).toBe("light");
 	});
 
-	it("offers Mono, Graphite, Phosphor, Paper and Signature colour", () => {
-		expect(THEME_ORDER).toEqual(["mono", "graphite", "phosphor", "paper", "hue"]);
+	it("offers eight themes, Signature colour last", () => {
+		expect(THEME_ORDER).toEqual(["mono", "graphite", "phosphor", "paper", "copper", "vfd", "ultraviolet", "hue"]);
 	});
 
-	it("keeps Graphite and Phosphor dark and Paper light whatever the setting", () => {
-		expect(resolveScheme({ ...DEFAULT_THEME, theme: "phosphor", scheme: "light" }, false)).toBe("dark");
-		expect(resolveScheme({ ...DEFAULT_THEME, theme: "graphite" }, false)).toBe("dark");
-		expect(resolveScheme({ ...DEFAULT_THEME, theme: "paper", scheme: "dark" }, true)).toBe("light");
+	it("follows the light/dark setting in every theme", () => {
+		for (const theme of THEME_ORDER) {
+			expect(resolveScheme({ ...DEFAULT_THEME, theme, scheme: "light" }, true), theme).toBe("light");
+			expect(resolveScheme({ ...DEFAULT_THEME, theme, scheme: "dark" }, false), theme).toBe("dark");
+			const light = themeVariables({ ...DEFAULT_THEME, theme, scheme: "light" }, env);
+			const dark = themeVariables({ ...DEFAULT_THEME, theme, scheme: "dark" }, env);
+			expect(contrast(light["--pd-color-bg"] ?? "", "#000000"), theme).toBeGreaterThan(contrast(dark["--pd-color-bg"] ?? "", "#000000") * 5);
+		}
 	});
 
-	it("moves someone on the retired Amber theme to Signature colour in amber, dark", () => {
-		expect(loadThemeSettings(store('{"theme":"amber","scheme":"system","hue":0}'))).toEqual({ theme: "hue", scheme: "dark", hue: 60 });
+	it("raises contrast when the system asks for more", () => {
+		for (const theme of THEME_ORDER) {
+			for (const scheme of ["light", "dark"] as const) {
+				const more = themeVariables({ ...DEFAULT_THEME, theme, scheme }, { ...env, contrastMore: true });
+				const on = (fg: string) => contrast(more[`--pd-color-${fg}`] ?? "", more["--pd-color-bg"] ?? "");
+				expect(on("text-secondary"), `${theme}/${scheme} secondary`).toBeGreaterThanOrEqual(7);
+				expect(on("text-muted"), `${theme}/${scheme} muted`).toBeGreaterThanOrEqual(4.5);
+				expect(on("border"), `${theme}/${scheme} border`).toBeGreaterThanOrEqual(3);
+			}
+		}
 	});
 
 	it("ignores saved values it doesn't know", () => {
 		expect(loadThemeSettings(store("{not json"))).toEqual(DEFAULT_THEME);
 		expect(loadThemeSettings(store('{"theme":"neon","scheme":"dim","hue":"red"}'))).toEqual(DEFAULT_THEME);
+		expect(loadThemeSettings(store('{"theme":"amber","scheme":"dark","hue":0}'))).toEqual({ ...DEFAULT_THEME, scheme: "dark", hue: 0 });
 		expect(loadThemeSettings(store('{"theme":"paper","scheme":"dark","hue":-30}'))).toEqual({ theme: "paper", scheme: "dark", hue: 330 });
 	});
 
@@ -100,8 +113,10 @@ describe("theme variables", () => {
 			}
 		}
 		// ...and in the coloured themes, what's lit carries the colour.
-		for (const theme of ["graphite", "phosphor", "paper"] as const) {
-			expect(tint(v(themeVariables({ ...DEFAULT_THEME, theme }, env), "--pd-color-surface-inverse")), theme).toBeGreaterThan(60);
+		for (const theme of THEME_ORDER.filter((t) => t !== "mono")) {
+			for (const scheme of ["light", "dark"] as const) {
+				expect(tint(v(themeVariables({ ...DEFAULT_THEME, theme, scheme }, env), "--pd-color-surface-inverse")), `${theme}/${scheme}`).toBeGreaterThan(60);
+			}
 		}
 	});
 
