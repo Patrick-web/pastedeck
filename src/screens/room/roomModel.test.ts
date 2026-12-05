@@ -25,6 +25,14 @@ describe("devicesOf", () => {
 		];
 		expect(devicesOf(peers, ["b", "c"], ["c"]).map((x) => x.link)).toEqual(["connecting", "direct", "relayed"]);
 	});
+
+	it("says can't connect for a device the mesh gave up on", () => {
+		const peers = [
+			{ id: "a", name: "Phone" },
+			{ id: "b", name: "Mac" },
+		];
+		expect(devicesOf(peers, [], [], { b: "failed" }).map((x) => x.link)).toEqual(["connecting", "cant-connect"]);
+	});
 });
 
 describe("outgoingFor", () => {
@@ -106,6 +114,7 @@ describe("statusLine", () => {
 				{ id: "c", name: "C", link: "connecting" },
 			]),
 		).toBe("4 devices · 1 relayed · 1 connecting");
+		expect(statusLine(base, [{ id: "a", name: "A", link: "direct" }, { id: "b", name: "B", link: "cant-connect" }])).toBe("3 devices · 1 can't connect");
 	});
 
 	it("formats the counts as asked (readouts)", () => {

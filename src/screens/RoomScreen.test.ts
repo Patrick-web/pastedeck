@@ -76,6 +76,43 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+describe("RoomScreen: a device that can't be reached", () => {
+	function stuck() {
+		const session = fakeSession();
+		session.state.room.peers = [
+			{ id: "a", name: "Phone" },
+			{ id: "b", name: "Tidy Dolphin" },
+		];
+		session.state.connected = ["a"];
+		session.state.unreachable = { b: "failed" };
+		return setup(session);
+	}
+
+	it("stops saying Connecting once the link gave up, and says so instead", () => {
+		const { wrapper } = stuck();
+		expect(wrapper.find("[data-test=room-led]").attributes("data-state") ?? "").not.toBe("connecting");
+		expect(wrapper.find("[data-test=status-strip]").text()).toContain("1 can't connect");
+		expect(wrapper.find("[data-test=status-strip]").text()).not.toContain("connecting");
+		expect(wrapper.text()).not.toContain("Connecting to Tidy Dolphin");
+	});
+
+	it("tries every device it gave up on again when asked", async () => {
+		const { wrapper, session } = stuck();
+		await wrapper.find("[data-test=retry-peers]").trigger("click");
+		expect(session.retryPeer).toHaveBeenCalledWith("b");
+		expect(session.retryPeer).toHaveBeenCalledTimes(1);
+	});
+
+	it("says it can't reach the only other device, rather than connecting", () => {
+		const session = fakeSession();
+		session.state.room.peers = [{ id: "b", name: "Tidy Dolphin" }];
+		session.state.unreachable = { b: "no-relay" };
+		const { wrapper } = setup(session);
+		expect(wrapper.text()).toContain("Can't reach Tidy Dolphin");
+		expect(wrapper.text()).not.toContain("Connecting to");
+	});
+});
+
 describe("RoomScreen: header", () => {
 	it("shows a chosen name as its words, with any number of them", () => {
 		const { wrapper } = setup(undefined, { code: "gdg-ke-2027-café-x" });
@@ -94,7 +131,7 @@ describe("RoomScreen: header", () => {
 		expect(wrapper.find("[data-test=room-code]").text()).toBe("maple-river-tiger-cloud");
 		expect(wrapper.find("[data-test=room-status]").text()).toBe("Relay 03 devices · 01 relayed");
 		expect(wrapper.find("[data-test=room-led]").attributes("data-state")).toBe("relay");
-		expect(wrapper.findAll("[data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac"]);
+		expect(wrapper.findAll("[data-test=room-strip] [data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac"]);
 	});
 
 	it("keeps the header to the name and Add device; the status lives in the strip along the bottom", () => {
@@ -369,6 +406,21 @@ describe("RoomScreen: timeline", () => {
 		expect(wrapper.findAll("[data-test=arrival] [role=meter] span.on")).toHaveLength(8);
 	});
 
+	it("shows the board with every device until something is sent or arrives", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper, timeline } = setup(session);
+		await flushPromises();
+		const board = wrapper.find("[data-test=empty-board]");
+		expect(board.find("[data-test=stage]").exists()).toBe(true);
+		expect(board.text()).toContain("PHONE");
+		expect(board.text()).toContain("MAC");
+
+		timeline.addReceived({ id: "t", paste_type: "text", text_content: "hi", live_paste: true }, "a", "Phone");
+		await flushPromises();
+		expect(wrapper.find("[data-test=empty-board]").exists()).toBe(false);
+	});
+
 	it("says in one line what to do until something arrives, with no count heading", async () => {
 		const session = fakeSession();
 		phoneAndMac(session);
@@ -473,12 +525,12 @@ describe("RoomScreen: layout", () => {
 		await resize(wrapper, 1280);
 		expect(wrapper.find("[data-test=room-rail]").exists()).toBe(true);
 		expect(wrapper.find("[data-test=room-strip]").exists()).toBe(false);
-		expect(wrapper.find("[data-test=stage]").exists()).toBe(false);
+		expect(wrapper.find("[data-test=board-panel]").exists()).toBe(false);
 
 		await resize(wrapper, 390);
 		expect(wrapper.find("[data-test=room-strip]").exists()).toBe(true);
 		expect(wrapper.find("[data-test=room-rail]").exists()).toBe(false);
-		expect(wrapper.findAll("[data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac"]);
+		expect(wrapper.findAll("[data-test=room-strip] [data-test=peer]").map((p) => p.attributes("title"))).toEqual(["Phone", "Mac"]);
 	});
 
 	it("opens the add-a-device dialog from the add slot", async () => {

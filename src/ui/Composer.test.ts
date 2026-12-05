@@ -26,6 +26,16 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("Composer", () => {
+	it("lights Send while a phone keyboard is still composing the first word (Android)", async () => {
+		const { wrapper } = setup();
+		const box = wrapper.find("[data-test=composer-text]");
+		await box.trigger("compositionstart");
+		(box.element as HTMLTextAreaElement).value = "hel";
+		await box.trigger("input");
+
+		expect(wrapper.find("[data-test=send]").attributes("disabled")).toBeUndefined();
+	});
+
 	it("puts what another app shared into the draft, without sending it", async () => {
 		const file = new File(["x"], "photo.png", { type: "image/png" });
 		const { wrapper, send } = setup([], { prefill: { text: "From another app", files: [file] } });

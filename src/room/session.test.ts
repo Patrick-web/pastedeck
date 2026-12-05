@@ -41,17 +41,20 @@ function setup() {
 async function connectToZz(socket: () => FakeSocket) {
 	socket().open();
 	socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }] });
-	await vi.runAllTimersAsync();
+	await settle();
 	const offer = signalsSent(socket()).find((m) => "description" in m.data);
 	const remote = new FakePeerConnection();
 	await remote.setRemoteDescription(offer?.data.description as RTCSessionDescriptionInit);
 	const answer = await remote.createAnswer();
 	socket().receive({ type: "signal", from: "zz", data: { description: answer } });
-	await vi.runAllTimersAsync();
+	await settle();
 	const far = remote.channels[0];
 	if (!far) throw new Error("not connected");
 	return far;
 }
+
+/** Let messages and short waits run, but not the link time limit (LINK_TIMEOUT_MS). */
+const settle = () => vi.advanceTimersByTimeAsync(5000);
 
 const signalsSent = (socket: FakeSocket) =>
 	socket.sent.filter((m): m is { type: "signal"; to: string; data: Record<string, unknown> } => (m as { type: string }).type === "signal");
@@ -71,7 +74,7 @@ describe("createRoomSession", () => {
 		const { socket } = setup();
 		socket().open();
 		socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }] });
-		await vi.runAllTimersAsync();
+		await settle();
 
 		expect(signalsSent(socket())).toContainEqual({ type: "signal", to: "zz", data: { description: { type: "offer", sdp: expect.any(String) } } });
 	});
@@ -82,7 +85,7 @@ describe("createRoomSession", () => {
 		socket().receive({ type: "welcome", id: "me", peers: [{ id: "aa", name: "Phone" }] });
 
 		socket().receive({ type: "signal", from: "aa", data: { description: { type: "offer", sdp: "remote" } } });
-		await vi.runAllTimersAsync();
+		await settle();
 
 		expect(signalsSent(socket())).toContainEqual({ type: "signal", to: "aa", data: { description: { type: "answer", sdp: expect.any(String) } } });
 	});
@@ -92,7 +95,7 @@ describe("createRoomSession", () => {
 		const iceServers = [{ urls: ["turn:turn.cloudflare.com:3478?transport=udp"], username: "u", credential: "p" }];
 		socket().open();
 		socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }], iceServers });
-		await vi.runAllTimersAsync();
+		await settle();
 
 		expect(configs).toEqual([iceServers]);
 	});
@@ -101,7 +104,7 @@ describe("createRoomSession", () => {
 		const { socket, configs } = setup();
 		socket().open();
 		socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }] });
-		await vi.runAllTimersAsync();
+		await settle();
 
 		expect(configs).toEqual([[{ urls: ["stun:stun.cloudflare.com:3478"] }]]);
 	});
@@ -124,7 +127,7 @@ describe("createRoomSession", () => {
 		const far = await connectToZz(socket);
 
 		far.send(JSON.stringify({ id: text.id, type: "text", content: "hi" }));
-		await vi.runAllTimersAsync();
+		await settle();
 
 		expect(received).toEqual([{ paste: text, from: "zz" }]);
 	});
@@ -137,7 +140,7 @@ describe("createRoomSession", () => {
 		const states: string[] = [];
 
 		const result = session.send(text, undefined, { to: "zz", onPeerProgress: (peer, _bytes, state) => states.push(`${peer}:${state}`) });
-		await vi.runAllTimersAsync();
+		await settle();
 
 		expect(await result).toBe("sent");
 		expect(messages).toHaveLength(1);
@@ -163,7 +166,7 @@ describe("createRoomSession", () => {
 		expect(session.state.connected).toEqual(["zz"]);
 
 		far.send(JSON.stringify({ id: text.id, type: "text", content: "hi" }));
-		await vi.runAllTimersAsync();
+		await settle();
 		expect(received.map((r) => r.from)).toEqual(["zz"]);
 	});
 
@@ -176,7 +179,7 @@ describe("createRoomSession", () => {
 		socket().drop();
 
 		expect(await session.send(text)).toBe("sent");
-		await vi.runAllTimersAsync();
+		await settle();
 		expect(messages).toHaveLength(1);
 	});
 
@@ -189,7 +192,7 @@ describe("createRoomSession", () => {
 		await vi.advanceTimersByTimeAsync(1000);
 		socket().open();
 		socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }] });
-		await vi.runAllTimersAsync();
+		await settle();
 
 		expect(configs).toHaveLength(links);
 		expect(session.state.connected).toEqual(["zz"]);
@@ -216,11 +219,11 @@ describe("createRoomSession", () => {
 
 		const first = crypto.randomUUID();
 		far.send(JSON.stringify({ id: first, type: "text", content: "fine" }));
-		await vi.runAllTimersAsync();
+		await settle();
 		accept = false;
 		const second = crypto.randomUUID();
 		far.send(JSON.stringify({ id: second, type: "text", content: "not fine" }));
-		await vi.runAllTimersAsync();
+		await settle();
 
 		expect(answers).toEqual([
 			{ id: first, type: "ack" },
@@ -287,7 +290,7 @@ describe("createRoomSession", () => {
 		expect(holds).toEqual(["hold"]);
 		far.send(encodeChunk(id, 0, new Uint8Array(3)));
 		far.send(JSON.stringify({ id, type: "file-end" }));
-		await vi.runAllTimersAsync();
+		await settle();
 		expect(holds).toEqual(["hold", "release"]);
 
 		await session.send(text);
@@ -298,7 +301,7 @@ describe("createRoomSession", () => {
 		const { session, socket } = setup();
 		socket().open();
 		socket().receive({ type: "welcome", id: "me", peers: [{ id: "zz", name: "Phone" }] });
-		await vi.runAllTimersAsync();
+		await settle();
 
 		session.close();
 
