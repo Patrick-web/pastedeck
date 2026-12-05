@@ -30,6 +30,8 @@ export const ICONS = {
 	alert: "M12 2l10 10-10 10L2 12zM12 7v6M12 16v1",
 	wifiOff: "M4 20v-2M9 20v-6M14 20V10M19 20V5M3 3l18 18",
 	chevronDown: "M6 9l6 6 6-6",
+	chevronLeft: "M15 6l-6 6 6 6",
+	chevronRight: "M9 6l6 6-6 6",
 	users: "M2 21v-6h12v6M5 4h6v7H5zM16 4h5v7h-5M17 15h5v6",
 	/** File kinds (fileKind.ts): the page outline with a mark for what's inside. */
 	fileVideo: "M14 2H4v20h16V8zM14 2v6h6M10 12v6l3-3z",

@@ -91,3 +91,22 @@ export async function zipEntries(blob: Blob, max: number): Promise<{ files: Arra
 	}
 	return { files, total };
 }
+
+/** A PDF page in the preview is never narrower than this, in CSS px. */
+export const PAGE_MIN = 140;
+/** The width of each page when a short PDF doesn't fill the card. */
+export const PAGE_USUAL = 160;
+/** The space between pages. */
+export const PAGE_GAP = 8;
+
+/**
+ * How many pages of a PDF the preview shows in its `width`, and how wide each is: as many as
+ * fit at PAGE_MIN or more, stretched to fill the row. A PDF with fewer pages than that shows
+ * them all at PAGE_USUAL, `few`, so the row can be centred. An unmeasured width (0) shows one.
+ */
+export function pagesThatFit(width: number, pages: number): { count: number; width: number; few: boolean } {
+	const fits = Math.max(1, Math.floor((width + PAGE_GAP) / (PAGE_MIN + PAGE_GAP)));
+	if (pages < fits) return { count: Math.max(1, pages), width: Math.min(PAGE_USUAL, width), few: true };
+	if (width <= 0) return { count: 1, width: PAGE_USUAL, few: false };
+	return { count: fits, width: Math.floor((width - PAGE_GAP * (fits - 1)) / fits), few: false };
+}

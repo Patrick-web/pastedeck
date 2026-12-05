@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import FilePreview from "./FilePreview.vue";
 
-vi.mock("./pdf", () => ({ renderFirstPage: vi.fn(async () => 7) }));
+const pdf = vi.hoisted(() => ({ pages: 7, drawn: [] as Array<{ page: number; width: number }>, closed: 0 }));
+vi.mock("./pdf", () => ({
+	openPdf: vi.fn(async () => ({
+		pages: pdf.pages,
+		draw: vi.fn(async (page: number, _canvas: HTMLCanvasElement, width: number) => void pdf.drawn.push({ page, width })),
+		close: () => void pdf.closed++,
+	})),
+}));
 
 function serveBytes(bytes: Uint8Array<ArrayBuffer> | string) {
 	vi.stubGlobal("fetch", vi.fn(async () => ({ blob: async () => new Blob([bytes]) })));
@@ -13,7 +20,10 @@ function serve(text: string) {
 const show = (name: string, mime = "", size = 100) =>
 	mount(FilePreview, { props: { url: "blob:x", name, mime, size } });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	document.body.innerHTML = "";
+});
 
 describe("FilePreview", () => {
 	it("plays a video in place", () => {
@@ -66,12 +76,63 @@ describe("FilePreview", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
-	it("shows a PDF's first page and how many pages it has", async () => {
-		serveBytes("%PDF-1.7");
-		const wrapper = show("paper.pdf", "application/pdf");
-		await vi.waitFor(() => expect(wrapper.find("[data-test=preview-pages]").exists()).toBe(true));
-		expect(wrapper.find("canvas").exists()).toBe(true);
-		expect(wrapper.find("[data-test=preview-pages]").text()).toBe("7 pages");
+	describe("PDF", () => {
+		/** Mount a PDF preview in a card `width` px wide. */
+		async function showPdf(pages: number, width = 600) {
+			pdf.pages = pages;
+			pdf.drawn = [];
+			pdf.closed = 0;
+			vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+			serveBytes("%PDF-1.7");
+			const wrapper = mount(FilePreview, { props: { url: "blob:x", name: "paper.pdf", mime: "application/pdf", size: 100 }, attachTo: document.body });
+			await vi.waitFor(() => expect(wrapper.find("[data-test=preview-pages]").exists()).toBe(true));
+			await flushPromises();
+			return wrapper;
+		}
+		const viewer = () => document.querySelector("[data-test=pdf-viewer]");
+		afterEach(() => vi.restoreAllMocks());
+
+		it("shows as many pages as fill the card, and how many there are", async () => {
+			const wrapper = await showPdf(20, 600);
+			expect(wrapper.findAll("[data-test=pdf-page]")).toHaveLength(4);
+			expect(pdf.drawn.map((d) => d.page)).toEqual([1, 2, 3, 4]);
+			expect(pdf.drawn.every((d) => d.width === 144)).toBe(true);
+			expect(wrapper.find("[data-test=pdf-pages]").classes()).not.toContain("few");
+			expect(wrapper.find("[data-test=preview-pages]").text()).toBe("20 pages");
+		});
+
+		it("centres the pages of a short PDF", async () => {
+			const wrapper = await showPdf(2, 600);
+			expect(wrapper.findAll("[data-test=pdf-page]")).toHaveLength(2);
+			expect(wrapper.find("[data-test=pdf-pages]").classes()).toContain("few");
+		});
+
+		it("opens a page full screen when tapped, pages through, and closes with Escape", async () => {
+			const wrapper = await showPdf(20, 600);
+			await wrapper.findAll("[data-test=pdf-page]")[2]!.trigger("click");
+			await flushPromises();
+			expect(viewer()?.textContent).toContain("3 / 20");
+			expect(pdf.drawn.at(-1)?.page).toBe(3);
+
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+			await flushPromises();
+			expect(viewer()?.textContent).toContain("4 / 20");
+			expect(pdf.drawn.at(-1)?.page).toBe(4);
+
+			(document.querySelector("[data-test=pdf-prev]") as HTMLButtonElement).click();
+			await flushPromises();
+			expect(viewer()?.textContent).toContain("3 / 20");
+
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+			await flushPromises();
+			expect(viewer()).toBeNull();
+		});
+
+		it("lets go of the PDF when the card goes", async () => {
+			const wrapper = await showPdf(3);
+			wrapper.unmount();
+			expect(pdf.closed).toBe(1);
+		});
 	});
 
 	it("lists what's inside a zip", async () => {
