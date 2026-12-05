@@ -717,6 +717,50 @@ describe("RoomScreen: Nearby", () => {
 		expect((strip.props("items") as unknown[]).length).toBe(1);
 	});
 
+	describe("auto-allow", () => {
+		beforeEach(() => localStorage.removeItem("pd-near-auto"));
+
+		it("is off at first; turning it on shows what was waiting and what comes later, and is remembered", async () => {
+			const session = fakeSession();
+			strangers(session);
+			const { wrapper, timeline } = nearby(session);
+			const toggle = wrapper.find<HTMLInputElement>("[data-test=auto-allow]");
+			expect(toggle.element.checked).toBe(false);
+			timeline.addReceived(text("owl"), "a", "Quiet Owl");
+			await flushPromises();
+			expect(wrapper.find("[data-paste]").exists()).toBe(false);
+
+			await toggle.setValue(true);
+			expect(wrapper.find("[data-test=nearby-request]").exists()).toBe(false);
+			expect(wrapper.find("[data-paste]").text()).toContain("owl");
+			timeline.addReceived(text("seal says hi"), "b", "Lucky Seal");
+			await flushPromises();
+			expect(wrapper.text()).toContain("seal says hi");
+			expect(localStorage.getItem("pd-near-auto")).toBe("1");
+
+			const again = nearby(fakeSession());
+			expect(again.wrapper.find<HTMLInputElement>("[data-test=auto-allow]").element.checked).toBe(true);
+		});
+
+		it("still hides a device you blocked", async () => {
+			const session = fakeSession();
+			strangers(session);
+			const { wrapper, timeline } = nearby(session);
+			timeline.addReceived(text("spam"), "b", "Lucky Seal");
+			await flushPromises();
+			await wrapper.find("[data-test=block-sender]").trigger("click");
+			await wrapper.find("[data-test=auto-allow]").setValue(true);
+			timeline.addReceived(text("more spam"), "b", "Lucky Seal");
+			await flushPromises();
+			expect(wrapper.text()).not.toContain("spam");
+		});
+
+		it("isn't offered in a room", () => {
+			const { wrapper } = setup();
+			expect(wrapper.find("[data-test=auto-allow]").exists()).toBe(false);
+		});
+	});
+
 	it("shows a room's pastes straight away, as before", async () => {
 		const session = fakeSession();
 		phoneAndMac(session);

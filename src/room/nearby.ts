@@ -61,3 +61,19 @@ function safely<T>(read: () => T): T | null {
 export function nearbyCode(id: string): string {
 	return id.slice(0, 4).toUpperCase();
 }
+
+const AUTO_KEY = "pd-near-auto";
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** Whether Nearby shows every device's pastes without asking (Block still applies). Kept on this device, off by default. */
+export function readAutoAllow(storage: Store | null = localStore()): boolean {
+	return safely(() => storage?.getItem(AUTO_KEY)) === "1";
+}
+
+export function saveAutoAllow(on: boolean, storage: Store | null = localStore()): void {
+	safely(() => (on ? storage?.setItem(AUTO_KEY, "1") : storage?.removeItem(AUTO_KEY)));
+}
+
+function localStore(): Storage | null {
+	return safely(() => globalThis.localStorage ?? null);
+}

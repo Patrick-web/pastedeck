@@ -7,6 +7,10 @@
           <template v-if="nearby">
             <h1 class="words" data-test="nearby-title">Nearby</h1>
             <p class="near-self" data-test="nearby-self">You appear as <b>{{ deviceName }}</b><span v-if="selfCode" class="code" title="Your code: others see it next to your name"> · {{ selfCode }}</span></p>
+            <label class="auto" title="Show what every device on this network sends, without asking. Blocked devices stay hidden.">
+              <input type="checkbox" data-test="auto-allow" :checked="autoAllow" @change="setAutoAllow(($event.target as HTMLInputElement).checked)" />
+              Auto-allow
+            </label>
           </template>
           <h1 v-else class="words" data-test="room-code" :title="words.join(' ')">
             <template v-for="(w, i) in words" :key="i"><span v-if="i" class="sep">-</span><span>{{ w }}</span></template>
@@ -175,7 +179,7 @@ import PasteCard from "../ui/PasteCard.vue";
 import Composer from "../ui/Composer.vue";
 import Pairing from "../ui/Pairing.vue";
 import NearbyHelp from "./room/NearbyHelp.vue";
-import { nearbyCode } from "../room/nearby";
+import { nearbyCode, readAutoAllow, saveAutoAllow } from "../room/nearby";
 import RoomStage from "./room/RoomStage.vue";
 import RoomStrip from "./room/RoomStrip.vue";
 import BoardMeter from "../ui/board/BoardMeter.vue";
@@ -257,6 +261,8 @@ export default defineComponent({
     /** Nearby: devices whose pastes you allowed, and devices you blocked (for as long as Nearby is open). */
     trusted: [] as string[],
     refused: [] as string[],
+    /** Nearby: show every device's pastes without asking (remembered on this device). */
+    autoAllow: readAutoAllow(),
     /** Phone: the small menu with Settings and Leave room. */
     menuOpen: false,
     timers: [] as Array<ReturnType<typeof setTimeout>>,
@@ -375,7 +381,7 @@ export default defineComponent({
       if (!this.nearby) return [];
       const waiting = new Map<string, TimelineEntry[]>();
       for (const e of this.oldestFirst) {
-        if (e.from === "me" || this.trusted.includes(e.from) || this.refused.includes(e.from)) continue;
+        if (this.autoAllow || e.from === "me" || this.trusted.includes(e.from) || this.refused.includes(e.from)) continue;
         waiting.set(e.from, [...(waiting.get(e.from) ?? []), e]);
       }
       return [...waiting].map(([from, entries]) => ({
@@ -450,7 +456,12 @@ export default defineComponent({
   methods: {
     /** Nearby: whether to show what this device sent (always, outside Nearby). */
     shows(from: string): boolean {
-      return !this.nearby || from === "me" || this.trusted.includes(from);
+      if (!this.nearby || from === "me") return true;
+      return this.autoAllow ? !this.refused.includes(from) : this.trusted.includes(from);
+    },
+    setAutoAllow(on: boolean) {
+      this.autoAllow = on;
+      saveAutoAllow(on);
     },
     allowSender(from: string) {
       if (!this.trusted.includes(from)) this.trusted.push(from);
@@ -672,6 +683,17 @@ export default defineComponent({
 .req-text {
   margin: 0;
   min-width: 0;
+}
+.auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-family: var(--pd-font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pd-color-text-secondary);
+  cursor: pointer;
 }
 .code {
   font-family: var(--pd-font-mono);
