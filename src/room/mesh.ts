@@ -103,6 +103,13 @@ export interface PeerMeshOptions {
  */
 export const LEFT_GRACE_MS = 30_000;
 
+/**
+ * How long a link may take to open, in ms, before it counts as a failed attempt. The browser
+ * only reports "failed" once both ends have started; a device that never answers (a locked
+ * phone, a tab put away, a stale page) would otherwise leave it "connecting" for ever.
+ */
+export const LINK_TIMEOUT_MS = 15_000;
+
 /** Wait before offering again after a connection fails, in ms. */
 const RETRY_MS = 2000;
 
@@ -118,6 +125,8 @@ interface Peer {
 	/** Signals from this peer are handled one at a time, in order. */
 	queue: Promise<void>;
 	retry?: ReturnType<typeof setTimeout>;
+	/** Runs out if the link hasn't opened in LINK_TIMEOUT_MS. */
+	deadline?: ReturnType<typeof setTimeout>;
 	/** Set while the room says this device left: closes the link when it runs out. */
 	leftTimer?: ReturnType<typeof setTimeout>;
 	/** Pastes sent to this device that it hasn't answered about yet, by paste id. */
@@ -205,6 +214,9 @@ export function createPeerMesh({
 			waiting: new Map(),
 		};
 		peers.set(peerId, peer);
+		peer.deadline = setTimeout(() => {
+			if (peer.channel?.readyState !== "open") failed(peerId, peer);
+		}, LINK_TIMEOUT_MS);
 
 		pc.addEventListener("icecandidate", (event) => {
 			if (event.candidate) sendSignal(peerId, { candidate: event.candidate.toJSON() });
@@ -233,6 +245,7 @@ export function createPeerMesh({
 		channel.binaryType = "arraybuffer";
 		channel.addEventListener("message", (event) => peer.receiver.handle(event.data));
 		channel.addEventListener("open", () => {
+			clearTimeout(peer.deadline);
 			resetAttempts(peerId);
 			if (!present.has(peerId)) return;
 			setConnected(peerId, true);
@@ -257,6 +270,7 @@ export function createPeerMesh({
 		if (!peer) return;
 		clearTimeout(peer.retry);
 		clearTimeout(peer.leftTimer);
+		clearTimeout(peer.deadline);
 		peers.delete(peerId);
 		setConnected(peerId, false);
 		peer.receiver.clear();

@@ -4,7 +4,7 @@ import type { FilePaste, Paste, TextPaste } from "../pastes/types";
 import type { IncomingProgress } from "../transfer/receive";
 import { CHUNK_BYTES } from "../transfer/protocol";
 import { FakePeerConnection } from "../test/webrtc";
-import { createPeerMesh, LEFT_GRACE_MS, MAX_LINK_ATTEMPTS, parseSignal, type PeerMesh } from "./mesh";
+import { createPeerMesh, LEFT_GRACE_MS, LINK_TIMEOUT_MS, MAX_LINK_ATTEMPTS, parseSignal, type PeerMesh } from "./mesh";
 
 interface Device {
 	/** Whether this device takes the pastes it gets (false: they "don't check out"). */
@@ -21,6 +21,8 @@ interface Device {
 /** Devices joined by a fake room that passes each signal to its target. */
 function room(...ids: string[]) {
 	const devices = new Map<string, Device>();
+	/** Devices whose page is asleep (a locked phone, a tab put away): still in the room, but signals to them go nowhere. */
+	const asleep = new Set<string>();
 	for (const id of ids) {
 		const device: Device = {
 			id,
@@ -33,7 +35,9 @@ function room(...ids: string[]) {
 				maxBytes: 10 * 1024 * 1024,
 				sendSignal: (to, data) => {
 					// The room delivers asynchronously, like a real WebSocket.
-					setTimeout(() => devices.get(to)?.mesh.handleSignal(id, structuredClone(data)), 0);
+					setTimeout(() => {
+						if (!asleep.has(to)) devices.get(to)?.mesh.handleSignal(id, structuredClone(data));
+					}, 0);
 				},
 				iceServers: () => turn,
 				createConnection: () => {
@@ -63,7 +67,7 @@ function room(...ids: string[]) {
 			device.mesh.update(device.id, peers);
 		}
 	};
-	return { get, announce, devices };
+	return { get, announce, devices, asleep };
 }
 
 const settle = () => vi.runAllTimersAsync();
@@ -303,6 +307,45 @@ describe("a device that can't be reached", () => {
 			await vi.advanceTimersByTimeAsync(5000);
 		}
 		expect(r.get("a").mesh.state.unreachable).toEqual({});
+		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+	});
+
+	it.each([
+		["offers", "a", "b"],
+		["answers", "b", "a"],
+	])("gives up on a device that never %s, instead of connecting for ever", async (_, awake, sleeper) => {
+		const r = room("a", "b");
+		r.asleep.add(sleeper);
+		r.announce();
+
+		await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS - 1);
+		expect(r.get(awake).mesh.state.unreachable).toEqual({});
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * (LINK_TIMEOUT_MS + 5000));
+
+		expect(r.get(awake).mesh.state.unreachable).toEqual({ [sleeper]: "no-relay" });
+		expect(r.get(awake).mesh.state.connected).toEqual([]);
+	});
+
+	it("links up when a device that didn't answer wakes and is asked again", async () => {
+		const r = room("a", "b");
+		r.asleep.add("b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(MAX_LINK_ATTEMPTS * (LINK_TIMEOUT_MS + 5000));
+		r.asleep.delete("b");
+
+		r.get("a").mesh.retryPeer("b");
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
+		expect(r.get("b").mesh.state.connected).toEqual(["a"]);
+	});
+
+	it("doesn't time out a link that opened", async () => {
+		const r = room("a", "b");
+		r.announce();
+		await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS * 3);
+
+		expect(r.get("a").connections).toHaveLength(1);
 		expect(r.get("a").mesh.state.connected).toEqual(["b"]);
 	});
 

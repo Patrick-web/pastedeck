@@ -35,9 +35,9 @@
         <div class="editor">
           <!-- Code: the same text, highlighted, drawn behind the (see-through) text box -->
           <pre v-if="kind === 'code'" ref="mirror" v-highlightjs class="mirror mono" aria-hidden="true" data-test="code-mirror"><code>{{ shownCode }}{{ "\n" }}</code></pre>
-          <textarea ref="input" v-model="text" rows="1" placeholder="Paste or type" aria-label="Paste or type" data-test="composer-text"
+          <textarea ref="input" :value="text" rows="1" placeholder="Paste or type" aria-label="Paste or type" data-test="composer-text"
           :class="{ mono: kind === 'code', tagged: text.trim() && tag !== 'TXT' }" @paste="onPaste" @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit"
-          @input="grow" @scroll="syncScroll" />
+          @input="onInput" @scroll="syncScroll" />
         </div>
       </div>
 
@@ -276,6 +276,14 @@ export default defineComponent({
       const box = this.$refs.input as HTMLTextAreaElement | undefined;
       const mirror = this.$refs.mirror as HTMLElement | undefined;
       if (box && mirror) mirror.scrollTop = box.scrollTop;
+    },
+    /**
+     * Read the box on every input. Not v-model: it waits for the keyboard to finish composing
+     * a word, and Android keyboards compose every word, so Send stayed grey while typing.
+     */
+    onInput(event: Event) {
+      this.text = (event.target as HTMLTextAreaElement).value;
+      this.grow();
     },
     grow() {
       const el = this.$refs.input as HTMLTextAreaElement | undefined;

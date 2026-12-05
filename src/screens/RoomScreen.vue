@@ -65,6 +65,12 @@
 
           <div v-else class="feed-view pd-circuit">
             <div ref="list" class="list" @scroll="onScroll">
+              <!-- Nothing sent yet: the board fills the feed, so you see who is here and how they're linked -->
+              <div v-if="feedEmpty" :ref="observeEmptyBoard" class="empty-board" data-test="empty-board">
+                <RoomStage v-if="emptyBox.w > 0 && emptyBox.h > 0" :devices="devices" :self-name="deviceName" :self-kind="selfKind" :code="code"
+                  :recipient="recipient" :items="timeline.items" :arrivals="timeline.arrivals" :width="emptyBox.w" :height="emptyBox.h"
+                  :dense="!expanded" :offline="offline" @pick="pick" @focus="fromBoard" />
+              </div>
               <p v-if="!count && !timeline.arrivals.length" class="item empty" data-test="empty-timeline">Paste or type below to send it to your other devices.</p>
               <div v-for="(e, i) in shownItems" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
                 <PasteCard :entry="e" :names="names" :grouped="isGrouped(shownItems, i)" :now="now" :number="i + 1" :devices="Object.keys(names)" quiet-sent
@@ -107,6 +113,7 @@
     <StatusStrip status-test="room-status" :wide="expanded" data-test="status-strip">
       <Led :state="led" data-test="room-led" /> {{ statusRest }}
       <button v-if="offline" type="button" class="st-action" data-test="retry-now" @click="session.retryNow()">Try now</button>
+      <button v-else-if="unreachable.length" type="button" class="st-action" data-test="retry-peers" @click="retryUnreachable">Try again</button>
     </StatusStrip>
 
     <div v-if="showAdd" class="scrim" @click.self="closeAdd">
@@ -210,6 +217,9 @@ const RAIL_INNER = RAIL_COL - 32;
 /** Used until the layout has been measured (and in tests, where nothing is). */
 const FALLBACK = { w: 1024, h: 720 };
 
+/** Each room screen's empty-feed board slot, kept out of Vue's reactivity (it is only compared). */
+const emptySlots = new WeakMap<object, HTMLElement | null>();
+
 /** A listed paste as it goes over the wire: without this device's blob URL. */
 function toPaste(p: ListedPaste): Paste {
   if (!("file_url" in p)) return p;
@@ -270,6 +280,9 @@ export default defineComponent({
     timers: [] as Array<ReturnType<typeof setTimeout>>,
     clock: 0 as ReturnType<typeof setInterval> | 0,
     observer: null as ResizeObserver | null,
+    /** Watches the empty feed's board slot, to size the board drawn in it. */
+    emptyObserver: null as ResizeObserver | null,
+    emptyBox: { w: 0, h: 0 },
   }),
   computed: {
     expanded(): boolean {
@@ -280,7 +293,7 @@ export default defineComponent({
     },
     devices(): StageDevice[] {
       const s = this.session.state;
-      return devicesOf(s.room.peers, s.connected, s.relayed);
+      return devicesOf(s.room.peers, s.connected, s.relayed, s.unreachable);
     },
     names(): Record<string, string> {
       return Object.fromEntries(this.devices.map((d) => [d.id, d.name]));
@@ -290,6 +303,10 @@ export default defineComponent({
     },
     count(): number {
       return this.timeline.items.length;
+    },
+    /** Nothing in the feed yet, and no Nearby request waiting: the board takes its place. */
+    feedEmpty(): boolean {
+      return !this.count && !this.timeline.arrivals.length && !this.requests.length;
     },
     showNudge(): boolean {
       // Only once something shows: in Nearby, a paste still waiting for Allow doesn't count.
@@ -325,6 +342,10 @@ export default defineComponent({
     statusRest(): string {
       return this.session.state.room.status === "connecting" ? "" : statusLine(this.session.state.room, this.devices, pad);
     },
+    /** Devices in the room the mesh gave up linking to. */
+    unreachable(): StageDevice[] {
+      return this.devices.filter((d) => d.link === "cant-connect");
+    },
     offline(): boolean {
       const s = this.session.state.room.status;
       return s === "reconnecting" || s === "refused";
@@ -351,10 +372,14 @@ export default defineComponent({
       if (this.recipientGone) return `${this.recipientName || "That device"} left`;
       const connected = this.session.state.connected;
       if (this.recipient !== "everyone") {
-        return connected.includes(this.recipient) ? null : `Connecting to ${this.recipientName}`;
+        if (connected.includes(this.recipient)) return null;
+        const cant = this.unreachable.some((d) => d.id === this.recipient);
+        return `${cant ? "Can't reach" : "Connecting to"} ${this.recipientName}`;
       }
       if (!this.devices.some((d) => connected.includes(d.id))) {
-        return this.devices.length === 1 ? `Connecting to ${this.devices[0]!.name}` : `Connecting to ${this.devices.length} devices`;
+        const linking = this.devices.filter((d) => d.link === "connecting");
+        const [verb, list] = linking.length ? ["Connecting to", linking] : ["Can't reach", this.devices];
+        return list.length === 1 ? `${verb} ${list[0]!.name}` : `${verb} ${list.length} devices`;
       }
       return null;
     },
@@ -455,11 +480,30 @@ export default defineComponent({
   },
   beforeUnmount() {
     this.observer?.disconnect();
+    this.emptyObserver?.disconnect();
     if (this.clock) clearInterval(this.clock);
     for (const t of this.timers) clearTimeout(t);
     document.removeEventListener("keydown", this.onKey);
   },
   methods: {
+    /** The empty feed's board slot came or went: size the board to it (a phone-sized guess where it can't be measured). */
+    observeEmptyBoard(el: unknown) {
+      // Called on every render: act only when the slot itself comes or goes.
+      const slot = el instanceof HTMLElement ? el : null;
+      if (slot === emptySlots.get(this)) return;
+      emptySlots.set(this, slot);
+      this.emptyObserver?.disconnect();
+      this.emptyObserver = null;
+      if (!slot) return;
+      if (typeof ResizeObserver === "undefined") {
+        this.emptyBox = { w: 360, h: 280 };
+        return;
+      }
+      this.emptyObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) this.emptyBox = { w: Math.floor(entry.contentRect.width), h: Math.floor(entry.contentRect.height) };
+      });
+      this.emptyObserver.observe(slot);
+    },
     /** Nearby: whether to show what this device sent (always, outside Nearby). */
     shows(from: string): boolean {
       if (!this.nearby || from === "me") return true;
@@ -578,6 +622,10 @@ export default defineComponent({
       return result;
     },
     /** Send again to the devices that didn't get it and are still connected. */
+    /** Try again to link to every device the mesh gave up on. */
+    retryUnreachable() {
+      for (const d of this.unreachable) this.session.retryPeer(d.id);
+    },
     async retry(entry: TimelineEntry) {
       const connected = this.session.state.connected;
       const failed = Object.entries(entry.delivery ?? {}).filter(([, d]) => canResend(d)).map(([id]) => id);
@@ -897,6 +945,18 @@ export default defineComponent({
 .expanded .composer-wrap :deep(.composer) {
   padding-left: 24px;
   padding-right: 24px;
+}
+/* The board in an empty feed: fills the space above the hint, never so small it can't be read. */
+.empty-board {
+  flex: 1;
+  min-height: 240px;
+  width: 100%;
+  max-width: 820px;
+  margin-inline: auto;
+  overflow: hidden;
+}
+.empty-board + .empty {
+  margin-top: 0;
 }
 .empty {
   margin-block: auto 8px;

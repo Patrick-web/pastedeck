@@ -9,7 +9,7 @@ import type { PasteType } from "../../pastes/types";
 import type { RoomState } from "../../room/connection";
 import type { Arrival, DeliveryState, TimelineEntry } from "../../timeline/types";
 
-/** "cant-connect" is drawn but never produced yet: the mesh doesn't report a peer it gave up on. */
+/** "cant-connect": the mesh gave up linking to the device (it never answered, or no path was found). */
 export type LinkState = "connecting" | "direct" | "relayed" | "cant-connect";
 
 export interface StageDevice {
@@ -30,12 +30,14 @@ export interface Point {
 	y: number;
 }
 
-export function devicesOf(peers: PeerInfo[], connected: string[], relayed: string[]): StageDevice[] {
+export function devicesOf(peers: PeerInfo[], connected: string[], relayed: string[], unreachable: Record<string, unknown> = {}): StageDevice[] {
 	return peers.map((p) => ({
 		id: p.id,
 		name: p.name || "Unnamed device",
 		kind: p.kind,
-		link: !connected.includes(p.id) ? "connecting" : relayed.includes(p.id) ? "relayed" : "direct",
+		link: connected.includes(p.id)
+			? relayed.includes(p.id) ? "relayed" : "direct"
+			: p.id in unreachable ? "cant-connect" : "connecting",
 	}));
 }
 
@@ -205,7 +207,9 @@ export function statusLine(room: Pick<RoomState, "status" | "attempt" | "refusal
 			const connecting = devices.filter((x) => x.link === "connecting").length;
 			const parts = [`${num(n + 1)} devices`];
 			if (relayed) parts.push(`${num(relayed)} relayed`);
+			const cant = devices.filter((x) => x.link === "cant-connect").length;
 			if (connecting) parts.push(`${num(connecting)} connecting`);
+			if (cant) parts.push(`${num(cant)} can't connect`);
 			return parts.join(" · ");
 		}
 	}
