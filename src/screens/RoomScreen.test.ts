@@ -552,6 +552,19 @@ describe("RoomScreen: installing", () => {
 		document.body.innerHTML = "";
 	});
 
+	it("in Nearby, doesn't count a paste still waiting to be allowed", async () => {
+		appInstaller().state.method = "prompt";
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper, timeline } = setup(session, { code: "nearby", nearby: true, deviceName: "Amber Fox" });
+		timeline.addReceived({ id: "t", paste_type: "text", text_content: "hi", live_paste: true }, "a", "Phone");
+		await flushPromises();
+		expect(wrapper.find("[data-test=install-nudge]").exists()).toBe(false);
+
+		await wrapper.find("[data-test=allow-sender]").trigger("click");
+		expect(wrapper.find("[data-test=install-nudge]").exists()).toBe(true);
+	});
+
 	it("suggests installing only once something has arrived, and Not now puts it away", async () => {
 		appInstaller().state.method = "prompt";
 		const session = fakeSession();
@@ -590,5 +603,97 @@ describe("RoomScreen: installing", () => {
 		await flushPromises();
 		expect((wrapper.find("[data-test=composer-text]").element as HTMLTextAreaElement).value).toBe("shared text");
 		expect(wrapper.emitted("shared-taken")).toHaveLength(1);
+	});
+});
+
+describe("RoomScreen: Nearby", () => {
+	const text = (text_content: string): Paste => ({ id: crypto.randomUUID(), live_paste: true, paste_type: "text", text_content });
+	const nearby = (session = fakeSession()) => setup(session, { code: "nearby", nearby: true, deviceName: "Amber Fox" });
+	const strangers = (session: ReturnType<typeof fakeSession>) => {
+		session.state.room.peers = [
+			{ id: "a", name: "Quiet Owl", kind: "phone" },
+			{ id: "b", name: "Lucky Seal", kind: "computer" },
+		];
+		session.state.connected = ["a", "b"];
+	};
+
+	it("is titled Nearby and says what this device is called here, with no room words", () => {
+		const { wrapper } = nearby();
+		expect(wrapper.find("[data-test=nearby-title]").text()).toBe("Nearby");
+		expect(wrapper.find("[data-test=nearby-self]").text()).toContain("Amber Fox");
+		expect(wrapper.find("[data-test=room-code]").exists()).toBe(false);
+	});
+
+	it("explains how to add a device while alone: the same Wi-Fi, and a QR code for Nearby", () => {
+		const { wrapper } = nearby();
+		const help = wrapper.find("[data-test=nearby-help]");
+		expect(help.text()).toContain("same Wi-Fi");
+		expect(help.find("[data-test=pair-qr]").attributes("aria-label")).toContain("Nearby");
+		expect(wrapper.find("[data-test=pair-words]").exists()).toBe(false);
+	});
+
+	it("explains the same from Add device", async () => {
+		const session = fakeSession();
+		strangers(session);
+		const { wrapper } = nearby(session);
+		await wrapper.find("[data-test=add-device]").trigger("click");
+		expect(wrapper.find("[data-test=add-dialog] [data-test=nearby-help]").exists()).toBe(true);
+	});
+
+	it("keeps another device's pastes back until you allow it, then shows them and what it sends later", async () => {
+		const session = fakeSession();
+		strangers(session);
+		const { wrapper, timeline } = nearby(session);
+		timeline.addReceived(text("hello from the owl"), "a", "Quiet Owl");
+		timeline.addReceived(text("second"), "a", "Quiet Owl");
+		await flushPromises();
+
+		expect(wrapper.text()).not.toContain("hello from the owl");
+		const request = wrapper.find("[data-test=nearby-request]");
+		expect(request.text()).toContain("Quiet Owl wants to send you 2 things");
+
+		await request.find("[data-test=allow-sender]").trigger("click");
+		expect(wrapper.text()).toContain("hello from the owl");
+		expect(wrapper.find("[data-test=nearby-request]").exists()).toBe(false);
+		timeline.addReceived(text("third"), "a", "Quiet Owl");
+		await flushPromises();
+		expect(wrapper.text()).toContain("third");
+	});
+
+	it("hides everything from a device you block, now and later", async () => {
+		const session = fakeSession();
+		strangers(session);
+		const { wrapper, timeline } = nearby(session);
+		timeline.addReceived(text("spam"), "b", "Lucky Seal");
+		await flushPromises();
+		expect(wrapper.find("[data-test=nearby-request]").text()).toContain("Lucky Seal wants to send you 1 thing");
+
+		await wrapper.find("[data-test=block-sender]").trigger("click");
+		timeline.addReceived(text("more spam"), "b", "Lucky Seal");
+		await flushPromises();
+		expect(wrapper.text()).not.toContain("spam");
+		expect(wrapper.find("[data-test=nearby-request]").exists()).toBe(false);
+	});
+
+	it("asks for each device separately, and always shows your own pastes", async () => {
+		const session = fakeSession();
+		strangers(session);
+		const { wrapper, timeline } = nearby(session);
+		timeline.addReceived(text("owl"), "a", "Quiet Owl");
+		timeline.addReceived(text("seal"), "b", "Lucky Seal");
+		timeline.addOwn(text("mine"), "everyone", ["a", "b"]);
+		await flushPromises();
+		expect(wrapper.findAll("[data-test=nearby-request]")).toHaveLength(2);
+		expect(wrapper.text()).toContain("mine");
+	});
+
+	it("shows a room's pastes straight away, as before", async () => {
+		const session = fakeSession();
+		phoneAndMac(session);
+		const { wrapper, timeline } = setup(session);
+		timeline.addReceived(text("room paste"), "a", "Phone");
+		await flushPromises();
+		expect(wrapper.text()).toContain("room paste");
+		expect(wrapper.find("[data-test=nearby-request]").exists()).toBe(false);
 	});
 });

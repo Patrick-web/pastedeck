@@ -496,3 +496,79 @@ describe("admin takedown", () => {
 		expect(eventsAsked).toEqual([]);
 	});
 });
+
+describe("Nearby: /ws/near", () => {
+	/** A router whose rooms remember which Durable Object each request reached, and its Nearby mark. */
+	function nearEnv(salt: string | null = "test-salt") {
+		const { env, limiterKeys } = fakeEnv();
+		const reached: { id: string; near: string | null }[] = [];
+		env.ROOMS = {
+			idFromName: (name: string) => name,
+			get: (id: string) => ({
+				fetch: async (request: Request) => {
+					reached.push({ id, near: request.headers.get("X-PD-Near") });
+					return new Response(`room ${id}`);
+				},
+			}),
+		};
+		if (salt !== null) env.NEAR_SALT = salt;
+		return { env, reached, limiterKeys };
+	}
+	const from = (ip: string, extra: Record<string, string> = {}) => wsRequest("/ws/near", { "CF-Connecting-IP": ip, ...extra });
+
+	it("puts devices on one network in one neighbourhood, marked as Nearby", async () => {
+		const { env, reached } = nearEnv();
+		await handleRequest(from("203.0.113.7"), env, socketDeps);
+		await handleRequest(from("203.0.113.7"), env, socketDeps);
+		expect(reached).toHaveLength(2);
+		expect(reached[0]!.id).toMatch(/^near:[A-Za-z0-9_-]{22}$/);
+		expect(reached[1]!.id).toBe(reached[0]!.id);
+		expect(reached[0]!.near).toBe("1");
+		expect(reached[0]!.id).not.toContain("203");
+	});
+
+	it("keeps other networks apart, and groups IPv6 devices by their /64", async () => {
+		const { env, reached } = nearEnv();
+		for (const ip of ["203.0.113.7", "198.51.100.1", "2001:db8:1:2::10", "2001:db8:1:2:ffff::20"]) await handleRequest(from(ip), env, socketDeps);
+		const ids = reached.map((r) => r.id);
+		expect(ids[0]).not.toBe(ids[1]);
+		expect(ids[2]).toBe(ids[3]);
+		expect(ids[2]).not.toBe(ids[0]);
+	});
+
+	it("refuses other sites, plain requests, and too many connections", async () => {
+		const { env, reached } = nearEnv();
+		expect(closeCode(await handleRequest(from("203.0.113.7", { Origin: "https://evil.example" }), env, socketDeps))).toBe(CLOSE_NOT_ALLOWED);
+		const plain = await handleRequest(new Request("https://pastedeck.example/ws/near", { headers: { Origin: "https://pastedeck.example" } }), env, socketDeps);
+		expect(plain.status).toBe(426);
+
+		const limited = fakeEnv(undefined, 1);
+		limited.env.NEAR_SALT = "s";
+		await handleRequest(from("203.0.113.7"), limited.env, socketDeps);
+		expect(closeCode(await handleRequest(from("203.0.113.7"), limited.env, socketDeps))).toBe(CLOSE_TOO_MANY);
+		expect(reached).toHaveLength(0);
+	});
+
+	it("isn't open without a salt, except when developing locally", async () => {
+		const { env, reached } = nearEnv(null);
+		const refused = await handleRequest(from("203.0.113.7"), env, socketDeps);
+		expect(closeCode(refused)).toBe(CLOSE_NOT_ALLOWED);
+		expect(await refused.text()).toBe("Nearby isn't set up here");
+
+		const local = new Request("http://localhost:8787/ws/near", { headers: { Upgrade: "websocket", Origin: "http://localhost:5173", "CF-Connecting-IP": "127.0.0.1" } });
+		await handleRequest(local, env, socketDeps);
+		expect(reached).toHaveLength(1);
+	});
+
+	it("refuses a connection whose address it can't read", async () => {
+		const { env, reached } = nearEnv();
+		expect(closeCode(await handleRequest(wsRequest("/ws/near"), env, socketDeps))).toBe(CLOSE_NOT_ALLOWED);
+		expect(reached).toHaveLength(0);
+	});
+
+	it("doesn't let a browser mark an ordinary room as Nearby", async () => {
+		const { env, reached } = nearEnv();
+		await handleRequest(wsRequest(`/ws/${CODE}`, { "X-PD-Near": "1" }), env, socketDeps);
+		expect(reached).toEqual([{ id: CODE, near: null }]);
+	});
+});

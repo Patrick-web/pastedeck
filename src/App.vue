@@ -1,12 +1,12 @@
 <template>
   <div class="app">
     <RoomPicker v-if="!roomCode && !event && !openingEvent" :host-error="hostError" :hosting="hosting" :last-room="lastRoom"
-      :start-with="launchStart" :note="shareNote" @join="joinRoom"
+      :start-with="launchStart" :note="shareNote" @join="joinRoom" @nearby="openNearby"
       @host-event="hostEvent" @join-event="joinEvent" @settings="showSettings = true" />
     <EventScreen v-else-if="event" :link="event.link" :session="event.session" :timeline="timeline" :origin="origin"
       :report-email="reportEmail" @leave="leaveRoom" @settings="showSettings = true" />
-    <RoomScreen v-else-if="session && roomCode" :code="roomCode" :session="session" :timeline="timeline"
-      :device-name="deviceName" :can-post="canPost" :shared="shared" @leave="leaveRoom" @settings="showSettings = true"
+    <RoomScreen v-else-if="session && roomCode" :code="roomCode" :nearby="nearby" :session="session" :timeline="timeline"
+      :device-name="nearby ? nearName : deviceName" :can-post="canPost" :shared="shared" @leave="leaveRoom" @settings="showSettings = true"
       @shared-taken="sharedTaken" />
     <SettingsSheet v-if="showSettings" @close="showSettings = false" @device-name="deviceName = $event" @last-room="lastRoom = $event" />
     <UpdateNotice v-if="updates?.state.ready" @reload="updates.apply()" />
@@ -47,6 +47,7 @@ import { planLimits } from "../shared/plans";
 import { readDeviceName } from "./screens/settings/storage";
 import { roomFromHash, roomSocketUrl } from "./room/location";
 import { phraseLink } from "../shared/phrase";
+import { isNearbyHash, NEARBY_HASH, nearbyName, nearbySocketUrl } from "./room/nearby";
 
 export default defineComponent({
   components: { RoomPicker, RoomScreen, EventScreen, SettingsSheet, UpdateNotice },
@@ -60,6 +61,10 @@ export default defineComponent({
       showSettings: false,
       timeline: createTimeline({ max: MAX_KEPT_PASTES }),
       roomCode: null as string | null,
+      /** The open "room" is Nearby: the devices on this network (roomCode is then "nearby"). */
+      nearby: false,
+      /** This tab's random name in Nearby, never the device's own name. */
+      nearName: nearbyName(),
       session: null as RoomSession | null,
       /** The event open now (event mode), if any. */
       event: null as { link: EventLink; session: EventSession } | null,
@@ -92,7 +97,8 @@ export default defineComponent({
   },
   watch: {
     deviceName(name: string) {
-      this.session?.rename(name);
+      // In Nearby this device goes by its random name; its own name stays private.
+      if (!this.nearby) this.session?.rename(name);
     },
     session() {
       this.roomJoined = false;
@@ -113,6 +119,11 @@ export default defineComponent({
     /** Join a room picked in the app. The room goes in the link, so it can be shared or reloaded. */
     joinRoom(name: string) {
       history.pushState(null, "", phraseLink(location.origin, name));
+      this.openRoomFromLink();
+    },
+    /** Show the devices on this network (Nearby). */
+    openNearby() {
+      history.pushState(null, "", `${location.pathname}${location.search}${NEARBY_HASH}`);
       this.openRoomFromLink();
     },
     /** Open an event by its name, as an attendee. */
@@ -192,16 +203,21 @@ export default defineComponent({
     /** Open the room or event named in the link, or close the current one if there is none. */
     openRoomFromLink() {
       const isEvent = this.openEventFromLink();
-      const code = isEvent ? null : roomFromHash(location.hash);
-      if (code === this.roomCode) return;
+      const nearby = !isEvent && isNearbyHash(location.hash);
+      const code = isEvent ? null : nearby ? "nearby" : roomFromHash(location.hash);
+      if (code === this.roomCode && nearby === this.nearby) return;
       this.session?.close();
       this.session = null;
       // Each room starts empty: what arrived in the last one belongs to it.
       if (this.roomCode) this.timeline.clear();
       this.roomCode = code;
+      this.nearby = nearby;
       if (!code) return;
-      saveLastRoom(code);
-      this.lastRoom = code;
+      // Nearby isn't a room to rejoin later.
+      if (!nearby) {
+        saveLastRoom(code);
+        this.lastRoom = code;
+      }
       void this.connectRoom(code);
     },
     /**
@@ -211,7 +227,8 @@ export default defineComponent({
     readLaunch() {
       const launch = readLaunch(location.search);
       if (launch.start || launch.share) history.replaceState(history.state, "", withoutLaunch(location.pathname, location.search, location.hash));
-      this.launchStart = location.hash ? null : launch.start;
+      if (launch.start === "nearby" && !location.hash) history.replaceState(history.state, "", `${location.pathname}${location.search}${NEARBY_HASH}`);
+      this.launchStart = location.hash || launch.start === "nearby" ? null : launch.start;
       if (launch.share === "failed") this.shareNote = "Couldn't take what was shared. Try sharing again.";
       else if (launch.share) void this.receiveShare(launch.share);
       // Nothing shared this time: make sure nothing from an earlier share is left on the device.
@@ -247,12 +264,13 @@ export default defineComponent({
     },
     /** Open the room's connection. Its URL carries a hash of the name, which takes a moment to work out. */
     async connectRoom(code: string) {
-      const url = await roomSocketUrl(location, code);
+      const nearby = this.nearby;
+      const url = nearby ? nearbySocketUrl(location) : await roomSocketUrl(location, code);
       // The link may have moved on meanwhile, or another call got there first.
-      if (this.roomCode !== code || this.session) return;
+      if (this.roomCode !== code || this.nearby !== nearby || this.session) return;
       const session = createRoomSession({
         url,
-        name: this.deviceName,
+        name: nearby ? this.nearName : this.deviceName,
         maxBytes: MAX_SEND_BYTES,
         onPaste: (raw, from) => {
           // Never render what another device sent without checking it first.

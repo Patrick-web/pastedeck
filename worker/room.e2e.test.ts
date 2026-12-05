@@ -44,7 +44,7 @@ interface Client {
 }
 
 function connect(room: string, origin = ORIGIN): Promise<Client> {
-	const url = new URL(`/ws/${room}`, base);
+	const url = new URL(room === "near" ? "/ws/near" : `/ws/${room}`, base);
 	url.protocol = url.protocol.replace("http", "ws");
 	// Node's WebSocket (undici) accepts extra headers, which browsers set themselves.
 	const ws = new WebSocket(url.href, { headers: { Origin: origin } } as unknown as string[]);
@@ -178,4 +178,37 @@ describe("Room over real WebSockets", () => {
 		for (const c of [a1, a2, stranger]) c.close();
 	});
 
+});
+
+describe("Nearby over real WebSockets", () => {
+	it("puts devices on the same network together, with no relay credentials", async () => {
+		const phone = await connect("near");
+		phone.send({ type: "join", name: "Amber Fox", kind: "phone" });
+		const welcomed = await phone.next("welcome");
+		const laptop = await connect("near");
+		laptop.send({ type: "join", name: "Quiet Owl", kind: "computer" });
+		const laptopWelcome = await laptop.next("welcome");
+
+		expect(welcomed.type === "welcome" && "iceServers" in welcomed).toBe(false);
+		expect(laptopWelcome.type === "welcome" && laptopWelcome.peers.map((p) => p.name)).toEqual(["Amber Fox"]);
+		expect(laptopWelcome.type === "welcome" && "iceServers" in laptopWelcome).toBe(false);
+		const joined = await phone.next("peer-joined");
+		expect(joined.type === "peer-joined" && joined.peer.name).toBe("Quiet Owl");
+		phone.close();
+		laptop.close();
+		await settle();
+	});
+
+	it("keeps Nearby apart from rooms", async () => {
+		const near = await connect("near");
+		near.send({ type: "join", name: "Amber Fox" });
+		await near.next("welcome");
+		const room = await connect(ROOM_B);
+		room.send({ type: "join", name: "Laptop" });
+		const welcome = await room.next("welcome");
+		expect(welcome.type === "welcome" && welcome.peers).toEqual([]);
+		near.close();
+		room.close();
+		await settle();
+	});
 });

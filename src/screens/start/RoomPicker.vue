@@ -53,6 +53,11 @@
               <PIcon name="send" :size="18" />
             </button>
             <button type="button" class="btn primary big" data-test="create-room" @click="startNaming('room')">New room</button>
+            <!-- Nearby: the devices on this network show up on their own, no words to type -->
+            <button type="button" class="nearby" data-test="open-nearby" @click="$emit('nearby')">
+              <PIcon name="users" :size="20" />
+              <span class="nearby-text"><b>Nearby</b><span>Devices on the same Wi-Fi, no words</span></span>
+            </button>
           </div>
 
           <form class="stack" data-test="join-form" @submit.prevent="join">
@@ -115,6 +120,8 @@ export default defineComponent({
     /** The normalized name of the event to open as an attendee. */
     joinEvent: (name: string) => typeof name === "string",
     settings: () => true,
+    /** Show the devices on this network. */
+    nearby: () => true,
   },
   data() {
     return {
@@ -308,6 +315,35 @@ export default defineComponent({
   cursor: default;
 }
 /* Rejoin: the last room, as a card you can tap */
+.nearby {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  border: 1px solid var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
+  color: var(--pd-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nearby:hover {
+  border-color: var(--pd-color-text);
+}
+.nearby-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nearby-text b {
+  font-family: var(--pd-font-display);
+  font-weight: 700;
+}
+.nearby-text span {
+  font-size: var(--pd-type-footnote-size, 13px);
+  color: var(--pd-color-text-secondary);
+}
 .rejoin {
   display: grid;
   grid-template-columns: 1fr auto;

@@ -1,6 +1,7 @@
 import { isEventId, newEventId } from "../shared/eventIds";
 import { isKeyCheck } from "../shared/eventMessages";
 import { CLOSE_NOT_ALLOWED, CLOSE_TOO_MANY } from "../shared/closeCodes";
+import { neighbourhoodId, networkOf } from "./near";
 
 interface DurableNamespace {
 	idFromName(name: string): unknown;
@@ -36,6 +37,11 @@ export interface RoomRouterEnv {
 	 * on workers.dev, for pages already open there.
 	 */
 	CANONICAL_ORIGIN?: string;
+	/**
+	 * Secret salt for Nearby's neighbourhood ids (wrangler secret), so they can't be worked back
+	 * to an address. Without it, Nearby only works when developing locally.
+	 */
+	NEAR_SALT?: string;
 }
 
 export interface RouterDeps {
@@ -69,6 +75,12 @@ const defaultDeps: RouterDeps = {
 };
 
 const ROOM_PATH = /^\/ws\/([^/]+)$/;
+/** Nearby: devices on the same network, grouped by the Worker (near.ts). */
+const NEAR_PATH = "/ws/near";
+/** Set by this router on requests it sends to a neighbourhood; removed from anything a browser sends. */
+const NEAR_MARK = "X-PD-Near";
+/** Used for Nearby's ids on localhost, where there is no secret. */
+const LOCAL_NEAR_SALT = "pastedeck-local-development";
 /**
  * Named events (whose id the browser chose: the hash of the name) live apart from random
  * ones: their paths carry "n/" before the id and their Durable Objects are named
@@ -131,6 +143,8 @@ export async function handleRequest(request: Request, env: RoomRouterEnv, deps: 
 		return new Response("Not found", { status: 404 });
 	}
 
+	if (url.pathname === NEAR_PATH) return openNearby(request, env, deps, originOk);
+
 	const eventMatch = EVENT_PATH.exec(url.pathname);
 	const eventId = eventMatch ? (eventMatch[2] ?? "") : undefined;
 	const roomId = eventId === undefined ? ROOM_PATH.exec(url.pathname)?.[1] : undefined;
@@ -142,16 +156,45 @@ export async function handleRequest(request: Request, env: RoomRouterEnv, deps: 
 	if (!originOk) return isWebSocket ? deps.refuseSocket(CLOSE_NOT_ALLOWED, "not allowed from this site") : new Response("Forbidden", { status: 403 });
 	if (!isWebSocket) return new Response("Expected a WebSocket", { status: 426 });
 
-	// Each connection can hand out TURN credentials or join an event, so cap how often one address can open them.
-	if (env.ROOM_LIMITER) {
-		const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-		const { success } = await env.ROOM_LIMITER.limit({ key: ip });
-		if (!success) return deps.refuseSocket(CLOSE_TOO_MANY, "too many connections; try again in a minute");
-	}
+	if (await overLimit(request, env)) return deps.refuseSocket(CLOSE_TOO_MANY, "too many connections; try again in a minute");
 
 	// The same id always reaches the same Durable Object, wherever the device is.
 	if (eventId !== undefined) return eventObject(env, eventId, Boolean(eventMatch?.[1])).fetch(request);
-	return env.ROOMS.get(env.ROOMS.idFromName(roomId as string) as never).fetch(request);
+	return env.ROOMS.get(env.ROOMS.idFromName(roomId as string) as never).fetch(marked(request, false));
+}
+
+/** Each connection can hand out TURN credentials or join an event, so cap how often one address can open them. */
+async function overLimit(request: Request, env: RoomRouterEnv): Promise<boolean> {
+	if (!env.ROOM_LIMITER) return false;
+	const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+	return !(await env.ROOM_LIMITER.limit({ key: ip })).success;
+}
+
+/**
+ * GET /ws/near: join the neighbourhood of the network this connection comes from. It is an
+ * ordinary Room Durable Object, named "near:<HMAC of the network>" and told it is Nearby (so it
+ * hands out no TURN credentials). The address itself goes no further than this function.
+ */
+async function openNearby(request: Request, env: RoomRouterEnv, deps: RouterDeps, originOk: boolean): Promise<Response> {
+	const isWebSocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+	if (!originOk) return isWebSocket ? deps.refuseSocket(CLOSE_NOT_ALLOWED, "not allowed from this site") : new Response("Forbidden", { status: 403 });
+	if (!isWebSocket) return new Response("Expected a WebSocket", { status: 426 });
+	if (await overLimit(request, env)) return deps.refuseSocket(CLOSE_TOO_MANY, "too many connections; try again in a minute");
+	const salt = env.NEAR_SALT || (LOCALHOST.has(new URL(request.url).hostname) ? LOCAL_NEAR_SALT : "");
+	if (!salt) return deps.refuseSocket(CLOSE_NOT_ALLOWED, "Nearby isn't set up here");
+	const network = networkOf(request.headers.get("CF-Connecting-IP") ?? "");
+	if (!network) return deps.refuseSocket(CLOSE_NOT_ALLOWED, "Nearby can't tell which network you're on");
+	const id = await neighbourhoodId(network, salt);
+	return env.ROOMS.get(env.ROOMS.idFromName(`near:${id}`) as never).fetch(marked(request, true));
+}
+
+/** The request with the Nearby mark set (from this router) or removed (whatever a browser sent). */
+function marked(request: Request, near: boolean): Request {
+	if (!near && !request.headers.has(NEAR_MARK)) return request;
+	const headers = new Headers(request.headers);
+	if (near) headers.set(NEAR_MARK, "1");
+	else headers.delete(NEAR_MARK);
+	return new Request(request, { headers });
 }
 
 /** The event's Durable Object. Named events have their own ("named:<id>"), apart from random ones. */

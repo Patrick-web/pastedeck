@@ -5,6 +5,7 @@ describe("readLaunch", () => {
 	it("reads the home-screen shortcuts", () => {
 		expect(readLaunch("?do=new-room")).toEqual({ start: "room", share: null });
 		expect(readLaunch("?do=host-event")).toEqual({ start: "event", share: null });
+		expect(readLaunch("?do=nearby")).toEqual({ start: "nearby", share: null });
 		expect(readLaunch("?do=other")).toEqual({ start: null, share: null });
 	});
 

@@ -4,7 +4,11 @@
       <!-- Just the name and the one thing people do often here: add a device -->
       <header class="bar" data-test="room-header">
         <div class="title">
-          <h1 class="words" data-test="room-code" :title="words.join(' ')">
+          <template v-if="nearby">
+            <h1 class="words" data-test="nearby-title">Nearby</h1>
+            <p class="near-self" data-test="nearby-self">You appear as <b>{{ deviceName }}</b></p>
+          </template>
+          <h1 v-else class="words" data-test="room-code" :title="words.join(' ')">
             <template v-for="(w, i) in words" :key="i"><span v-if="i" class="sep">-</span><span>{{ w }}</span></template>
           </h1>
         </div>
@@ -23,7 +27,7 @@
               <PIcon name="settings" :size="18" />Settings
             </button>
             <button type="button" role="menuitem" class="menu-item" data-test="leave-room" @click="menuAction('leave')">
-              <PIcon name="leave" :size="18" />Leave room
+              <PIcon name="leave" :size="18" />{{ leaveLabel }}
             </button>
           </div>
         </div>
@@ -39,7 +43,7 @@
           <!-- App settings and leaving, apart from the devices: at the bottom of the rail -->
           <div class="rail-foot" data-test="rail-foot">
             <button type="button" class="foot-btn" data-test="open-settings" @click="$emit('settings')"><PIcon name="settings" :size="18" />Settings</button>
-            <button type="button" class="foot-btn" data-test="leave-room" @click="$emit('leave')"><PIcon name="leave" :size="18" />Leave room</button>
+            <button type="button" class="foot-btn" data-test="leave-room" @click="$emit('leave')"><PIcon name="leave" :size="18" />{{ leaveLabel }}</button>
           </div>
         </aside>
 
@@ -48,18 +52,29 @@
           <div v-if="pairing" class="pair-slot" data-test="room-pairing">
             <div class="pair-card pd-pads">
               <MountHoles />
-              <Pairing :code="code" />
+              <NearbyHelp v-if="nearby" :name="deviceName" />
+              <Pairing v-else :code="code" />
             </div>
           </div>
 
           <div v-else class="feed-view pd-circuit">
             <div ref="list" class="list" @scroll="onScroll">
               <p v-if="!count && !timeline.arrivals.length" class="item empty" data-test="empty-timeline">Paste or type below to send it to your other devices.</p>
-              <div v-for="(e, i) in oldestFirst" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
-                <PasteCard :entry="e" :names="names" :grouped="isGrouped(oldestFirst, i)" :now="now" :number="i + 1" :devices="Object.keys(names)" quiet-sent
+              <div v-for="(e, i) in shownItems" :key="e.id" :data-paste="e.id" class="item" :class="{ lit: lit === e.id }">
+                <PasteCard :entry="e" :names="names" :grouped="isGrouped(shownItems, i)" :now="now" :number="i + 1" :devices="Object.keys(names)" quiet-sent
                   @open="viewing = $event" @retry="retry" />
               </div>
-              <div v-for="a in timeline.arrivals" :key="`a-${a.id}`" class="item">
+              <!-- Nearby: a device you haven't allowed yet, and what it is waiting to show you -->
+              <div v-for="r in requests" :key="`r-${r.from}`" class="item">
+                <div class="request" data-test="nearby-request">
+                  <p class="req-text"><b>{{ r.name }}</b> wants to send you {{ r.count }} {{ r.count === 1 ? "thing" : "things" }}<span class="req-what">{{ r.what }}</span></p>
+                  <div class="req-actions">
+                    <button type="button" class="btn" data-test="block-sender" @click="blockSender(r.from)">Block</button>
+                    <button type="button" class="btn primary" data-test="allow-sender" @click="allowSender(r.from)">Allow</button>
+                  </div>
+                </div>
+              </div>
+              <div v-for="a in shownArrivals" :key="`a-${a.id}`" class="item">
                 <div class="arrival" :class="{ failed: a.failed }" data-test="arrival">
                   <span class="arr-name">{{ a.name }}</span>
                   <span class="arr-from">{{ names[a.from] ?? "A device that left" }}</span>
@@ -92,7 +107,8 @@
       <div v-trap-focus class="dialog pd-cut" role="dialog" aria-modal="true" aria-label="Add a device" data-test="add-dialog">
         <MountHoles />
         <button ref="addClose" type="button" class="icon-btn close" aria-label="Close" @click="closeAdd"><PIcon name="x" :size="20" /></button>
-        <Pairing :code="code" small :others="devices.length" />
+        <NearbyHelp v-if="nearby" small :name="deviceName" :others="devices.length" />
+        <Pairing v-else :code="code" small :others="devices.length" />
       </div>
     </div>
 
@@ -158,6 +174,7 @@ import PIcon from "../ui/PIcon.vue";
 import PasteCard from "../ui/PasteCard.vue";
 import Composer from "../ui/Composer.vue";
 import Pairing from "../ui/Pairing.vue";
+import NearbyHelp from "./room/NearbyHelp.vue";
 import RoomStage from "./room/RoomStage.vue";
 import RoomStrip from "./room/RoomStrip.vue";
 import BoardMeter from "../ui/board/BoardMeter.vue";
@@ -194,11 +211,20 @@ function toPaste(p: ListedPaste): Paste {
   return rest;
 }
 
+/** "· text, a photo": what kinds of thing a device is waiting to show you. */
+function whatIsWaiting(entries: TimelineEntry[]): string {
+  const kinds = new Set(entries.map((e) => e.paste.paste_type));
+  const words = [...kinds].map((k) => (k === "image" ? "a photo" : k === "file" ? "a file" : "text"));
+  return words.length ? ` · ${words.join(", ")}` : "";
+}
+
 export default defineComponent({
   directives: { trapFocus },
-  components: { BoardMeter, Composer, InstallNudge, InstallSteps, Led, MountHoles, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusStrip, StatusToast },
+  components: { BoardMeter, Composer, InstallNudge, InstallSteps, Led, MountHoles, NearbyHelp, PIcon, PasteCard, Pairing, RoomStage, RoomStrip, StatusStrip, StatusToast },
   props: {
     code: { type: String, required: true },
+    /** Nearby: the devices on this network, not a named room. Their pastes wait until you allow each device. */
+    nearby: { type: Boolean, default: false },
     session: { type: Object as PropType<RoomSession>, required: true },
     timeline: { type: Object as PropType<Timeline>, required: true },
     deviceName: { type: String, required: true },
@@ -227,6 +253,9 @@ export default defineComponent({
     nudgeAllowed: shouldNudge(readNudge(), Date.now()),
     /** The Safari steps dialog. */
     showInstall: false,
+    /** Nearby: devices whose pastes you allowed, and devices you blocked (for as long as Nearby is open). */
+    trusted: [] as string[],
+    refused: [] as string[],
     /** Phone: the small menu with Settings and Leave room. */
     menuOpen: false,
     timers: [] as Array<ReturnType<typeof setTimeout>>,
@@ -254,7 +283,8 @@ export default defineComponent({
       return this.timeline.items.length;
     },
     showNudge(): boolean {
-      return this.count > 0 && this.nudgeAllowed && this.installer.state.method !== "none";
+      // Only once something shows: in Nearby, a paste still waiting for Allow doesn't count.
+      return this.shownItems.length > 0 && this.nudgeAllowed && this.installer.state.method !== "none";
     },
     roomLink(): string {
       return phraseLink(location.origin, this.code);
@@ -325,6 +355,31 @@ export default defineComponent({
     oldestFirst(): TimelineEntry[] {
       return [...this.timeline.items].reverse();
     },
+    /** What the feed shows: in Nearby, only your own pastes and those from devices you allowed. */
+    shownItems(): TimelineEntry[] {
+      return this.nearby ? this.oldestFirst.filter((e) => this.shows(e.from)) : this.oldestFirst;
+    },
+    shownArrivals(): Arrival[] {
+      return this.nearby ? this.timeline.arrivals.filter((a) => this.shows(a.from)) : this.timeline.arrivals;
+    },
+    /** Nearby: one request per device that sent something you haven't allowed or blocked yet. */
+    requests(): Array<{ from: string; name: string; count: number; what: string }> {
+      if (!this.nearby) return [];
+      const waiting = new Map<string, TimelineEntry[]>();
+      for (const e of this.oldestFirst) {
+        if (e.from === "me" || this.trusted.includes(e.from) || this.refused.includes(e.from)) continue;
+        waiting.set(e.from, [...(waiting.get(e.from) ?? []), e]);
+      }
+      return [...waiting].map(([from, entries]) => ({
+        from,
+        name: this.names[from] ?? entries[0]?.fromName ?? "A device",
+        count: entries.length,
+        what: whatIsWaiting(entries),
+      }));
+    },
+    leaveLabel(): string {
+      return this.nearby ? "Leave Nearby" : "Leave room";
+    },
     viewingFile(): ListedFilePaste | null {
       const p = this.viewing?.paste;
       return p && p.paste_type === "image" ? p : null;
@@ -383,6 +438,16 @@ export default defineComponent({
     document.removeEventListener("keydown", this.onKey);
   },
   methods: {
+    /** Nearby: whether to show what this device sent (always, outside Nearby). */
+    shows(from: string): boolean {
+      return !this.nearby || from === "me" || this.trusted.includes(from);
+    },
+    allowSender(from: string) {
+      if (!this.trusted.includes(from)) this.trusted.push(from);
+    },
+    blockSender(from: string) {
+      if (!this.refused.includes(from)) this.refused.push(from);
+    },
     after(ms: number, fn: () => void) {
       const t = setTimeout(() => {
         this.timers = this.timers.filter((x) => x !== t);
@@ -573,6 +638,48 @@ export default defineComponent({
   padding: calc(env(safe-area-inset-top) + 12px) calc(var(--pd-size-margin, 16px) - 8px) 4px var(--pd-size-margin, 16px);
   position: relative;
   z-index: 4;
+}
+.near-self {
+  margin: 2px 0 0;
+  font-family: var(--pd-font-mono);
+  font-size: 12px;
+  color: var(--pd-color-text-secondary);
+}
+.near-self b {
+  color: var(--pd-color-text);
+}
+/* Nearby: a device waiting for you to allow it */
+.request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--pd-color-border-strong);
+  background: var(--pd-color-surface);
+}
+.req-text {
+  margin: 0;
+  min-width: 0;
+}
+.req-what {
+  color: var(--pd-color-text-secondary);
+}
+.req-actions {
+  display: flex;
+  gap: 8px;
+}
+/* Allow isn't what Enter does here, so it doesn't show the ↵ hint primary keys carry. */
+.req-actions .btn.btn.primary::after {
+  content: none;
+}
+.req-actions .btn {
+  min-height: 40px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 .title {
   flex: 1;

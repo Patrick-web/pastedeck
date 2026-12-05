@@ -60,7 +60,7 @@ describe("web app manifest", () => {
 
 	it("has shortcuts the app understands", () => {
 		const starts = manifest.shortcuts.map((s: { url: string }) => readLaunch(new URL(s.url, "https://x").search).start);
-		expect(starts).toEqual(["room", "event"]);
+		expect(starts).toEqual(["room", "nearby", "event"]);
 	});
 
 	it("takes shares as a POST of text and files to /share, which the service worker handles", () => {

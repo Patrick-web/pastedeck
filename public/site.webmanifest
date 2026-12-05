@@ -27,6 +27,7 @@
   ],
   "shortcuts": [
     { "name": "New room", "url": "/?do=new-room", "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Nearby", "short_name": "Nearby", "description": "Devices on the same Wi-Fi", "url": "/?do=nearby", "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
     { "name": "Host an event", "url": "/?do=host-event", "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ],
   "launch_handler": { "client_mode": ["focus-existing", "auto"] },
