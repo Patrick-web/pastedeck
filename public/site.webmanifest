@@ -19,6 +19,9 @@
   ],
   "screenshots": [
     { "src": "/screenshots/phone-room.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "A room: pastes from your other devices" },
+    { "src": "/screenshots/phone-files.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Photos and files, sent straight to your other devices" },
+    { "src": "/screenshots/phone-add-device.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Add a device: scan the QR code or type the words" },
+    { "src": "/screenshots/phone-paper.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Themes: the light Paper theme" },
     { "src": "/screenshots/phone-start.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Start: a new room, or join one by its words" },
     { "src": "/screenshots/desktop-room.png", "sizes": "1200x750", "type": "image/png", "form_factor": "wide", "label": "A room on a laptop, with the board of devices" }
   ],
