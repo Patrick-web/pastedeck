@@ -69,6 +69,47 @@ describe("RoomPicker: layout", () => {
 		await wrapper.find("[data-test=way-event]").trigger("click");
 		expect(wrapper.find("[data-test=lane].live").attributes("data-way")).toBe("event");
 	});
+	it("hides the bottom bar of ways while a name is being typed, so the keyboard doesn't push it over the field", async () => {
+		const wrapper = await on("room", { lastRoom: "maple-river" });
+		const bar = () => wrapper.find(".board-col").classes();
+		expect(bar()).not.toContain("typing");
+		const box = wrapper.find("[data-test=room-code-input] [data-test=word-draft]");
+		await box.trigger("focusin");
+		expect(bar()).toContain("typing");
+		// Moving from one word box to the next keeps it hidden
+		await box.trigger("focusout", { relatedTarget: box.element });
+		expect(bar()).toContain("typing");
+		// A button isn't typing: the bar comes back
+		await box.trigger("focusout", { relatedTarget: wrapper.find("[data-test=join]").element });
+		expect(bar()).not.toContain("typing");
+		await box.trigger("focusin");
+		await box.trigger("focusout");
+		expect(bar()).not.toContain("typing");
+	});
+	it("brings the bar back when the keyboard closes without the box losing focus, and hides it when it opens again", async () => {
+		const height = (h: number) => {
+			Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+		};
+		height(800);
+		const wrapper = mount(RoomPicker, { attachTo: document.body });
+		await wrapper.find("[data-test=way-room]").trigger("click");
+		const bar = () => wrapper.find(".board-col").classes();
+		const box = wrapper.find<HTMLInputElement>("[data-test=room-code-input] [data-test=word-draft]");
+		box.element.focus();
+		await flushPromises();
+		expect(bar()).toContain("typing");
+		height(450); // keyboard up
+		await flushPromises();
+		expect(bar()).toContain("typing");
+		height(800); // Android's back gesture: keyboard down, box still focused
+		await flushPromises();
+		expect(bar()).not.toContain("typing");
+		height(450); // tapped the box again
+		await flushPromises();
+		expect(bar()).toContain("typing");
+		wrapper.unmount();
+	});
 });
 
 describe("RoomPicker: Nearby", () => {
