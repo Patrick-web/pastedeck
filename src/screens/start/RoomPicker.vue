@@ -15,7 +15,7 @@
 
     <div class="main">
       <!-- The board picks the way in. On phones it's a bar at the bottom, with Rejoin just above it. -->
-      <div class="board-col pd-grid">
+      <div class="board-col pd-grid" :class="{ typing }">
         <button v-if="lastRoom" type="button" class="rejoin rejoin-dock" data-test="rejoin" @click="$emit('join', lastRoom)">
           <span class="rejoin-over">Last room</span>
           <span class="rejoin-name">{{ spaced(lastRoom) }}</span>
@@ -24,7 +24,8 @@
         <StartLanes v-model="way" :self-icon="selfIcon" panel-id="way-panel" />
       </div>
 
-      <section id="way-panel" class="panel" role="tabpanel" :aria-labelledby="`way-${way}`">
+      <section id="way-panel" class="panel" role="tabpanel" :aria-labelledby="`way-${way}`" @focusin="onFocusIn"
+        @focusout="onFocusOut">
         <p v-if="note" class="note" role="status" data-test="start-note">{{ note }}</p>
         <div class="panel-head">
           <span class="panel-icon" aria-hidden="true"><PIcon :name="ICON[way]" :size="26" /></span>
@@ -99,6 +100,14 @@ import type { IconName } from "../../ui/icons";
 import { deviceIcon } from "../room/roomModel";
 import StartLanes, { SIG, type Way } from "./StartLanes.vue";
 
+/** Something a phone opens its keyboard for. */
+const isTextBox = (el: EventTarget | null) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+
+/** The visible height: on iPhones only the visual viewport shrinks for the keyboard. */
+const viewHeight = () => window.visualViewport?.height ?? window.innerHeight;
+/** Less shrinking than this is the browser's toolbar, not a keyboard. */
+const KEYBOARD_MIN = 150;
+
 const NAME_RULE = "1 to 6 words, no # / ? % \\.";
 const TITLE: Record<Way, string> = { nearby: "Nearby", room: "Room", event: "Events" };
 const ICON: Record<Way, IconName> = { nearby: "wifi", room: "lock", event: "users" };
@@ -145,6 +154,10 @@ export default defineComponent({
       /** The words typed under Join an event. */
       eventWords: [] as string[],
       eventError: "",
+      /** A name box has focus, so a phone's keyboard is up: the bottom bar steps aside. */
+      typing: false,
+      /** The view's height with no keyboard up. */
+      fullHeight: 0,
     };
   },
   computed: {
@@ -158,8 +171,29 @@ export default defineComponent({
   },
   mounted() {
     if (this.startWith) this.startNaming(this.startWith);
+    this.fullHeight = viewHeight();
+    (window.visualViewport ?? window).addEventListener("resize", this.onResize);
+  },
+  beforeUnmount() {
+    (window.visualViewport ?? window).removeEventListener("resize", this.onResize);
   },
   methods: {
+    onFocusIn(event: FocusEvent) {
+      this.typing = isTextBox(event.target);
+      if (this.typing) this.fullHeight = Math.max(this.fullHeight, viewHeight());
+    },
+    /**
+     * The keyboard closed (Android's back gesture) or opened again without focus moving: the
+     * view grew back to full height, or shrank, while a box still has focus.
+     */
+    onResize() {
+      if (!isTextBox(document.activeElement) || !this.$el.contains(document.activeElement)) return;
+      this.typing = viewHeight() < this.fullHeight - KEYBOARD_MIN;
+    },
+    /** Focus moving to another box (the next word) keeps the bar hidden; anywhere else brings it back. */
+    onFocusOut(event: FocusEvent) {
+      this.typing = isTextBox(event.relatedTarget);
+    },
     spaced(name: string): string {
       return phraseWords(name).join(" ");
     },
@@ -426,6 +460,11 @@ h2 {
   .rejoin-dock {
     display: flex;
     width: 100%;
+  }
+  /* While a name is typed the keyboard is up, and a bar stuck to the bottom would sit on the field
+     (it rides above the keyboard). Phone apps hide their tab bar then too. */
+  .board-col.typing {
+    display: none;
   }
 }
 .stack {
