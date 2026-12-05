@@ -650,7 +650,7 @@ describe("RoomScreen: Nearby", () => {
 
 		expect(wrapper.text()).not.toContain("hello from the owl");
 		const request = wrapper.find("[data-test=nearby-request]");
-		expect(request.text()).toContain("Quiet Owl wants to send you 2 things");
+		expect(request.text()).toMatch(/Quiet Owl [AB] wants to send you 2 things/);
 
 		await request.find("[data-test=allow-sender]").trigger("click");
 		expect(wrapper.text()).toContain("hello from the owl");
@@ -666,7 +666,7 @@ describe("RoomScreen: Nearby", () => {
 		const { wrapper, timeline } = nearby(session);
 		timeline.addReceived(text("spam"), "b", "Lucky Seal");
 		await flushPromises();
-		expect(wrapper.find("[data-test=nearby-request]").text()).toContain("Lucky Seal wants to send you 1 thing");
+		expect(wrapper.find("[data-test=nearby-request]").text()).toMatch(/Lucky Seal [AB] wants to send you 1 thing/);
 
 		await wrapper.find("[data-test=block-sender]").trigger("click");
 		timeline.addReceived(text("more spam"), "b", "Lucky Seal");
@@ -685,6 +685,36 @@ describe("RoomScreen: Nearby", () => {
 		await flushPromises();
 		expect(wrapper.findAll("[data-test=nearby-request]")).toHaveLength(2);
 		expect(wrapper.text()).toContain("mine");
+	});
+
+	it("shows a code from each device's id, which a copycat can't take, next to its name", async () => {
+		const session = fakeSession({ selfId: "Zq81xxxxxxxxxxxxxxxxxx" });
+		session.state.room.peers = [
+			{ id: "Ab12aaaaaaaaaaaaaaaaaa", name: "Amber Fox" },
+			{ id: "Cd34bbbbbbbbbbbbbbbbbb", name: "Amber Fox" },
+		];
+		session.state.connected = ["Ab12aaaaaaaaaaaaaaaaaa", "Cd34bbbbbbbbbbbbbbbbbb"];
+		const { wrapper, timeline } = nearby(session);
+		timeline.addReceived(text("one"), "Ab12aaaaaaaaaaaaaaaaaa", "Amber Fox");
+		timeline.addReceived(text("two"), "Cd34bbbbbbbbbbbbbbbbbb", "Amber Fox");
+		await flushPromises();
+
+		expect(wrapper.find("[data-test=nearby-self]").text()).toContain("ZQ81");
+		const cards = wrapper.findAll("[data-test=nearby-request]").map((c) => c.text());
+		expect(cards[0]).toContain("AB12");
+		expect(cards[1]).toContain("CD34");
+	});
+
+	it("doesn't show the board activity from a device you haven't allowed", async () => {
+		const session = fakeSession();
+		strangers(session);
+		const { wrapper, timeline } = nearby(session);
+		timeline.addReceived(text("owl"), "a", "Quiet Owl");
+		await flushPromises();
+		const strip = wrapper.findComponent({ name: "RoomStrip" });
+		expect((strip.props("items") as unknown[]).length).toBe(0);
+		await wrapper.find("[data-test=allow-sender]").trigger("click");
+		expect((strip.props("items") as unknown[]).length).toBe(1);
 	});
 
 	it("shows a room's pastes straight away, as before", async () => {

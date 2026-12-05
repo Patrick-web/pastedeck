@@ -56,3 +56,8 @@ function safely<T>(read: () => T): T | null {
 		return null;
 	}
 }
+
+/** A short code from a device's id (which only that device's key can claim), shown beside its chosen name. */
+export function nearbyCode(id: string): string {
+	return id.slice(0, 4).toUpperCase();
+}
