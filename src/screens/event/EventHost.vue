@@ -73,7 +73,7 @@
 
         <!-- Kept mounted through reconnects and resizes so the draft survives -->
         <div class="composer-slot">
-          <Composer v-if="phase !== 'ended'" label="Post" :send="post" :blocked="blocked" :show-blocked="false" :max-bytes="fileLimit"
+          <Composer v-if="phase !== 'ended'" global label="Post" :send="post" :blocked="blocked" :show-blocked="false" :max-bytes="fileLimit"
             :file-note="liveFiles ? 'Files are live only: people who join later miss them.' : ''" @result="onResult" />
           <div v-else class="ended-box" role="status" data-test="ended">
             <PIcon name="lock" :size="18" /><span><b>Ended.</b> Nothing more can be posted.<template v-if="expiry && !expiry.urgent"> {{ expiry.text }}</template></span>

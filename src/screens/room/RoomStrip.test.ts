@@ -121,6 +121,6 @@ describe("RoomStrip (column)", () => {
 	it("has no tiny silkscreen labels, and ends in the add slot", () => {
 		const wrapper = strip({ orientation: "column" });
 		expect(wrapper.findAll("text.silk")).toHaveLength(0);
-		expect(wrapper.find("[data-test=add-slot]").text()).toContain("Add a device");
+		expect(wrapper.find("[data-test=add-slot]").attributes("aria-label")).toBe("Add a device");
 	});
 });

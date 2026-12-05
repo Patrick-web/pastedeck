@@ -1,3 +1,4 @@
+import { safeBlobType } from "./blobType";
 import type { FilePasteType, Paste, TextPasteType } from "./types";
 
 const TEXT_TYPES: ReadonlySet<unknown> = new Set<TextPasteType>(["text", "code"]);
@@ -36,7 +37,8 @@ export function readIncomingPaste(raw: unknown, { maxBytes }: { maxBytes: number
 
 		const fileName = raw.file_name.slice(0, MAX_NAME_LENGTH);
 		const fileType = typeof raw.file_type === "string" ? raw.file_type : "";
-		const isImage = type === "image" && fileType.startsWith("image/");
+		// Only images the browser shows from a safe blob (blobType.ts); SVG, HEIC and the like are files.
+		const isImage = type === "image" && fileType.startsWith("image/") && safeBlobType(fileType) === fileType;
 		return {
 			id,
 			paste_type: isImage ? "image" : "file",

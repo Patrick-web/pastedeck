@@ -46,13 +46,16 @@
       </div>
 
       <!-- File -->
-      <div v-else-if="kind === 'file' && file" class="file" data-test="paste-file">
-        <span class="file-icon"><PIcon name="file" :size="22" /><b>{{ ext }}</b></span>
-        <span class="file-text">
-          <span class="file-name" :title="file.file_name">{{ middle(file.file_name) }}</span>
-          <span class="file-meta pd-num">{{ readout(formatBytes(file.file_size)) }}</span>
-        </span>
-      </div>
+      <template v-else-if="kind === 'file' && file">
+        <div class="file" data-test="paste-file">
+          <span class="file-icon"><PIcon :name="fileIcon(file.file_name, file.file_type)" :size="22" data-test="file-icon" /></span>
+          <span class="file-text">
+            <span class="file-name" :title="file.file_name">{{ middle(file.file_name) }}</span>
+            <span class="file-meta pd-num"><template v-if="ext !== '?'">{{ ext }} · </template>{{ readout(formatBytes(file.file_size)) }}</span>
+          </span>
+        </div>
+        <FilePreview :url="file.file_url" :name="file.file_name" :mime="file.file_type" :size="file.file_size" />
+      </template>
 
       <!-- Plain text -->
       <p v-else class="text box clamp" dir="auto" data-test="paste-text">{{ text }}</p>
@@ -110,7 +113,9 @@
  * links through linkUrl, code through v-highlightjs.
  */
 import { defineComponent, h, type PropType } from "vue";
+import { fileIcon } from "../pastes/fileKind";
 import PIcon from "./PIcon.vue";
+import FilePreview from "./preview/FilePreview.vue";
 import { renderMarkdown } from "./markdown";
 import { textLook } from "./textKind";
 import { canResend, createSlotMemory, deliveryLeds, deliverySummary, LED_STEPS, relativeTime, type DeliveryLed, type DeliverySummary } from "./delivery";
@@ -142,7 +147,7 @@ const slots = createSlotMemory();
 const STEPS = 20;
 
 export default defineComponent({
-  components: { PIcon, MarkdownView },
+  components: { FilePreview, PIcon, MarkdownView },
   props: {
     entry: { type: Object as PropType<TimelineEntry>, required: true },
     /** Device names by id, for who your paste went to. */
@@ -266,6 +271,7 @@ export default defineComponent({
     },
   },
   methods: {
+    fileIcon,
     deviceColourVar,
     formatBytes,
     readout,
@@ -584,17 +590,9 @@ export default defineComponent({
   display: grid;
   place-items: center;
   background: var(--pd-color-surface-sunken);
-  border: 1px solid var(--kind);
-  color: var(--kind);
-  flex: none;
-}
-.file-icon b {
-  position: absolute;
-  bottom: 3px;
-  font-family: var(--pd-font-display);
-  font-size: 9px;
-  letter-spacing: 0.04em;
+  border: 1px solid var(--pd-color-border-strong);
   color: var(--pd-color-text);
+  flex: none;
 }
 .file-text {
   display: flex;
@@ -742,5 +740,20 @@ export default defineComponent({
 }
 .led-failed .led-ref {
   color: var(--pd-color-danger);
+}
+/* The file's preview sits under its name row, apart from it */
+.file + .file-preview {
+  margin-top: 12px;
+}
+/* Phones: a file's Save spans the card, easy to hit */
+@media (max-width: 600px) {
+  .foot:has([data-test=save]:only-child) .actions,
+  .actions:has(> [data-test=save]:only-child) {
+    flex: 1;
+  }
+  .actions > [data-test=save]:only-child {
+    flex: 1;
+    justify-content: center;
+  }
 }
 </style>

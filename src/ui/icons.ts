@@ -31,6 +31,20 @@ export const ICONS = {
 	wifiOff: "M4 20v-2M9 20v-6M14 20V10M19 20V5M3 3l18 18",
 	chevronDown: "M6 9l6 6 6-6",
 	users: "M2 21v-6h12v6M5 4h6v7H5zM16 4h5v7h-5M17 15h5v6",
+	/** File kinds (fileKind.ts): the page outline with a mark for what's inside. */
+	fileVideo: "M14 2H4v20h16V8zM14 2v6h6M10 12v6l3-3z",
+	fileAudio: "M14 2H4v20h16V8zM14 2v6h6M12 18v-7h4M9 16h3v2H9z",
+	filePdf: "M14 2H4v20h16V8zM14 2v6h6M7 13h3v4H7zM12 13h5M12 17h5",
+	fileCode: "M14 2H4v20h16V8zM14 2v6h6M10 12l-2 2 2 2M14 12l2 2-2 2",
+	fileSheet: "M14 2H4v20h16V8zM14 2v6h6M7 11h10v8H7zM7 15h10M12 11v8",
+	fileDoc: "M14 2H4v20h16V8zM14 2v6h6M7 12h10M7 15h10M7 18h6",
+	fileSlides: "M3 4h18v12H3zM12 16v4M8 20h8M7 8h6M7 12h10",
+	fileArchive: "M14 2H4v20h16V8zM14 2v6h6M10 2v2h2v2h-2v2h2v2h-2v4h2v3h-2z",
+	fileFont: "M14 2H4v20h16V8zM14 2v6h6M8 19v-8h8v8M8 15h8",
+	fileApp: "M4 4h16v16H4zM4 8h16M7 6h1",
+	/** Send on phones: a plain arrow up, as messaging apps use. */
+	arrowUp: "M12 20V4M5 11l7-7 7 7",
+	attach: "M16 8v9h-8V4h6v11h-4V8",
 	wifi: "M2 10l4-4h12l4 4M6 14l3-3h6l3 3M11 18h2v2h-2z",
 	/** Leave: a door frame with an arrow going out of it. */
 	leave: "M10 3H4v18h6M14 7l5 5-5 5M19 12H9",

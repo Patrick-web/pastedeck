@@ -223,12 +223,12 @@ describe("Composer", () => {
 		await flushPromises();
 
 		await field.setValue("note");
-		expect(wrapper.find("[data-test=kind]").text()).toBe("TXT");
+		expect(wrapper.find("[data-test=kind]").exists()).toBe(false);
 		await wrapper.find("form").trigger("submit");
 		await flushPromises();
 		expect(sent.map((p) => p.paste_type)).toEqual(["code", "text"]);
 
-		await field.setValue("plain words");
+		await field.setValue("https://example.com/plain");
 		await wrapper.find("[data-test=kind]").trigger("click");
 		await wrapper.find("form").trigger("submit");
 		await flushPromises();
@@ -238,12 +238,13 @@ describe("Composer", () => {
 		expect(sent.map((p) => p.paste_type)).toEqual(["code", "text", "code", "text"]);
 	});
 
-	it("tags what is typed with its detected type", async () => {
+	it("tags what is typed with its detected type, except plain text", async () => {
 		const { wrapper } = setup();
 		const field = wrapper.find("[data-test=composer-text]");
 		expect(wrapper.find("[data-test=kind]").exists()).toBe(false);
+		await field.setValue("hello there");
+		expect(wrapper.find("[data-test=kind]").exists()).toBe(false);
 		for (const [typed, tag] of [
-			["hello there", "TXT"],
 			["https://example.com/a", "URL"],
 			["123 456", "OTP"],
 			["# Notes\n\n- **one**\n- two", "MD"],
@@ -287,5 +288,105 @@ describe("Composer", () => {
 		await wrapper.find("[data-test=attached] button").trigger("click");
 
 		expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview");
+	});
+});
+
+describe("Composer: paste and drop anywhere on the page", () => {
+	const fileList = (files: File[]) => Object.assign([...files], { item: (i: number) => files[i] ?? null }) as unknown as FileList;
+	function windowEvent(type: string, data: { files?: File[]; text?: string; types?: string[] }) {
+		const event = new Event(type, { bubbles: true, cancelable: true });
+		const transfer = {
+			files: fileList(data.files ?? []),
+			types: data.types ?? (data.files?.length ? ["Files"] : ["text/plain"]),
+			getData: (t: string) => (t === "text/plain" ? (data.text ?? "") : ""),
+			dropEffect: "none",
+		};
+		Object.assign(event, { clipboardData: transfer, dataTransfer: transfer });
+		document.body.dispatchEvent(event);
+		return event;
+	}
+
+	it("adds files pasted while nothing is focused", async () => {
+		const { wrapper } = setup([], { global: true });
+		windowEvent("paste", { files: [new File(["x"], "a.png", { type: "image/png" })] });
+		await flushPromises();
+		expect(wrapper.findAll("[data-test=attached]")).toHaveLength(1);
+		wrapper.unmount();
+	});
+
+	it("puts text pasted while nothing is focused into the draft", async () => {
+		const { wrapper } = setup([], { global: true });
+		windowEvent("paste", { text: "hello there" });
+		await flushPromises();
+		expect(wrapper.find<HTMLTextAreaElement>("[data-test=composer-text]").element.value).toBe("hello there");
+		wrapper.unmount();
+	});
+
+	it("leaves pastes into another text box alone", async () => {
+		const { wrapper } = setup([], { global: true });
+		const other = document.createElement("input");
+		document.body.append(other);
+		const event = new Event("paste", { bubbles: true, cancelable: true });
+		Object.assign(event, { clipboardData: { files: fileList([]), types: ["text/plain"], getData: () => "x" } });
+		other.dispatchEvent(event);
+		await flushPromises();
+		expect(wrapper.find<HTMLTextAreaElement>("[data-test=composer-text]").element.value).toBe("");
+		other.remove();
+		wrapper.unmount();
+	});
+
+	it("shows a drop zone while files are dragged over the page, and attaches what's dropped", async () => {
+		const { wrapper } = setup([], { global: true });
+		windowEvent("dragenter", { files: [] , types: ["Files"] });
+		await flushPromises();
+		expect(document.querySelector("[data-test=drop-zone]")).not.toBeNull();
+		windowEvent("drop", { files: [new File(["x"], "b.pdf", { type: "application/pdf" })] });
+		await flushPromises();
+		expect(document.querySelector("[data-test=drop-zone]")).toBeNull();
+		expect(wrapper.findAll("[data-test=attached]")).toHaveLength(1);
+		wrapper.unmount();
+	});
+
+	it("does nothing on the page unless asked to", async () => {
+		const { wrapper } = setup();
+		windowEvent("paste", { text: "nope" });
+		await flushPromises();
+		expect(wrapper.find<HTMLTextAreaElement>("[data-test=composer-text]").element.value).toBe("");
+		wrapper.unmount();
+	});
+});
+
+describe("Composer: attachment row", () => {
+	it("says the size limit at the end of the row, in red once a file is over it", async () => {
+		const { wrapper } = setup([], { maxBytes: 2 });
+		await attach(wrapper, [new File(["a"], "small.txt")]);
+		const limit = () => wrapper.find("[data-test=size-limit]");
+		expect(limit().text()).toMatch(/^Up to .+ per file$/);
+		expect(limit().classes()).not.toContain("over");
+		await attach(wrapper, [new File(["abcdef"], "big.txt")]);
+		expect(limit().classes()).toContain("over");
+	});
+
+	it("removes a file with its remove button", async () => {
+		const { wrapper } = setup();
+		await attach(wrapper, [new File(["a"], "a.txt")]);
+		await wrapper.find("[aria-label='Remove a.txt']").trigger("click");
+		expect(wrapper.find("[data-test=attached]").exists()).toBe(false);
+	});
+});
+
+describe("Composer: code highlighting while typing", () => {
+	it("draws highlighted code behind the text box once the text looks like code, and not for plain text", async () => {
+		const { wrapper } = setup();
+		const box = wrapper.find("[data-test=composer-text]");
+		await box.setValue("hello there");
+		expect(wrapper.find("[data-test=code-mirror]").exists()).toBe(false);
+
+		await box.setValue("function add(a, b) {\n  return a + b;\n}");
+		await new Promise((r) => setTimeout(r, 200));
+		const mirror = wrapper.find("[data-test=code-mirror]");
+		expect(mirror.exists()).toBe(true);
+		expect(mirror.attributes("aria-hidden")).toBe("true");
+		expect(mirror.text()).toContain("return a + b;");
 	});
 });
