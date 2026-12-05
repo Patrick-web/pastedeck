@@ -4,7 +4,7 @@
  * service worker couldn't take it). The app reads it once, then drops it from the address.
  */
 export interface Launch {
-	start: "room" | "event" | null;
+	start: "room" | "event" | "nearby" | null;
 	share: string | null;
 }
 
@@ -15,7 +15,7 @@ export function readLaunch(search: string): Launch {
 	const action = params.get("do");
 	const share = params.get("share");
 	return {
-		start: action === "new-room" ? "room" : action === "host-event" ? "event" : null,
+		start: action === "new-room" ? "room" : action === "host-event" ? "event" : action === "nearby" ? "nearby" : null,
 		share: share && SHARE_ID.test(share) ? share : null,
 	};
 }

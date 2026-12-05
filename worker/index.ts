@@ -19,6 +19,8 @@ export default {
 interface Attachment {
 	peerId: string;
 	state: ConnectionState;
+	/** A Nearby neighbourhood (the router marks these, http.ts): no TURN credentials for strangers on one network. */
+	near?: boolean;
 }
 
 interface SocketConnection extends Connection {
@@ -33,10 +35,11 @@ interface SocketConnection extends Connection {
  * room stores, its cached TURN credentials, is deleted then too.
  */
 export class Room extends DurableObject<Env> {
-	override async fetch(): Promise<Response> {
+	override async fetch(request: Request): Promise<Response> {
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.ctx.acceptWebSocket(server);
-		const attachment: Attachment = { peerId: crypto.randomUUID(), state: newConnectionState(Date.now()) };
+		const near = request.headers.get("X-PD-Near") === "1";
+		const attachment: Attachment = { peerId: crypto.randomUUID(), state: newConnectionState(Date.now()), ...(near ? { near } : {}) };
 		server.serializeAttachment(attachment);
 		return new Response(null, { status: 101, webSocket: client });
 	}
@@ -50,8 +53,9 @@ export class Room extends DurableObject<Env> {
 		const sender = room.find((conn) => conn.ws === ws);
 		if (!sender) return;
 		const deviceId = await joiningDeviceId(message, this.ctx.id.toString());
-		// Only fetch (or read cached) TURN credentials for a join the room will accept.
-		const iceServers = acceptsJoin(sender, message, room, Date.now(), deviceId) ? await this.iceServers() : null;
+		// Only fetch (or read cached) TURN credentials for a join the room will accept, and never for Nearby.
+		const near = (ws.deserializeAttachment() as Attachment).near === true;
+		const iceServers = !near && acceptsJoin(sender, message, room, Date.now(), deviceId) ? await this.iceServers() : null;
 		// Read the room again: others may have joined or left while we waited.
 		const current = this.connections();
 		const self = current.find((conn) => conn.ws === ws);

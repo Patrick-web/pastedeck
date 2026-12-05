@@ -225,3 +225,20 @@ describe("RoomPicker: opened from a shortcut or a share", () => {
 		expect(wrapper.find("[data-test=start-note]").text()).toBe("Pick a room to send what you shared.");
 	});
 });
+
+describe("RoomPicker: Nearby", () => {
+	it("offers Nearby next to New room, and opens it", async () => {
+		const wrapper = mount(RoomPicker);
+		const button = wrapper.find("[data-test=open-nearby]");
+		expect(button.text()).toContain("Nearby");
+		expect(button.text()).toContain("same Wi-Fi");
+		await button.trigger("click");
+		expect(wrapper.emitted("nearby")).toHaveLength(1);
+	});
+
+	it("hides it while naming a room", async () => {
+		const wrapper = mount(RoomPicker);
+		await wrapper.find("[data-test=create-room]").trigger("click");
+		expect(wrapper.find("[data-test=open-nearby]").exists()).toBe(false);
+	});
+});

@@ -270,6 +270,70 @@ describe("App", () => {
 		expect(wrapper.find("[data-test=create-room]").exists()).toBe(true);
 	});
 
+	describe("Nearby", () => {
+		const randomName = /^[A-Z][a-z]+ [A-Z][a-z]+$/;
+
+		it("opens Nearby from #nearby: /ws/near, under a random name, never the device's own", async () => {
+			localStorage.removeItem("pd-last-room");
+			history.replaceState(null, "", "/#nearby");
+			const wrapper = mountApp();
+			const socket = await roomSocket();
+			socket.emit("open");
+			await flushPromises();
+
+			expect(socket.url).toMatch(/\/ws\/near$/);
+			const join = socket.sent[0] as { type: string; name: string };
+			expect(join.type).toBe("join");
+			expect(join.name).toMatch(randomName);
+			expect(wrapper.find("[data-test=nearby-title]").exists()).toBe(true);
+			expect(wrapper.text()).toContain(join.name);
+			// Nearby isn't a room to rejoin.
+			expect(localStorage.getItem("pd-last-room")).toBeNull();
+		});
+
+		it("doesn't tell the network this device's new name when it is renamed", async () => {
+			history.replaceState(null, "", "/#nearby");
+			const wrapper = mountApp();
+			const socket = await roomSocket();
+			socket.emit("open");
+			socket.receive({ type: "welcome", id: "me", peers: [] });
+			await flushPromises();
+
+			await wrapper.find("[data-test=open-settings]").trigger("click");
+			wrapper.findComponent({ name: "SettingsSheet" }).vm.$emit("device-name", "Work laptop");
+			await flushPromises();
+			expect(socket.sent.some((m) => (m as { type: string }).type === "rename")).toBe(false);
+		});
+
+		it("opens Nearby from the start screen", async () => {
+			const wrapper = mountApp();
+			await wrapper.findComponent(RoomPicker).vm.$emit("nearby");
+			const socket = await roomSocket();
+			expect(location.hash).toBe("#nearby");
+			expect(socket.url).toMatch(/\/ws\/near$/);
+		});
+
+		it("opens Nearby from its home-screen shortcut", async () => {
+			history.replaceState(null, "", "/?do=nearby");
+			mountApp();
+			const socket = await roomSocket();
+			expect(location.search).toBe("");
+			expect(location.hash).toBe("#nearby");
+			expect(socket.url).toMatch(/\/ws\/near$/);
+		});
+
+		it("leaves Nearby", async () => {
+			history.replaceState(null, "", "/#nearby");
+			const wrapper = mountApp();
+			await roomSocket();
+			await flushPromises();
+
+			await wrapper.find("[data-test=leave-room]").trigger("click");
+			expect(location.hash).toBe("");
+			expect(wrapper.find("[data-test=create-room]").exists()).toBe(true);
+		});
+	});
+
 	describe("events", () => {
 		const eventId = newEventId();
 		const key = newSecret();
