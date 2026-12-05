@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANIMALS, ADJECTIVES, isNearbyHash, NEARBY_HASH, nearbyName, nearbySocketUrl } from "./nearby";
+import { ANIMALS, ADJECTIVES, isNearbyHash, NEARBY_HASH, nearbyName, nearbySocketUrl, readAutoAllow, saveAutoAllow } from "./nearby";
 
 function memory(): Pick<Storage, "getItem" | "setItem"> & { data: Record<string, string> } {
 	const data: Record<string, string> = {};
@@ -49,5 +49,23 @@ describe("nearbyName", () => {
 		expect(ADJECTIVES.length * ANIMALS.length).toBeGreaterThanOrEqual(400);
 		expect(new Set(ADJECTIVES).size).toBe(ADJECTIVES.length);
 		expect(new Set(ANIMALS).size).toBe(ANIMALS.length);
+	});
+});
+
+describe("auto-allow", () => {
+	it("is off until turned on, and is remembered", () => {
+		const storage = { ...memory(), removeItem(k: string) { delete this.data[k]; } };
+		expect(readAutoAllow(storage)).toBe(false);
+		saveAutoAllow(true, storage);
+		expect(readAutoAllow(storage)).toBe(true);
+		saveAutoAllow(false, storage);
+		expect(readAutoAllow(storage)).toBe(false);
+		expect(storage.data).toEqual({});
+	});
+
+	it("is off when storage can't be read", () => {
+		const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }, removeItem: () => {} };
+		expect(readAutoAllow(broken)).toBe(false);
+		expect(() => saveAutoAllow(true, broken)).not.toThrow();
 	});
 });

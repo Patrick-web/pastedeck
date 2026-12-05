@@ -53,6 +53,7 @@ describe("forgetEverything", () => {
 			"pd-theme": "{}",
 			"pd-last-room": "maple-river-tiger-cloud",
 			"pd-device-name": "Mine",
+			"pd-near-auto": "1",
 			"pd-event-saved:abc": "1",
 			"pd-event-saved:def": "1",
 			"other-app": "keep",
