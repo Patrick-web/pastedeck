@@ -11,8 +11,31 @@
     </template>
 
     <template v-else-if="kind === 'pdf'">
-      <canvas ref="pdf" class="pdf" :class="{ ready: pages > 0 }" aria-hidden="true"></canvas>
+      <!-- As many pages as fill the card (a short PDF's few, centred); each opens full screen -->
+      <div v-if="pages" class="pdf-pages" :class="{ few: fit.few }" data-test="pdf-pages">
+        <button v-for="n in fit.count" :key="n" ref="pdfPage" type="button" class="pdf-page" :style="{ width: `${fit.width}px` }"
+          :aria-label="`Page ${n} of ${pages}, open full screen`" data-test="pdf-page" @click="openPage(n)">
+          <canvas class="pdf" aria-hidden="true"></canvas>
+        </button>
+      </div>
       <p v-if="pages" class="note" data-test="preview-pages">{{ pages === 1 ? "1 page" : `${pages} pages` }}</p>
+      <Teleport to="body">
+        <div v-if="viewing" v-trap-focus class="pdf-viewer" role="dialog" aria-modal="true" :aria-label="`${name}, page ${viewing} of ${pages}`"
+          data-test="pdf-viewer" @click.self="closePage">
+          <div class="viewer-bar">
+            <button ref="viewerClose" type="button" class="viewer-btn" aria-label="Close" data-test="pdf-close" @click="closePage"><PIcon name="x" :size="22" /></button>
+            <span class="viewer-title" dir="auto">{{ name }}</span>
+            <span class="pd-num">{{ viewing }} / {{ pages }}</span>
+            <button type="button" class="viewer-btn" aria-label="Previous page" :disabled="viewing <= 1" data-test="pdf-prev" @click="turn(-1)">
+              <PIcon name="chevronLeft" :size="22" />
+            </button>
+            <button type="button" class="viewer-btn" aria-label="Next page" :disabled="viewing >= pages" data-test="pdf-next" @click="turn(1)">
+              <PIcon name="chevronRight" :size="22" />
+            </button>
+          </div>
+          <canvas ref="viewerCanvas" class="viewer-page" aria-hidden="true" @click="closePage"></canvas>
+        </div>
+      </Teleport>
     </template>
 
     <div v-else-if="kind === 'archive' && zip" class="scroll" data-test="preview-zip">
@@ -59,11 +82,14 @@
  * (the card keeps its icon). Text is read from the blob URL, at most READ_BYTES of it; nothing
  * is ever opened as a page. Props: `url` (a blob URL), `name`, `mime`, `size` (bytes).
  */
-import { defineComponent } from "vue";
+import { defineComponent, markRaw } from "vue";
 import { highlightjs } from "../../code/highlight";
+import PIcon from "../PIcon.vue";
+import { trapFocus } from "../trapFocus";
+import type { PdfDoc } from "./pdf";
 import { fileKind, type FileKind } from "../../pastes/fileKind";
 import { formatBytes } from "../../utils/index";
-import { firstLines, parseTable, peaks, zipEntries } from "./previewData";
+import { firstLines, pagesThatFit, parseTable, peaks, zipEntries } from "./previewData";
 
 /** How much of a text file is read: enough for any preview. */
 const READ_BYTES = 1024 * 1024;
@@ -84,7 +110,8 @@ type Shown = FileKind | "table" | "svg";
 let fontCount = 0;
 
 export default defineComponent({
-  directives: { highlightjs },
+  components: { PIcon },
+  directives: { highlightjs, trapFocus },
   props: {
     url: { type: String, required: true },
     name: { type: String, required: true },
@@ -99,6 +126,15 @@ export default defineComponent({
     wave: [] as number[],
     open: false,
     pages: 0,
+    /** The open PDF, kept to draw more pages and the full-screen one. */
+    pdf: null as PdfDoc | null,
+    fit: { count: 1, width: 160, few: false },
+    /** The page open full screen, from 1; 0 when none is. */
+    viewing: 0,
+    resize: null as ResizeObserver | null,
+    drawnOnce: false,
+    /** What had focus before the full-screen page opened, to give it back. */
+    opener: null as HTMLElement | null,
     zip: null as { files: Array<{ name: string; size: number }>; total: number } | null,
     fontFamily: "",
     font: null as FontFace | null,
@@ -135,6 +171,7 @@ export default defineComponent({
   },
   beforeUnmount() {
     this.forget();
+    document.removeEventListener("keydown", this.onKey);
   },
   watch: {
     url: { immediate: true, handler: "load" },
@@ -149,6 +186,12 @@ export default defineComponent({
       this.font = null;
       this.fontFamily = "";
       this.pages = 0;
+      this.closePage();
+      this.resize?.disconnect();
+      this.resize = null;
+      this.pdf?.close();
+      this.pdf = null;
+      this.drawnOnce = false;
       this.zip = null;
     },
     async read(): Promise<Blob> {
@@ -185,11 +228,64 @@ export default defineComponent({
       }
     },
     async drawPdf() {
-      const { renderFirstPage } = await import("./pdf");
-      const canvas = this.$refs.pdf as HTMLCanvasElement | undefined;
-      if (!canvas) return;
-      const data = await (await this.read()).arrayBuffer();
-      this.pages = await renderFirstPage(data, canvas, 220);
+      const { openPdf } = await import("./pdf");
+      const url = this.url;
+      const doc = await openPdf(await (await this.read()).arrayBuffer());
+      if (url !== this.url || this.pdf) return doc.close();
+      this.pdf = markRaw(doc);
+      this.pages = doc.pages;
+      await this.drawPages();
+      if (typeof ResizeObserver !== "undefined") {
+        this.resize = new ResizeObserver(() => void this.drawPages());
+        this.resize.observe(this.$el as HTMLElement);
+      }
+    },
+    /** Fit the row of pages to the card's width, and draw them if that changed. */
+    async drawPages() {
+      if (!this.pdf) return;
+      const fit = pagesThatFit((this.$el as HTMLElement).clientWidth, this.pages);
+      const same = fit.count === this.fit.count && Math.abs(fit.width - this.fit.width) < 8;
+      if (same && this.drawnOnce) return;
+      this.fit = fit;
+      this.drawnOnce = true;
+      await this.$nextTick();
+      const buttons = (this.$refs.pdfPage as HTMLElement[] | undefined) ?? [];
+      await Promise.all(
+        buttons.map((button, i) => {
+          const canvas = button.querySelector("canvas");
+          return canvas && this.pdf ? this.pdf.draw(i + 1, canvas, fit.width).catch(() => {}) : undefined;
+        }),
+      );
+    },
+    async openPage(n: number) {
+      const first = !this.viewing;
+      this.viewing = Math.min(Math.max(1, n), this.pages);
+      if (first) {
+        this.opener = document.activeElement as HTMLElement | null;
+        document.addEventListener("keydown", this.onKey);
+      }
+      await this.$nextTick();
+      if (first) (this.$refs.viewerClose as HTMLElement | undefined)?.focus();
+      const canvas = this.$refs.viewerCanvas as HTMLCanvasElement | undefined;
+      if (!canvas || !this.pdf) return;
+      // The whole page in view: as wide as the screen allows, no taller than it under the bar.
+      await this.pdf.draw(this.viewing, canvas, window.innerWidth - 32, window.innerHeight - 96).catch(() => {});
+    },
+    turn(by: number) {
+      const next = this.viewing + by;
+      if (next >= 1 && next <= this.pages) void this.openPage(next);
+    },
+    closePage() {
+      if (!this.viewing) return;
+      this.viewing = 0;
+      document.removeEventListener("keydown", this.onKey);
+      this.opener?.focus();
+      this.opener = null;
+    },
+    onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") this.closePage();
+      else if (e.key === "ArrowRight" || e.key === "PageDown") this.turn(1);
+      else if (e.key === "ArrowLeft" || e.key === "PageUp") this.turn(-1);
     },
     async loadFont() {
       if (typeof FontFace === "undefined" || !document.fonts) return;
@@ -304,16 +400,87 @@ th {
   font-size: 12px;
   color: var(--pd-color-text-secondary);
 }
-.pdf {
-  display: block;
-  width: min(100%, 220px);
-  height: auto;
+/* A row of pages filling the card; a short PDF's few sit in the middle. */
+.pdf-pages {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  overflow: hidden;
+}
+.pdf-pages.few {
+  justify-content: center;
+}
+.pdf-page {
+  flex: none;
+  padding: 0;
   border: 1px solid var(--pd-color-border);
   background: #fff;
-  visibility: hidden;
+  cursor: zoom-in;
 }
-.pdf.ready {
-  visibility: visible;
+.pdf-page:hover {
+  border-color: var(--pd-color-border-strong);
+}
+.pdf-page:focus-visible {
+  outline: 2px solid var(--pd-color-text);
+  outline-offset: 2px;
+}
+.pdf {
+  display: block;
+  width: 100% !important;
+  height: auto;
+}
+/* A page full screen: black, like the image viewer, the page as big as fits. */
+.pdf-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 72px 16px 16px;
+}
+.viewer-page {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  background: #fff;
+  cursor: zoom-out;
+}
+.viewer-bar {
+  position: absolute;
+  top: env(safe-area-inset-top);
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: #fff;
+  font-family: var(--pd-font-display);
+  font-size: var(--pd-type-footnote-size, 13px);
+}
+.viewer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.viewer-btn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: transparent;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.viewer-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 .zip {
   margin: 0;

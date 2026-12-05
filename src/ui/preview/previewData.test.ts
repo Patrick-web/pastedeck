@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstLines, parseTable, peaks, zipEntries } from "./previewData";
+import { firstLines, pagesThatFit, parseTable, peaks, zipEntries } from "./previewData";
 
 describe("parseTable", () => {
 	it("reads commas, quotes, escaped quotes and new lines inside quotes", () => {
@@ -76,5 +76,21 @@ describe("zipEntries", () => {
 
 	it("gives null for something that isn't a zip", async () => {
 		expect(await zipEntries(new Blob(["not a zip at all"]), 100)).toBeNull();
+	});
+});
+
+describe("pagesThatFit", () => {
+	it("fits as many pages as the width holds, stretched to fill it", () => {
+		// 600 px with 8 px gaps holds 4 pages of at least 140 px: each (600 - 24) / 4 = 144 px.
+		expect(pagesThatFit(600, 20)).toEqual({ count: 4, width: 144, few: false });
+	});
+
+	it("shows every page of a short PDF at the usual width, marked few so they can be centred", () => {
+		expect(pagesThatFit(600, 2)).toEqual({ count: 2, width: 160, few: true });
+	});
+
+	it("always shows at least one page, never wider than the card", () => {
+		expect(pagesThatFit(100, 5)).toEqual({ count: 1, width: 100, few: false });
+		expect(pagesThatFit(0, 5)).toEqual({ count: 1, width: 160, few: false });
 	});
 });
