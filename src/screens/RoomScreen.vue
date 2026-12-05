@@ -269,6 +269,8 @@ export default defineComponent({
     notice: "",
     /** Suggest installing (after the first paste), unless turned down lately or installed. */
     nudgeAllowed: shouldNudge(readNudge(), Date.now()),
+    /** The suggestion may show: set only as a paste joins the feed, so it never pops in (and moves the feed) on its own. */
+    nudgeReady: false,
     /** The Safari steps dialog. */
     showInstall: false,
     /** Nearby: devices whose pastes you allowed, and devices you blocked (for as long as Nearby is open). */
@@ -315,7 +317,7 @@ export default defineComponent({
     },
     showNudge(): boolean {
       // Only once something shows: in Nearby, a paste still waiting for Allow doesn't count.
-      return this.shownItems.length > 0 && this.nudgeAllowed && this.installer.state.method !== "none";
+      return this.nudgeReady && this.nudgeAllowed && this.installer.state.method !== "none";
     },
     roomLink(): string {
       return phraseLink(location.origin, this.code);
@@ -448,6 +450,9 @@ export default defineComponent({
     },
   },
   watch: {
+    "shownItems.length"(count: number, before: number) {
+      if (count > before && this.installer.state.method !== "none") this.nudgeReady = true;
+    },
     "installer.state.outcome"(outcome: string | null) {
       if (outcome === "installed") {
         this.nudgeAllowed = false;
@@ -466,6 +471,12 @@ export default defineComponent({
     },
   },
   mounted() {
+    // Measure now, before the first paint, so a wide screen never shows the phone layout first.
+    const box = (this.$refs.root as HTMLElement | undefined)?.getBoundingClientRect();
+    if (box?.width) {
+      this.width = box.width;
+      this.height = box.height;
+    }
     if (typeof ResizeObserver !== "undefined") {
       this.observer = new ResizeObserver((entries) => {
         for (const entry of entries) {
